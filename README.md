@@ -186,7 +186,7 @@ The same commands go to `fx.control` as JSON, slots by name:
 | `retake` | `slot` (an index); records that part again |
 | `take_length` | `bars`; another length the last take offered |
 | `trim_take` | `slot` (an index), `start`, `end` in bars |
-| `cut_take` | `slot` (an index), `start`, `end` in frames of the last take |
+| `cut_take` | `slot` (an index), `start`, `end` in frames of the last take; `take` (optional): its number, refused if there is another one by now |
 | `loop` | `action`: `play`, `clear`, `stop`, `reset`; `slot` (not for `stop`, `reset`) |
 | `undo` | none; takes back the last delete, retake or trim, else the newest layer |
 | `redo` | none; puts the layer back |
@@ -204,7 +204,7 @@ The same commands go to `fx.control` as JSON, slots by name:
 - about a take on its way, without a `slot`: `listening`, `hearing` (`bars`, `passes`, `bpm`), `cutting`, `missed`
   (`why`: silence, full, busy, reset)
 - about all parts, without a `slot`: `stopped`, `tempo` (`bpm`, `beats_per_bar`), `retiming`, `retimed` (`bpm`)
-- `refused` (`why`: empty, busy, tempo, range, slot, speaker), whose `slot` is null when it is not about one part
+- `refused` (`why`: empty, busy, tempo, range, slot, speaker, take), whose `slot` is null when it is not about one part
 
 `Guitar::loop_state` gives the bar and the beat for every UI frame.
 

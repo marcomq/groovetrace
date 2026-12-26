@@ -104,6 +104,7 @@ pub(crate) enum Job {
         slot: usize,
         start: usize,
         end: usize,
+        take: Option<u64>,
     },
     Settings(TakeSettings),
     /// All parts at this tempo.
@@ -209,7 +210,7 @@ impl Worker {
                 Ok(Job::Retake(_)) => {}
                 Ok(Job::Choose(bars)) => self.choose(bars),
                 Ok(Job::Trim { slot, start, end }) => self.trim(slot, start, end),
-                Ok(Job::Cut { slot, start, end }) => self.cut(slot, start, end),
+                Ok(Job::Cut { slot, start, end, take }) => self.cut(slot, start, end, take),
                 Ok(Job::Settings(s)) => self.settings = s,
                 Ok(Job::Retime(bpm)) => {
                     if let Err(why) = self.retime(bpm) {
@@ -433,12 +434,16 @@ impl Worker {
         self.place(rate, Choice { len, bars, bpm }, k.grid, start, len.min(played.saturating_sub(start)), true);
     }
 
-    /// Cuts the last take from frame `start` to `end`, as far as the other parts allow.
-    fn cut(&mut self, slot: usize, start: usize, end: usize) {
+    /// Cuts the last take from frame `start` to `end`, as far as the other parts allow; not if it is another `take`.
+    fn cut(&mut self, slot: usize, start: usize, end: usize, take: Option<u64>) {
         if self.listening.is_some() {
             return;
         }
-        let cut = lock(&self.loops).fine_cut(slot).and_then(|now| now.plan(start, end));
+        let now = lock(&self.loops).fine_cut(slot);
+        if take.is_some() && take != now.as_ref().map(FineCut::take_id) {
+            return self.refuse(slot, "take");
+        }
+        let cut = now.and_then(|now| now.plan(start, end));
         let (Some((rate, _)), Some(k), Some(cut)) = (self.state(), &self.kept, cut) else {
             return self.refuse(slot, "slot");
         };

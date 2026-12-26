@@ -108,10 +108,13 @@ pub enum Command {
         end: u32,
     },
     /// Cuts the last take, while it is in `slot`, from frame `start` to `end` of it (`Guitar::fine_cut`).
+    /// With `take`, a `FineCut::take_id`, only if that is still the last one.
     CutTake {
         slot: usize,
         start: usize,
         end: usize,
+        #[serde(default)]
+        take: Option<u64>,
     },
     TakeSettings {
         settings: TakeSettings,
@@ -259,7 +262,7 @@ fn apply(
         Command::Layer => loops.layer(),
         Command::TakeLength { bars } => loops.job(Job::Choose(bars)),
         Command::TrimTake { slot, start, end } => loops.job(Job::Trim { slot, start, end }),
-        Command::CutTake { slot, start, end } => loops.job(Job::Cut { slot, start, end }),
+        Command::CutTake { slot, start, end, take } => loops.job(Job::Cut { slot, start, end, take }),
         Command::TakeSettings { settings } => loops.job(Job::Settings(settings)),
         Command::Song { parts, endless } => loops.song(&parts, endless),
     }

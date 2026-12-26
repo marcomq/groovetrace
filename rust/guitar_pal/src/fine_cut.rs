@@ -8,6 +8,7 @@
 //!   Command::CutTake ──► record_trigger ──► LoopCommand::Place
 //! ```
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use dsp::backing::Track;
@@ -25,12 +26,14 @@ pub(crate) struct TakeAudio {
     /// Interleaved.
     pub stereo: Vec<f32>,
     pub rate: f32,
+    id: u64,
     strikes: OnceLock<Vec<usize>>,
 }
 
 impl TakeAudio {
     pub fn new(stereo: Vec<f32>, rate: f32) -> Self {
-        Self { stereo, rate, strikes: OnceLock::new() }
+        static TAKES: AtomicU64 = AtomicU64::new(1);
+        Self { stereo, rate, id: TAKES.fetch_add(1, Ordering::Relaxed), strikes: OnceLock::new() }
     }
 
     /// Looks for the strikes in `mono`, the same take; a second or two for a very long one.
@@ -69,6 +72,11 @@ pub struct Cut {
 impl FineCut {
     pub fn rate(&self) -> f32 {
         self.take.rate
+    }
+
+    /// Tells this take from any other of this run of the app, for `Command::CutTake`.
+    pub fn take_id(&self) -> u64 {
+        self.take.id
     }
 
     /// The length of the whole take.

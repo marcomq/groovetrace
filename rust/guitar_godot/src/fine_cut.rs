@@ -8,13 +8,14 @@ use crate::GuitarNode;
 
 #[godot_api(secondary)]
 impl GuitarNode {
-    /// The last take, while the part in `slot` is cut out of it: `frames`, `rate`, the loop's `start` and `end`, whether
+    /// The last take, while the part in `slot` is cut out of it: its number `take`, `frames`, `rate`, the loop's `start` and `end`, whether
     /// its length is `free` or whole bars of the other parts. Empty once the take is gone.
     #[func]
     fn fine_cut(&self, slot: i64) -> VarDictionary {
         let Some(c) = self.cut_of(slot) else { return VarDictionary::new() };
         let end = c.start + c.len;
         vdict! {
+            "take" => c.take_id() as i64,
             "frames" => c.frames() as i64,
             "rate" => c.rate() as f64,
             "start" => c.start as i64,
@@ -46,10 +47,16 @@ impl GuitarNode {
         vdict! { "start" => c.start as i64, "end" => end as i64, "bars" => c.bars as i64, "bpm" => c.bpm as f64 }
     }
 
-    /// Cuts the part in `slot` from `start` to `end`; `take_event` says "took".
+    /// Cuts the part in `slot` from `start` to `end` of `take`; `take_event` says "took", or `loop_event` "refused"
+    /// when there is another take by now.
     #[func]
-    fn cut_take(&mut self, slot: i64, start: i64, end: i64) {
-        self.send(Command::CutTake { slot: slot.max(0) as usize, start: frame(start), end: frame(end) });
+    fn cut_take(&mut self, slot: i64, start: i64, end: i64, take: i64) {
+        self.send(Command::CutTake {
+            slot: slot.max(0) as usize,
+            start: frame(start),
+            end: frame(end),
+            take: Some(take as u64),
+        });
     }
 
     /// Stops the loops and plays the last second before `end`, then the first one after `start`, as the loop would.

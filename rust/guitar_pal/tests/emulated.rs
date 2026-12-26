@@ -570,7 +570,7 @@ fn the_last_take_is_cut_finely() {
             _ => None,
         })
     };
-    let anew = |slot, start, end| [Tap { at_s: 0.1, command: Command::CutTake { slot, start, end } }];
+    let anew = |slot, start, end| [Tap { at_s: 0.1, command: Command::CutTake { slot, start, end, take: None } }];
     session.run(&played.audio, &[take(first - 0.5), take(last + 0.1)], 1.0);
     let now = session.guitar.fine_cut(0).expect("the take is kept");
     assert!(now.free && now.frames() > now.start + now.len, "{} {} {}", now.frames(), now.start, now.len);
@@ -599,7 +599,7 @@ fn the_last_take_is_cut_finely() {
     let path = std::env::temp_dir().join(format!("guitar_pal_cut_{}.wav", std::process::id()));
     let done = session.guitar.export_wav(Export::Part(0), path.clone());
     std::thread::sleep(std::time::Duration::from_millis(100));
-    session.guitar.send(&Command::CutTake { slot: 0, start: start + 480, end: end + 480 }).unwrap();
+    session.guitar.send(&Command::CutTake { slot: 0, start: start + 480, end: end + 480, take: None }).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(100));
     let run = session.run(&[], &[], 1.0);
     done.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
@@ -611,7 +611,7 @@ fn the_last_take_is_cut_finely() {
 
     // There is a cut at any time, also while the looper has yet to answer: it does so only in `run`.
     for (start, end) in [(start + 480, end + 480), (start, end)] {
-        session.guitar.send(&Command::CutTake { slot: 0, start, end }).unwrap();
+        session.guitar.send(&Command::CutTake { slot: 0, start, end, take: Some(now.take_id()) }).unwrap();
         let since = std::time::Instant::now();
         while since.elapsed().as_millis() < 100 {
             assert!(session.guitar.fine_cut(0).is_some());
@@ -620,6 +620,16 @@ fn the_last_take_is_cut_finely() {
         assert!(cut(&run).is_some(), "{:?}", run.events);
         assert_eq!(session.guitar.fine_cut(0).map(|c| c.start), Some(start));
     }
+
+    // Chosen in another take: refused, and nothing changes.
+    let other = Command::CutTake { slot: 0, start: start + 480, end: end + 480, take: Some(now.take_id() + 1) };
+    let run = session.run(&[], &[Tap { at_s: 0.1, command: other }], 0.5);
+    let why = run.events.iter().find_map(|(_, e)| match e {
+        LoopStatus::Refused { why, .. } => Some(why.as_str()),
+        _ => None,
+    });
+    assert_eq!((why, cut(&run)), (Some("take"), None), "{:?}", run.events);
+    assert_eq!(session.guitar.fine_cut(0).map(|c| c.start), Some(start));
 
     // Whole bars can still be chosen, from the bar line the cut has set.
     let bar = after.len / 2;
@@ -646,6 +656,7 @@ fn the_last_take_is_cut_finely() {
     let (a, b) = (second.downbeats[0] as f32 / SR, *second.downbeats.last().unwrap() as f32 / SR);
     session.run(&second.audio, &[take(a - 0.3), take(b + 0.1)], 1.0);
     let now = session.guitar.fine_cut(1).expect("the second take");
+    assert_ne!(now.take_id(), after.take_id());
     assert!(!now.free && session.guitar.fine_cut(0).is_none());
     let bar = now.len / now.plan(now.start, now.start + now.len).unwrap().bars as usize;
     let run = session.run(&[], &anew(1, now.start + 480, now.start + 480 + bar + 900), 1.0);

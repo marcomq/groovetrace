@@ -10,6 +10,8 @@ const LINE := Color(0.35, 0.85, 0.7)
 const STRIKE := Color(0.95, 0.75, 0.3, 0.55)
 var _guitar: Node
 var _slot := -1
+## The take shown here: after a retake there is another one in the slot.
+var _take_id := 0
 var _frames := 0
 var _rate := 48000.0
 ## The length is whole bars of the other parts: the end follows the start.
@@ -32,6 +34,7 @@ var _wave := PackedFloat32Array()
 func setup(guitar: Node, slot: int, name: String, cut: Dictionary) -> void:
 	_guitar = guitar
 	_slot = slot
+	_take_id = cut.take
 	_frames = cut.frames
 	_rate = cut.rate
 	_whole_bars = not cut.free
@@ -64,7 +67,7 @@ func setup(guitar: Node, slot: int, name: String, cut: Dictionary) -> void:
 	Ui.dialog_label(box, "Drag in the upper picture for the rough place, in the lower one for the exact one.", 20)
 	confirmed.connect(func() -> void:
 		_guitar.backing_stop()
-		_guitar.cut_take(_slot, _start, _end)
+		_guitar.cut_take(_slot, _start, _end, _take_id)
 		queue_free())
 	canceled.connect(func() -> void:
 		_guitar.backing_stop()

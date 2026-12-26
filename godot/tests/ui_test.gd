@@ -33,7 +33,7 @@ class FakeGuitar extends Node:
 	func loop_command(command: String, name: String) -> void: calls.append([command, name])
 	func trim_take(slot: int, first: int, last: int) -> void: calls.append(["trim", slot, first, last])
 	## 20 s at 1000 frames a second; a bar is 2 s.
-	var cut := {"frames": 20000, "rate": 1000.0, "start": 2000, "end": 10000, "free": true}
+	var cut := {"take": 7, "frames": 20000, "rate": 1000.0, "start": 2000, "end": 10000, "free": true}
 	func fine_cut(_slot: int) -> Dictionary: return cut
 	func fine_cut_strikes(_slot: int) -> PackedInt32Array: return [2000, 2500, 3010, 9500, 10000]
 	var gone := false
@@ -49,7 +49,7 @@ class FakeGuitar extends Node:
 		if gone or (cut.free and end > 20000) or end - start < 1000:
 			return {}
 		return {"start": start, "end": end if cut.free else start + 2000 * bars, "bars": bars, "bpm": 120.0}
-	func cut_take(slot: int, start: int, end: int) -> void: calls.append(["cut", slot, start, end])
+	func cut_take(slot: int, start: int, end: int, take: int) -> void: calls.append(["cut", slot, start, end, take])
 	func play_seam(slot: int, start: int, end: int) -> bool:
 		calls.append(["seam", slot, start, end])
 		return true
@@ -289,7 +289,7 @@ func _fine_cut() -> void:
 	_check(absi(fine._start - 2700) < 40, "a loop too short is not taken: %s" % fine._start)
 	_button(fine, "▶ Play seam").pressed.emit()
 	_button(fine, "Apply and play").pressed.emit()
-	_check(_guitar.calls == [["seam", 2, fine._start, 9450], ["cut", 2, fine._start, 9450]], "%s" % [_guitar.calls])
+	_check(_guitar.calls == [["seam", 2, fine._start, 9450], ["cut", 2, fine._start, 9450, 7]], "%s" % [_guitar.calls])
 
 	fine = cut.call(false)
 	fine._move_to(2510)

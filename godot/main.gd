@@ -1021,6 +1021,7 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 				"tempo": "The tempo is fixed while there are parts",
 				"range": "Parts can play between half and double the tempo they were recorded at",
 				"slot": "There is no such part",
+				"take": "The part was recorded again meanwhile: open Fine cut anew.",
 				"speaker": "Layers need headphones: the microphone would record the loop again.",
 			}
 			_msg.text = reasons.get(why, why)

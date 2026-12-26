@@ -6,7 +6,7 @@ const LONGEST_S: f32 = 0.05;
 
 /// One channel's overflow count.
 #[derive(Clone, Copy, Default)]
-pub struct Unwrap {
+pub(crate) struct Unwrap {
     last: f32,
     offset: f32,
     over: u32,

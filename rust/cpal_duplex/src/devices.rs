@@ -12,7 +12,7 @@ pub const ANDROID_MICS: [&str; 4] = [BUILTIN, "back", "usb", "headset"];
 #[cfg(target_os = "android")]
 fn android_devices(host: &cpal::Host, input: bool) -> Vec<(cpal::Device, cpal::DeviceDescription)> {
     use cpal::traits::{DeviceTrait, HostTrait};
-    if crate::platform::init_audio().is_err() {
+    if crate::init().is_err() {
         return Vec::new();
     }
     let devs = if input {
@@ -65,6 +65,7 @@ pub fn mic_sources() -> Vec<String> {
     ANDROID_MICS.into_iter().filter(|s| found.contains(s)).map(String::from).collect()
 }
 
+/// The connected microphones to choose from: `BUILTIN` and the names of the devices.
 #[cfg(not(target_os = "android"))]
 pub fn mic_sources() -> Vec<String> {
     use cpal::traits::HostTrait;
@@ -85,7 +86,7 @@ fn device_name(dev: &cpal::Device) -> Option<String> {
 
 /// The preferred `source` when it is connected, else the built-in mic; with the source it is.
 #[cfg(target_os = "android")]
-pub(crate) fn input_device(host: &cpal::Host, source: &str, _rate: u32) -> Option<(cpal::Device, String)> {
+pub fn input_device(host: &cpal::Host, source: &str, _rate: u32) -> Option<(cpal::Device, String)> {
     use cpal::traits::HostTrait;
     let mut devs = android_devices(host, true);
     let find = |s| devs.iter().position(|(_, d)| mic_source_of(d) == Some(s));
@@ -98,7 +99,7 @@ pub(crate) fn input_device(host: &cpal::Host, source: &str, _rate: u32) -> Optio
 /// The preferred `source` when it is connected, else the default input; unless they cannot record at `rate` (e.g.
 /// a Bluetooth headset mic at 16 kHz on macOS), then the first input that can. With the source it is.
 #[cfg(not(target_os = "android"))]
-pub(crate) fn input_device(host: &cpal::Host, source: &str, rate: u32) -> Option<(cpal::Device, String)> {
+pub fn input_device(host: &cpal::Host, source: &str, rate: u32) -> Option<(cpal::Device, String)> {
     use cpal::traits::{DeviceTrait, HostTrait};
     let takes_rate = |d: &cpal::Device| {
         d.supported_input_configs()
@@ -130,6 +131,7 @@ pub fn headphones_connected() -> Option<bool> {
     Some(outputs.iter().any(|(_, d)| is_headphones(d) && !is_usb_mic_output(d, &inputs)))
 }
 
+/// Whether headphones are connected; `None`, as only Android tells.
 #[cfg(not(target_os = "android"))]
 pub fn headphones_connected() -> Option<bool> {
     None
@@ -137,19 +139,20 @@ pub fn headphones_connected() -> Option<bool> {
 
 /// Bluetooth output adds 100 ms and more of latency: too late to play along, worth a warning.
 #[cfg(target_os = "android")]
-pub(crate) fn bluetooth_output(host: &cpal::Host) -> bool {
+pub fn bluetooth_output(host: &cpal::Host) -> bool {
     android_devices(host, false).iter().any(|(_, d)| d.interface_type() == cpal::InterfaceType::Bluetooth)
 }
 
+/// Whether the output goes over Bluetooth; `false`, as only Android tells.
 #[cfg(not(target_os = "android"))]
-pub(crate) fn bluetooth_output(_host: &cpal::Host) -> bool {
+pub fn bluetooth_output(_host: &cpal::Host) -> bool {
     false
 }
 
 /// A name for what the sound comes out of. Android's default device doesn't tell: there it is the headphones that
 /// are connected, Bluetooth first as in Android's own routing.
 #[cfg(target_os = "android")]
-pub(crate) fn output_name(host: &cpal::Host, _out: &cpal::Device) -> String {
+pub fn output_name(host: &cpal::Host, _out: &cpal::Device) -> String {
     let inputs = android_devices(host, true);
     let mut outputs = android_devices(host, false);
     outputs.retain(|(_, d)| is_headphones(d) && !is_usb_mic_output(d, &inputs));
@@ -157,18 +160,46 @@ pub(crate) fn output_name(host: &cpal::Host, _out: &cpal::Device) -> String {
     bluetooth.or(outputs.first()).map_or_else(|| "Speaker".into(), |(_, d)| d.name().to_string())
 }
 
+/// The name of the output device.
 #[cfg(not(target_os = "android"))]
-pub(crate) fn output_name(_host: &cpal::Host, out: &cpal::Device) -> String {
+pub fn output_name(_host: &cpal::Host, out: &cpal::Device) -> String {
     use cpal::traits::DeviceTrait;
     out.description().map_or_else(|_| "?".into(), |d| d.name().to_string())
 }
 
 /// `preferred` when the output device supports it, else the device's default rate (e.g. 44.1 kHz Bluetooth
 /// headphones on macOS).
-pub(crate) fn output_rate(dev: &cpal::Device, preferred: u32) -> u32 {
+pub fn output_rate(dev: &cpal::Device, preferred: u32) -> u32 {
     use cpal::traits::DeviceTrait;
     let supported = dev
         .supported_output_configs()
         .is_ok_and(|mut c| c.any(|r| (r.min_sample_rate()..=r.max_sample_rate()).contains(&preferred)));
     if supported { preferred } else { dev.default_output_config().map_or(preferred, |c| c.sample_rate()) }
+}
+
+/// `frames` within what all the devices can do; `None`, which leaves the size to the platform, when no size suits all.
+pub(crate) fn buffer_frames(frames: u32, configs: &[Option<cpal::SupportedStreamConfig>]) -> Option<u32> {
+    let (min, max) = configs.iter().flatten().fold((0, u32::MAX), |(low, high), config| match config.buffer_size() {
+        cpal::SupportedBufferSize::Range { min, max } => (low.max(*min), high.min(*max)),
+        cpal::SupportedBufferSize::Unknown => (low, high),
+    });
+    (min <= max).then(|| frames.clamp(min, max))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cpal::{SampleFormat, SupportedBufferSize, SupportedStreamConfig};
+
+    #[test]
+    fn the_buffer_suits_both_devices_or_is_left_to_the_platform() {
+        let device = |size| Some(SupportedStreamConfig::new(2, 48_000, size, SampleFormat::F32));
+        let range = |min, max| device(SupportedBufferSize::Range { min, max });
+        assert_eq!(buffer_frames(192, &[range(16, 4096), range(16, 4096)]), Some(192));
+        assert_eq!(buffer_frames(192, &[range(16, 4096), range(256, 4096)]), Some(256));
+        assert_eq!(buffer_frames(192, &[range(16, 128), range(64, 4096)]), Some(128));
+        assert_eq!(buffer_frames(192, &[range(16, 256), range(512, 4096)]), None);
+        assert_eq!(buffer_frames(192, &[range(512, 4096), range(16, 256)]), None);
+        assert_eq!(buffer_frames(192, &[device(SupportedBufferSize::Unknown), None]), Some(192));
+    }
 }

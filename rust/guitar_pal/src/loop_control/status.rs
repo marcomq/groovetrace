@@ -11,7 +11,7 @@ pub enum LoopAction {
     /// Without a slot: the one that played last, else the first that holds a loop.
     Play,
     Clear,
-    /// Stop on the next bar line; needs no slot.
+    /// Stop at once, or fade out as `Command::StopFade` says; needs no slot.
     Stop,
     /// Stop at once and clear every slot; needs no slot.
     Reset,

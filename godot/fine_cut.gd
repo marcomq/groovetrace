@@ -119,9 +119,9 @@ func _show() -> void:
 	_start_button.set_pressed_no_signal(not _at_end)
 	_end_button.set_pressed_no_signal(_at_end)
 	var cut: Dictionary = _guitar.fine_cut_plan(_slot, _start, _end)
+	get_ok_button().disabled = cut.is_empty()
 	if cut.is_empty():
 		_status.text = "The take is gone."
-		get_ok_button().disabled = true
 	else:
 		var bars := "%d bar%s" % [cut.bars, "" if cut.bars == 1 else "s"]
 		_status.text = "%.2f s to %.2f s: %s, %.1f BPM" % [_start / _rate, _end / _rate, bars, cut.bpm]
@@ -181,10 +181,11 @@ func _draw_close() -> void:
 	for at in _strikes:
 		if absi(at - _edge()) < half:
 			_close.draw_line(Vector2(x.call(at), 0), Vector2(x.call(at), size.y), STRIKE, 2.0)
-	# Before the take there is nothing: the wave starts further right then.
+	# Before and after the take there is nothing: the wave is narrower then.
 	var first := maxi(from, 0)
-	var points := int(size.x * (from + 2 * half - first) / (2.0 * half))
-	_draw_wave(_close, _guitar.fine_cut_wave(_slot, first, from + 2 * half, points), size.x - points)
+	var last := maxi(mini(from + 2 * half, _frames), first)
+	var points := int(size.x * (last - first) / (2.0 * half))
+	_draw_wave(_close, _guitar.fine_cut_wave(_slot, first, last, points), x.call(first))
 	_close.draw_line(Vector2(size.x / 2, 0), Vector2(size.x / 2, size.y), LINE, 3.0)
 
 

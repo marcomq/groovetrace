@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 async-trait = "0.1"
-cpal = "0.18.2"
+cpal_duplex.workspace = true
 dsp.workspace = true
 mq-bridge = { version = "2.2.0", default-features = false, features = ["config"] }
 rtrb = "0.4.1"
@@ -19,9 +19,4 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 song_parts = { workspace = true, features = ["files"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-# AAudio LowLatency performance mode; without it Android uses the slow mixer path with large bursts.
-cpal = { version = "0.18.2", features = ["realtime"] }
-# cpal needs the JavaVM and Context, see platform/android.rs.
-jni-sys = "0.4.1"
 libc = "0.2"
-ndk-context = "0.1.1"

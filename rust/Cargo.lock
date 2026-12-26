@@ -703,13 +703,11 @@ name = "guitar_pal"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "cpal",
+ "cpal_duplex",
  "dsp",
  "hound",
- "jni-sys 0.4.1",
  "libc",
  "mq-bridge",
- "ndk-context",
  "rtrb",
  "rubato",
  "serde",

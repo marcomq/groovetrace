@@ -86,7 +86,7 @@ godot_test() {
 
 demo() {
     mkdir -p build
-    render() { (cd rust && cargo run -q --release -p fx --example render -- "$@"); }
+    render() { (cd rust && cargo run -q --release -p dsp --example render -- "$@"); }
     render ../build/demo-dry.wav --reverb_mix 0
     render ../build/demo-hall.wav --reverb_mix 0.4 --room 0.8 --decay_s 2.5
     render ../build/demo-room-echo.wav --reverb_mix 0.25 --room 0.3 --decay_s 1.0 --echo_mix 0.35 --echo_ms 420

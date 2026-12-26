@@ -155,8 +155,9 @@ func _fader(knob: String, value: float) -> void:
 	await slide(app._effects._faders[knob], knob, value)
 
 
-## Opened, all effects are on the screen, and a finger beside the faders doesn't scroll them away.
+## With the metronome above them they are too much for one screen. Opened, all effects are in view, and a finger beside the faders doesn't scroll them away.
 func _effects_in_view() -> void:
+	await _metronome_on(true)
 	await _effects_close()
 	app._pedal_scroll.scroll_vertical = 0
 	await _effects_open()
@@ -173,6 +174,8 @@ func _effects_in_view() -> void:
 	await frames(2)
 	await _swipe(app._msg.get_global_rect().get_center(), Vector2(0, -150))
 	check(page.scroll_vertical > 0, "elsewhere a swipe scrolls the page")
+	await _metronome_on(false)
+	await fade_away()
 
 
 func _swipe(from: Vector2, by: Vector2) -> void:
@@ -954,6 +957,7 @@ func _playing_settings() -> void:
 	await _metronome_on(true)
 	check(level(await hear(BAR)) > LOUD, "the click is heard while a part plays")
 	check(app._metronome._tap.disabled, "the parts set the tempo now")
+	_fits_with_all_parts()
 	await press(app._song_button, "■ Stop", func() -> bool: return not app._loop.running and not app._sounds())
 	var tempo: Stepper = app._metronome._tempo
 	var of_parts: float = app._loop.bpm
@@ -981,6 +985,17 @@ func _playing_settings() -> void:
 	await press(app._song_button, "■ Stop again", func() -> bool: return not app._sounds(), 0.0, 0.2)
 	await _switch("fade_out", false)
 	await _settings_close()
+
+
+## With the metronome open and all 8 parts there is nothing to scroll.
+func _fits_with_all_parts() -> void:
+	var buttons: Array = app._parts._part_buttons
+	var there := buttons.filter(func(b: Button) -> bool: return b.visible).size()
+	var missing: float = (buttons.size() - there) / 2 * (buttons[0].size.y + 8.0)
+	var need: float = app._pedal_body.get_combined_minimum_size().y + missing
+	var room: float = 1280.0 - 2 * app.PEDAL_PAD - app.PEDAL_MARGIN - 40
+	check(need <= room, "all of it fits on the screen: %d of %d" % [need, room])
+	print("height with 8 parts and metronome: %d of %d" % [need, room])
 
 
 ## All parts at another tempo, and back at the one they were recorded at.
@@ -1225,6 +1240,7 @@ func _latency() -> void:
 	await press(app._measure_button, "Measure the sound delay", _shown(app._latency_dialog))
 	await _measure("Measure, unheard", "not heard clearly")
 	check(app._latency.is_empty() and guitar.get_knob("latency_ms") == 0.0, "no guess: %s" % app._latency)
+	guitar.player_latency(150)
 	for ms in [800.0, 200.0]:
 		guitar.player_echo(3.0 if ms == 200.0 else 0.2, ms)
 		await _measure("Measure %d ms" % ms, "Delay: %d ms" % ms)
@@ -1243,15 +1259,34 @@ func _latency() -> void:
 	await _close_latency()
 	check(not app._measure_button.visible, "once measured it doesn't ask again")
 	var saved := {}
-	Settings.restore({}, {}, saved)
+	Settings.restore({}, {}, saved, {})
 	check(str(saved) == str(app._latency) and saved.size() == 1, "it is saved: %s" % saved)
 	var moved := await _strikes_moved_by_delay()
 	check(absf(moved - 200.0) < 15.0, "strikes count 200 ms earlier: %d ms" % moved)
 	await _settings_open()
 	check(app._settings_menu._delay.text.contains("200 ms"), app._settings_menu._delay.text)
+	await _settings_close()
+	await _changed_delay()
+	await _settings_open()
 	await press(button(app._settings_menu, "Measure …"), "Measure again", _shown(app._latency_dialog))
 	await _measured_before_a_restart()
 	await _close_latency()
+
+
+## A headset that says it is later than when it was measured is to be measured again, until it is back.
+func _changed_delay() -> void:
+	var asks := func() -> bool: return app._measure_button.visible
+	guitar.player_latency(155)
+	check(not await until(asks, 8.0), "5 ms more are nothing to ask for")
+	guitar.player_latency(210)
+	check(await until(asks, 15.0), "60 ms more: it asks to measure again")
+	check("changed" in app._measure_button.text and "changed" in app._msg.text, app._measure_button.text)
+	await _settings_open()
+	check(app._settings_menu._delay.text.contains("changed since"), app._settings_menu._delay.text)
+	await _settings_close()
+	guitar.player_latency(150)
+	check(await until(func() -> bool: return not asks.call(), 15.0), "back as it was, it doesn't ask")
+	guitar.player_latency(0)
 
 
 ## How much earlier in the beat the metronome takes strikes for the measured delay than without one, in ms.

@@ -20,7 +20,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Version
         id: version
@@ -45,13 +45,13 @@ jobs:
         working-directory: rust
         run: |
           cargo deny check licenses bans sources
-          cargo test -p fx -p song_parts -p guitar_pal
+          cargo test -p cpal_duplex -p dsp -p song_parts -p guitar_pal
 
   android:
     needs: check
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -98,7 +98,7 @@ jobs:
           ./build.sh release
           mv build/guitar_pal.apk "build/guitar_pal-${{ needs.check.outputs.version }}-android-arm64.apk"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-arm64
           path: build/guitar_pal-*.apk
@@ -128,7 +128,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
@@ -146,7 +146,7 @@ jobs:
           mv "build/guitar_pal-${{ matrix.name }}.${{ matrix.ext }}" \
             "build/guitar_pal-${{ needs.check.outputs.version }}-${{ matrix.name }}.${{ matrix.ext }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: build/guitar_pal-*.${{ matrix.ext }}
@@ -157,7 +157,7 @@ jobs:
     name: ios (compiles only)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
@@ -174,12 +174,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           fail_on_unmatched_files: true
           files: |

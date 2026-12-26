@@ -593,9 +593,14 @@ fn the_last_take_is_cut_finely() {
     let moved = session.guitar.fine_cut(0).unwrap();
     assert!((moved.start as isize - (start + bar) as isize).abs() <= 4, "{} {start} {bar}", moved.start);
 
+    let fade = |seconds| [Tap { at_s: 0.1, command: Command::StopFade { seconds } }];
+    session.run(&[], &fade(8.0), 0.5);
+    assert!(session.guitar.loop_state().playing.is_some());
     let heard = session.guitar.play_seam(0, moved.start, moved.start + moved.len).unwrap();
     let seam = session.run(&[], &[], 3.0);
-    assert!(heard && session.guitar.loop_state().playing.is_none(), "the loop stops for it");
+    let st_now = session.guitar.loop_state();
+    assert!(heard && st_now.playing.is_none() && !st_now.fading, "the loop stops for it at once");
+    session.run(&[], &fade(0.0), 0.5);
     assert!(rms(&seam.left()) > 0.005, "{}", rms(&seam.left()));
 
     // A second part has the tempo of the first one.

@@ -86,9 +86,11 @@ impl FineCut {
     }
 
     /// The loop from frame `start` to `end`, if it can be played: a `free` one is that long and gets the tempo that
-    /// makes it whole bars, any other the bars nearest to it.
+    /// makes it whole bars, any other the bars nearest to it. Rounded to whole bars, a loop may end after the take: the
+    /// rest is silent.
     pub fn plan(&self, start: usize, end: usize) -> Option<Cut> {
-        if start >= end || end > self.frames() {
+        let last = if self.free { self.frames().max(self.start + self.len) } else { usize::MAX };
+        if start >= end || start >= self.frames() || end > last {
             return None;
         }
         let bar = self.bar(self.bpm);
@@ -162,6 +164,23 @@ mod tests {
         let c = cut(false).plan(8_100, 40_900).unwrap();
         assert_eq!(c, Cut { start: 8_100, len: 32_000, bars: 2, bpm: 120.0 });
         assert_eq!(cut(false).plan(100, 900).unwrap().bars, 1);
+    }
+
+    #[test]
+    fn a_loop_may_end_after_the_take() {
+        let other = cut(false);
+        let c = other.plan(60_000, 80_000).unwrap();
+        assert_eq!((c.start, c.len), (60_000, 16_000));
+        let c = other.plan(50_000, 80_000).unwrap();
+        assert_eq!((c.start, c.len), (50_000, 32_000), "rounded up past the end");
+        assert_eq!(other.plan(c.start, c.start + c.len), Some(c), "what it came to is a cut too");
+        assert_eq!(other.plan(80_000, 96_000), None, "nothing but silence");
+
+        let only = FineCut { start: 50_000, ..cut(true) };
+        assert_eq!(only.plan(50_000, 82_000).unwrap().len, 32_000, "as it is now");
+        assert_eq!(only.plan(49_000, 82_000).unwrap().len, 33_000);
+        assert_eq!(only.plan(50_000, 82_001), None);
+        assert!(only.seam(50_000, 82_000).is_some());
     }
 
     #[test]

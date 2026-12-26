@@ -16,40 +16,43 @@ const MOST_BLOCKS: usize = 4;
 /// How often the microphone was interrupted since the start.
 #[derive(Default)]
 pub struct Breaks {
+    /// It ran dry: a short dip in the sound.
     pub gaps: AtomicUsize,
+    /// Too much had piled up, and the surplus was crossfaded away.
     pub skips: AtomicUsize,
 }
 
-pub struct MicBuffer {
-    rx: rtrb::Consumer<f32>,
+/// `CH`: channels per frame.
+pub struct MicBuffer<const CH: usize> {
+    rx: rtrb::Consumer<[f32; CH]>,
     settle: usize,
     watch: usize,
     open: bool,
     gain: f32,
-    last: f32,
+    last: [f32; CH],
     reserve: usize,
     /// The least left over by a callback, and the frames played, since the watch began.
     low: usize,
     watched: usize,
     /// What a skip fades out of; `faded` frames of it are done.
-    old: [f32; FADE],
+    old: [[f32; CH]; FADE],
     faded: usize,
 }
 
-impl MicBuffer {
+impl<const CH: usize> MicBuffer<CH> {
     /// `reserve_s`: the reserve to begin with, at least one block.
-    pub fn new(rx: rtrb::Consumer<f32>, rate: f32, reserve_s: f32) -> Self {
+    pub fn new(rx: rtrb::Consumer<[f32; CH]>, rate: f32, reserve_s: f32) -> Self {
         Self {
             rx,
             settle: (SETTLE_S * rate) as usize,
             watch: (WATCH_S * rate) as usize,
             open: false,
             gain: 0.0,
-            last: 0.0,
+            last: [0.0; CH],
             reserve: (reserve_s * rate) as usize,
             low: usize::MAX,
             watched: 0,
-            old: [0.0; FADE],
+            old: [[0.0; CH]; FADE],
             faded: FADE,
         }
     }
@@ -88,26 +91,34 @@ impl MicBuffer {
         }
     }
 
-    pub fn fill(&mut self, out: &mut [f32]) {
-        for s in out {
+    /// The next frames, after `begin`.
+    pub fn fill(&mut self, out: &mut [[f32; CH]]) {
+        for frame in out {
             if self.open || self.gain > 0.0 {
                 self.last = self.rx.pop().unwrap_or(self.last);
             }
             if self.faded < FADE {
                 let new = (self.faded + 1) as f32 / FADE as f32;
-                self.last = self.last * new + self.old[self.faded] * (1.0 - new);
+                for (s, old) in self.last.iter_mut().zip(self.old[self.faded]) {
+                    *s = *s * new + old * (1.0 - new);
+                }
                 self.faded += 1;
             }
             let step = if self.open { 1.0 } else { -1.0 } / FADE as f32;
             self.gain = (self.gain + step).clamp(0.0, 1.0);
-            *s = self.last * self.gain;
+            *frame = self.last.map(|s| s * self.gain);
         }
+    }
+
+    /// Frames kept back at the moment: how much later the microphone is heard for it.
+    pub fn reserve(&self) -> usize {
+        self.reserve
     }
 
     /// Goes on `frames` later, at least `FADE`.
     fn skip(&mut self, frames: usize) {
         for s in &mut self.old {
-            *s = self.rx.pop().unwrap_or(0.0);
+            *s = self.rx.pop().unwrap_or([0.0; CH]);
         }
         self.faded = 0;
         self.discard(frames - FADE);
@@ -151,14 +162,14 @@ mod tests {
             let at = 2000.0 + (k.saturating_sub(first) * output) as f64 + late();
             while next_in <= at {
                 for _ in 0..input {
-                    let _ = tx.push(0.5 * (std::f32::consts::TAU * 200.0 * (fed % 240) as f32 / RATE).sin());
+                    let _ = tx.push([0.5 * (std::f32::consts::TAU * 200.0 * (fed % 240) as f32 / RATE).sin()]);
                     fed += 1;
                 }
                 blocks += 1;
                 next_in = (blocks * input) as f64 / (1.0 + drift) + late();
             }
             mic.begin(block.len(), input, &breaks);
-            mic.fill(block);
+            mic.fill(block.as_chunks_mut::<1>().0);
             if (k * output) as f32 > (seconds - 1) as f32 * RATE {
                 left.push(mic.rx.slots());
             }
@@ -202,10 +213,10 @@ mod tests {
         let (mut out, mut lost) = (vec![0.0; 960 * 100], 0);
         for (k, block) in out.chunks_mut(960).enumerate() {
             for i in k * 960..(k + 1) * 960 {
-                lost += usize::from(tx.push(0.5 * (i as f32 * 0.013).sin()).is_err());
+                lost += usize::from(tx.push([0.5 * (i as f32 * 0.013).sin()]).is_err());
             }
             mic.begin(960, 960, &breaks);
-            mic.fill(block);
+            mic.fill(block.as_chunks_mut::<1>().0);
         }
         assert_eq!((lost, clicks(&out)), (0, 0));
         assert!(out[40_000..].iter().any(|s| s.abs() > 0.4), "it is heard");
@@ -223,9 +234,9 @@ mod tests {
                     152 => 3,
                     _ => 1,
                 };
-                (0..96 * blocks).for_each(|_| tx.push(0.5).unwrap());
+                (0..96 * blocks).for_each(|_| tx.push([0.5]).unwrap());
                 mic.begin(96, 96, &breaks);
-                mic.fill(&mut [0.0; 96]);
+                mic.fill(&mut [[0.0]; 96]);
             }
             breaks.gaps.into_inner()
         };
@@ -239,5 +250,18 @@ mod tests {
         assert_eq!(r.breaks, (0, 0));
         let second = &r.out[2 * 48_000..3 * 48_000];
         assert!((second.iter().fold(0.0f32, |a, s| a.max(s.abs())) - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn stereo_keeps_its_sides() {
+        let (mut tx, rx) = rtrb::RingBuffer::new(16_384);
+        let (mut mic, breaks) = (MicBuffer::<2>::new(rx, RATE, 0.0), Breaks::default());
+        let mut out = [[0.0; 2]; 96];
+        for _ in 0..200 {
+            (0..96).for_each(|_| tx.push([0.5, -0.25]).unwrap());
+            mic.begin(96, 96, &breaks);
+            mic.fill(&mut out);
+        }
+        assert_eq!(out, [[0.5, -0.25]; 96]);
     }
 }

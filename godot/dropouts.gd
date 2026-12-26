@@ -32,6 +32,8 @@ func update(count: int, delta: float) -> bool:
 	return _recent.count(true) >= BAD
 
 
-## The size after `frames`, at most `LARGEST`.
-static func larger(frames: int) -> int:
-	return mini(frames * 2, LARGEST)
+## The size to ask for next, at most `LARGEST`, when `asked` gave `frames`: a device may not take every size. 0 when a
+## larger one is asked for already, or there is none.
+static func larger(frames: int, asked: int) -> int:
+	var next := mini(frames * 2, LARGEST)
+	return next if next > maxi(frames, asked) else 0

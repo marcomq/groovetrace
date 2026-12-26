@@ -11,7 +11,7 @@ use dsp::Params;
 use dsp::backing::BackingCommand;
 use dsp::clock::BarClock;
 use dsp::display::Display;
-use dsp::looper::{LoopSnapshot, SLOTS};
+use dsp::looper::{LoopCommand, LoopSnapshot, SLOTS};
 
 use crate::audio::{Audio, AudioOptions, headphones_connected};
 use crate::backing_control::BackingControl;
@@ -174,7 +174,8 @@ impl Guitar {
     /// start. `false` when it can't be cut there. A song handed to `backing` before is gone.
     pub fn play_seam(&self, slot: usize, start: usize, end: usize) -> Result<bool> {
         let Some(track) = self.fine_cut(slot).and_then(|now| now.seam(start, end)) else { return Ok(false) };
-        self.looper(LoopAction::Stop, None)?;
+        // Not `LoopAction::Stop`: that may fade out for seconds, over the seam.
+        self.loop_control().send(LoopCommand::Stop).map_err(Error::Audio)?;
         self.backing(BackingCommand::Load(Some(track)))?;
         self.backing(BackingCommand::Play(None))?;
         Ok(true)
@@ -358,6 +359,12 @@ impl Guitar {
     /// How often the output ran dry since the start.
     pub fn output_breaks(&self) -> usize {
         self.audio.stats.output_breaks.load(Ordering::Relaxed)
+    }
+
+    /// How late the devices say the output is, in ms, followed while they run; 0 while they say nothing. It leaves
+    /// out what they don't know of, but it moves when Bluetooth does.
+    pub fn output_latency_ms(&self) -> f32 {
+        self.audio.stats.output_latency.ms()
     }
 
     pub fn info(&self) -> Info {

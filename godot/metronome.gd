@@ -19,13 +19,13 @@ const TAPS := 8
 ## Between two tries to hand over the tempo, so that a held button doesn't fill the queue.
 const SEND_S := 0.1
 const DOT := 20.0
+const ROW_HEIGHT := 72.0
 var _tempo := Stepper.new()
 var _tap: Button
 var _meter := OptionButton.new()
 var _take_along: Button
 var _dots := Control.new()
 var _lane := TimingLane.new()
-var _verdict: Label
 var _taps: Array[int] = []
 var _guitar: Node
 var _loop := {}
@@ -46,7 +46,7 @@ signal meter_chosen(beats_per_bar: int)
 
 func setup(guitar: Node, bpm: float) -> void:
 	_guitar = guitar
-	add_theme_constant_override("separation", 12)
+	add_theme_constant_override("separation", 8)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	add_child(row)
@@ -60,23 +60,25 @@ func setup(guitar: Node, bpm: float) -> void:
 			_own = v)
 	row.add_child(_tempo)
 	_tap = Ui.big(row, "Tap", Ui.PEDAL.darkened(0.35), func() -> void: pass)
-	_tap.custom_minimum_size.y = Stepper.BUTTON_SIZE.y
+	for b in [_tempo._minus, _tempo._plus, _tap]:
+		b.custom_minimum_size.y = ROW_HEIGHT
 	_tap.button_down.connect(func() -> void: tap(Time.get_ticks_msec()))
 	var bar := Ui.row(self)
 	for m in METERS:
 		_meter.add_item("%d/4" % m)
-	_meter.custom_minimum_size = Vector2(110, Ui.CONTROL_HEIGHT)
+	_meter.custom_minimum_size = Vector2(110, 2.0 * DOT + 16.0)
 	_meter.tooltip_text = "Time signature"
 	_meter.item_selected.connect(func(i: int) -> void: meter_chosen.emit(METERS[i]))
 	bar.add_child(_meter)
+	_take_along = Ui.big(bar, "", Ui.PEDAL.darkened(0.35), func() -> void: _guitar.retime(_tempo.value))
+	_take_along.custom_minimum_size = _meter.custom_minimum_size
+	_take_along.size_flags_horizontal = Control.SIZE_FILL
+	_take_along.add_theme_font_size_override("font_size", 20)
 	_dots.custom_minimum_size.y = 2.0 * DOT + 8.0
 	_dots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_dots.draw.connect(_draw_dots)
 	bar.add_child(_dots)
 	add_child(_lane)
-	_verdict = Ui.label(self, "", 20)
-	_verdict.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_take_along = Ui.big(self, "", Ui.PEDAL.darkened(0.35), func() -> void: _guitar.retime(_tempo.value))
 	hide()
 
 
@@ -112,6 +114,7 @@ func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, ju
 	if not visible:
 		return
 	_tap.disabled = not _tempo.enabled
+	_meter.visible = _alone
 	_meter.disabled = not _tempo.enabled or not _alone
 	_meter.select(METERS.find(settings.beats_per_bar if _alone else int(loop.beats_per_bar)))
 	var bpm: float = settings.bpm if _alone else float(_own) if _own > 0 else loop.click_bpm
@@ -137,7 +140,6 @@ func _mark(judges: bool, delta: float) -> void:
 	for i in n:
 		_marks[i].a = maxf(_marks[i].a - bars, 0.0)
 	_lane.visible = judges
-	_verdict.visible = judges
 	if not judges or _loop.click_bpm != _judged_bpm:
 		_judged_bpm = _loop.click_bpm
 		_lane.clear()
@@ -148,7 +150,6 @@ func _mark(judges: bool, delta: float) -> void:
 			var color := _lane.strike(_loop.strike_ms, _loop.strike_offbeat, 60_000.0 / _loop.click_bpm)
 			if not _loop.strike_offbeat and _loop.strike_beat < n:
 				_marks[_loop.strike_beat] = Color(color, 1.0)
-	_verdict.text = _lane.verdict()
 
 
 func _draw_dots() -> void:

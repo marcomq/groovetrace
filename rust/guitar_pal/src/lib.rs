@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! engine           Guitar::start: audio, control routes and the threads beside them   ← start reading here
-//! audio            cpal duplex: the output callback pulls the microphone through dsp::Chain
+//! audio            the devices, by the crate `cpal_duplex`: its output callback pulls the microphone through dsp::Chain
 //! control          mq-bridge: commands in, reports out (the diagram is there)
 //! headphones       watches whether headphones are connected
 //! mic_analysis     the listening thread: dry microphone → 16 kHz chunks on [audio.mic]

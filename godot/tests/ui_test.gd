@@ -36,13 +36,17 @@ class FakeGuitar extends Node:
 	var cut := {"frames": 20000, "rate": 1000.0, "start": 2000, "end": 10000, "free": true}
 	func fine_cut(_slot: int) -> Dictionary: return cut
 	func fine_cut_strikes(_slot: int) -> PackedInt32Array: return [2000, 2500, 3010, 9500, 10000]
-	func fine_cut_wave(_slot: int, _from: int, _to: int, points: int) -> PackedFloat32Array:
+	var gone := false
+	## [from, to, points] of the last wave.
+	var waved := []
+	func fine_cut_wave(_slot: int, from: int, to: int, points: int) -> PackedFloat32Array:
+		waved = [from, to, points]
 		var wave := PackedFloat32Array()
 		wave.resize(points)
 		return wave
 	func fine_cut_plan(_slot: int, start: int, end: int) -> Dictionary:
 		var bars := maxi(roundi((end - start) / 2000.0), 1)
-		if end > 20000 or end - start < 1000:
+		if gone or (cut.free and end > 20000) or end - start < 1000:
 			return {}
 		return {"start": start, "end": end if cut.free else start + 2000 * bars, "bars": bars, "bpm": 120.0}
 	func cut_take(slot: int, start: int, end: int) -> void: calls.append(["cut", slot, start, end])
@@ -103,6 +107,13 @@ func _dropouts() -> void:
 	_check(tells.call(func(_s: int) -> bool: return true), "dropouts all the time are too many")
 	_check(not tells.call(func(s: int) -> bool: return s < 3), "those at the start don't count")
 	_check(not tells.call(func(s: int) -> bool: return s % 5 == 0), "nor do single ones")
+	var larger := preload("res://dropouts.gd").larger
+	_check(larger.call(192, 192) == 384, "twice as large next")
+	_check(larger.call(256, 192) == 384, "also when the device made it 256")
+	_check(larger.call(192, 384) == 0, "asked for already, from the next start on")
+	_check(larger.call(128, 384) == 0, "the device takes no more")
+	_check(larger.call(384, 384) == 0 and larger.call(512, 192) == 0, "large enough")
+	_check(larger.call(0, 192) == 0, "the platform chooses")
 
 
 func _import_dialog() -> void:
@@ -286,6 +297,27 @@ func _fine_cut() -> void:
 	_check(_button(fine, "End").disabled, "nor is the end moved alone")
 	fine._move_to(-5)
 	_check(fine._start == 2510, "nothing before the take: %s" % fine._start)
+	var ok: Button = fine.get_ok_button()
+	fine._move_to(13000)
+	_check(fine._end == 21000 and not ok.disabled, "whole bars may end after the take: %s" % fine._end)
+	_guitar.gone = true
+	fine._show()
+	_check(ok.disabled, "the take is gone")
+	_guitar.gone = false
+	fine._show()
+	_check(not ok.disabled, "a cut that can be played can be applied")
+	fine.canceled.emit()
+
+	fine = cut.call(true)
+	fine.popup_centered_clamped(Vector2i(680, 900), 0.95)
+	for at in [[100, 0, 400], [10000, 9700, 10300], [19900, 19600, 20000]]:
+		fine._start = at[0]
+		_guitar.waved = []
+		fine._close.queue_redraw()
+		await process_frame
+		await process_frame
+		var points := int(fine._close.size.x * (at[2] - at[1]) / 600.0)
+		_check(_guitar.waved == [at[1], at[2], points], "the sound around %d keeps its scale: %s" % [at[0], _guitar.waved])
 	fine.canceled.emit()
 
 
@@ -318,6 +350,19 @@ func _timing_lane() -> void:
 	_check(lane.strike(-60.0, false, 500.0) == lane.FAR, "far beside")
 	_check(lane.strike(75.0, true, 500.0) == lane.IN_TIME, "the eighths swing as they did")
 	_check(lane.strike(115.0, true, 500.0).a < 0.5, "between the eighths nothing is judged")
+	lane.free()
+	lane = preload("res://timing_lane.gd").new()
+	for ms in scatter:
+		lane.strike(ms + 30.0, true, 500.0)
+	_check(lane.verdict().begins_with("Steady, laid back") and lane.verdict().ends_with("behind the offbeat"),
+		"only offbeats: " + lane.verdict())
+	lane.free()
+	lane = preload("res://timing_lane.gd").new()
+	for k in 60:
+		var eighths := roundi(k * 510.0 / 250.0)
+		lane.strike(k * 510.0 - eighths * 250.0, eighths % 2 == 1, 500.0)
+		_check(k % 50 < 12 or lane.verdict().begins_with("Slowing down") or lane._shown().size() < 8,
+			"always slower, strike %d: %s" % [k, lane.verdict()])
 	lane.advance(4.0, 0.1)
 	_check(lane._marks.is_empty(), "marks go after four bars")
 	lane.advance(0.0, 7.0)

@@ -352,16 +352,23 @@ impl GuitarNode {
         self.guitar.as_ref().map_or(0, |g| g.output_breaks() as i64)
     }
 
-    /// The frames per audio callback asked for; 0 where the platform chooses: on desktop, and over Bluetooth.
+    /// How late the output says it is, in ms; 0 while it says nothing.
+    #[func]
+    fn output_latency(&self) -> f64 {
+        self.guitar.as_ref().map_or(0.0, |g| f64::from(g.output_latency_ms()))
+    }
+
+    /// The frames per audio callback asked for; 0 where the platform chooses: on Linux and Windows, and over
+    /// Bluetooth on Android.
     #[func]
     fn buffer_frames(&self) -> i64 {
         self.guitar.as_ref().and_then(|g| g.info().buffer_frames).unwrap_or(0).into()
     }
 
-    /// Frames per audio callback on Android, from the next `start` on.
+    /// Frames per audio callback where the app chooses them, from the next `start` on.
     #[func]
     fn set_buffer_frames(&mut self, frames: i64) {
-        if cfg!(target_os = "android") {
+        if self.options.buffer_frames.is_some() {
             self.options.buffer_frames = Some(frames.clamp(96, 960) as u32);
         }
     }

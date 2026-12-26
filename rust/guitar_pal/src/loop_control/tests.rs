@@ -16,14 +16,12 @@ fn names_are_found_by_case_and_new_name() {
 }
 
 #[test]
-fn record_brings_a_buffer_and_play_finds_a_loop() {
+fn play_finds_a_loop() {
     let (mut control, mut audio, _) = LoopControl::new();
-    assert!(control.act(LoopAction::Record, Some("verse")).is_err());
+    assert!(control.act(LoopAction::Play, Some("verse")).is_err());
     let state = Arc::new(LoopState::default());
     control.attach(8_000.0, state.clone());
     assert!(control.act(LoopAction::Play, None).is_err());
-    control.act(LoopAction::Record, Some("verse")).unwrap();
-    assert!(matches!(audio.next_command(), Some(LoopCommand::Record { slot: 1, buffer }) if !buffer.is_empty()));
     state.slot_bars[1].store(4, Ordering::Relaxed);
     state.slot_bars[3].store(2, Ordering::Relaxed);
     control.act(LoopAction::Play, Some("Bridge")).unwrap();
@@ -54,6 +52,12 @@ fn new_parts_are_named_in_turn_and_a_taken_name_gets_a_number() {
     assert!(matches!(audio.next_command(), Some(LoopCommand::Song { len: 3, again: 1, .. })));
     control.song(&[(3, 1), (0, 2)], false).unwrap();
     assert!(matches!(audio.next_command(), Some(LoopCommand::Song { len: 2, again: 0, .. })));
+}
+
+/// A new loop goes into `slot`.
+fn placed(control: &mut LoopControl, slot: usize) {
+    let place = LoopCommand::Place { slot, audio: Box::default(), bars: 4, tempo: None, anchor: 0, adjust: false };
+    control.send(place).unwrap();
 }
 
 /// The looper has deleted the loop in `slot`.
@@ -91,13 +95,13 @@ fn undo_does_not_give_a_new_part_the_name_of_one_deleted_before() {
     control.attach(8_000.0, state.clone());
     state.slot_bars[1].store(4, Ordering::Relaxed);
     control.act(LoopAction::Clear, Some("Verse")).unwrap();
-    state.slot_bars[1].store(0, Ordering::Relaxed);
-    control.act(LoopAction::Record, Some("Verse")).unwrap();
+    emptied(&state, 1);
     control.name_part(1, "Riff", &[0; SLOTS]).unwrap();
-    // Riff is recorded again and stopped while counting in: the slot is empty, and undo has the first Riff.
+    placed(&mut control, 1);
+    state.slot_revision[1].fetch_add(1, Ordering::Relaxed);
     state.slot_bars[1].store(4, Ordering::Relaxed);
-    control.act(LoopAction::Record, Some("Riff")).unwrap();
-    state.slot_bars[1].store(0, Ordering::Relaxed);
+    control.act(LoopAction::Clear, Some("Riff")).unwrap();
+    emptied(&state, 1);
     state.undo.store(1, Ordering::Relaxed);
     control.undo().unwrap();
     assert_eq!(control.slots().names()[1], "Riff");
@@ -131,7 +135,7 @@ fn a_take_that_is_refused_does_not_cost_the_deleted_part_its_name() {
     state.undo.store(1, Ordering::Relaxed);
     control.name_part(1, "Riff", &[0; SLOTS]).unwrap();
     // The looper never does this one: the revision stays.
-    control.act(LoopAction::Record, Some("Riff")).unwrap();
+    placed(&mut control, 1);
     control.undo().unwrap();
     assert_eq!(control.slots().names()[1], "Verse");
 }
@@ -153,9 +157,12 @@ fn a_loaded_loop_comes_back_as_an_export() {
     // 120 BPM in 4/4 at 8 kHz: 16 000 frames a bar, and 40 of seam.
     let frames = 2 * 16_000 + 40;
     control.load(2, vec![0.25; 2 * frames].into(), 2).unwrap();
-    control.export(2).unwrap();
     let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
-    for _ in 0..10 {
+    for block in 0..10 {
+        // Once the looper has said how long the loop is.
+        if block == 1 {
+            control.export(2).unwrap();
+        }
         while let Some(cmd) = audio.next_command() {
             looper.command(cmd, &mut audio);
         }

@@ -5,7 +5,7 @@
 //!   Guitar::set ──► [fx.control] ──► route fx_control ──► dsp::Params (atomics) ──► audio callback
 //!                     Command                                                       mic → Chain → out
 //!                                                                                        │ dry tap (ring)
-//!   Guitar::music  ◄── [music.events] ◄── route music ◄── [audio.mic] ◄── listen thread ◄─┤
+//!   Guitar::music  ◄── [music.events] ◄── route music ◄── [audio.mic] ◄── MicAnalysis ◄───┤
 //!                        Music            middleware       16 kHz chunks    resample      │
 //!                                         `music`          (float32 PCM)                  │
 //!                                                                                        │
@@ -28,7 +28,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Runtime;
 
-use crate::loop_control::{LoopControl, LoopAction, LoopStatus};
+use crate::loop_control::{LoopAction, LoopControl, LoopStatus};
 use crate::music::{self, Music};
 use crate::record_trigger::{Job, TakeSettings};
 use crate::{Error, Result};
@@ -61,7 +61,7 @@ pub enum Command {
         #[serde(default)]
         slot: Option<String>,
     },
-    /// Clicks, also without a loop; over a loudspeaker not while a take is recorded.
+    /// Clicks, also without a loop; over a loudspeaker not while a take is played.
     Metronome {
         on: bool,
     },
@@ -106,6 +106,12 @@ pub enum Command {
         slot: usize,
         start: u32,
         end: u32,
+    },
+    /// Cuts the last take, while it is in `slot`, from frame `start` to `end` of it (`Guitar::fine_cut`).
+    CutTake {
+        slot: usize,
+        start: usize,
+        end: usize,
     },
     TakeSettings {
         settings: TakeSettings,
@@ -217,7 +223,11 @@ fn drain<T: DeserializeOwned>(topic: &str) -> Vec<T> {
         .collect()
 }
 
-fn apply(params: &Params, loops: Option<&Mutex<LoopControl>>, msg: &CanonicalMessage) -> std::result::Result<(), HandlerError> {
+fn apply(
+    params: &Params,
+    loops: Option<&Mutex<LoopControl>>,
+    msg: &CanonicalMessage,
+) -> std::result::Result<(), HandlerError> {
     let command: Command = serde_json::from_slice(&msg.payload).map_err(non_retryable)?;
     if let Command::Set { knob, value } = command {
         if !params.set(&knob, value) {
@@ -249,6 +259,7 @@ fn apply(params: &Params, loops: Option<&Mutex<LoopControl>>, msg: &CanonicalMes
         Command::Layer => loops.layer(),
         Command::TakeLength { bars } => loops.job(Job::Choose(bars)),
         Command::TrimTake { slot, start, end } => loops.job(Job::Trim { slot, start, end }),
+        Command::CutTake { slot, start, end } => loops.job(Job::Cut { slot, start, end }),
         Command::TakeSettings { settings } => loops.job(Job::Settings(settings)),
         Command::Song { parts, endless } => loops.song(&parts, endless),
     }
@@ -292,7 +303,7 @@ mod tests {
         loops.attach(8_000.0, Arc::new(dsp::looper::LoopState::default()));
         let control =
             Control::deploy_with_looper(Arc::new(Params::default()), Some(Arc::new(Mutex::new(loops)))).unwrap();
-        let json = r#"{"kind":"loop","action":"record","slot":"Chorus"}"#;
+        let json = r#"{"kind":"loop","action":"play","slot":"Chorus"}"#;
         control.commands.blocking_send(CanonicalMessage::from(json)).unwrap();
         let start = Instant::now();
         let mut got = None;
@@ -300,10 +311,10 @@ mod tests {
             got = audio.next_command();
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(matches!(got, Some(dsp::looper::LoopCommand::Record { slot: 2, .. })));
+        assert!(matches!(got, Some(dsp::looper::LoopCommand::Play { slot: 2, .. })));
 
-        control.loop_publisher().blocking_send(LoopStatus::Recorded { slot: 2, bars: 4 }.to_message()).unwrap();
-        assert_eq!(control.drain_loop(), [LoopStatus::Recorded { slot: 2, bars: 4 }]);
+        control.loop_publisher().blocking_send(LoopStatus::Loaded { slot: 2, bars: 4 }.to_message()).unwrap();
+        assert_eq!(control.drain_loop(), [LoopStatus::Loaded { slot: 2, bars: 4 }]);
     }
 
     #[test]

@@ -6,13 +6,14 @@ const SETTINGS_PATH := "user://settings.cfg"
 ## For each song its arrangement and recording order; "session" holds the one restored at start.
 const ARRANGEMENTS_PATH := "user://arrangements.cfg"
 const SETTINGS_VERSION := 1
+## The time signatures to choose from, in quarters.
+const METERS := [2, 3, 4, 5, 6, 7]
 const DEFAULTS := {
 	"quantize": true,
 	"repeats": true,
 	"beats_per_bar": 4,
 	"min_bpm": 80.0,
 	"max_bpm": 160.0,
-	"fallback": false,
 	"bpm": 120.0,
 	"take_minutes": 10.0,
 	"monitor": false,

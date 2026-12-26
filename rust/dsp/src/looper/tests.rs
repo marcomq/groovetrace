@@ -29,7 +29,7 @@ impl Sink for Collect {
 }
 
 #[test]
-fn a_capture_copies_the_ring_once_it_is_played() {
+fn a_capture_copies_the_history_once_it_is_played() {
     let (mut l, mut c) = looper();
     run_in(&mut l, &mut c, 3000, 256, ramp);
     l.command(LoopCommand::Capture { from: 1000, into: vec![0.0; 2 * 4000].into() }, &mut c);
@@ -39,42 +39,6 @@ fn a_capture_copies_the_ring_once_it_is_played() {
     let (from, pcm) = c.captured.take().expect("the capture");
     assert_eq!(from, 1000);
     assert!(pcm.chunks(2).enumerate().all(|(i, f)| f[0] == ramp(1000 + i as u64) && f[1] == f[0]));
-}
-
-#[test]
-fn done_on_the_grid_drops_the_quiet_bar_and_trim_keeps_the_original_audio() {
-    let (mut l, mut c) = looper();
-    l.command(LoopCommand::Record { slot: 0, buffer: slot_buffer(RATE, 120.0, 4, DEFAULT_TAKE_S) }, &mut c);
-    run_in(&mut l, &mut c, 18 * BAR, 256, |frame| {
-        if frame < (2 * BAR) as u64 {
-            0.25
-        } else if frame < (17 * BAR) as u64 {
-            0.5
-        } else {
-            0.0
-        }
-    });
-    l.command(LoopCommand::FinishTake { slot: 0 }, &mut c);
-    run_in(&mut l, &mut c, 256, 256, |_| 0.0);
-    assert_eq!(l.state().snapshot().slot_bars[0], 16);
-    assert!(events(&c).contains(&LoopEvent::GridTake {
-        slot: 0,
-        bars: 16,
-        bpm: 120.0,
-        start: 0,
-        available: 17,
-        suggested: 16,
-    }));
-
-    l.command(LoopCommand::TrimRecorded { slot: 0, start: 1, end: 2 }, &mut c);
-    l.command(LoopCommand::Export { slot: 0, into: slot_buffer(RATE, 120.0, 4, DEFAULT_TAKE_S) }, &mut c);
-    run_in(&mut l, &mut c, 2048, 256, |_| 0.0);
-    assert_eq!(l.state().snapshot().slot_bars[0], 1);
-    assert_eq!(c.exported.take().unwrap().1[0], 0.5);
-
-    l.command(LoopCommand::TrimRecorded { slot: 0, start: 0, end: 16 }, &mut c);
-    run_in(&mut l, &mut c, 256, 256, |_| 0.0);
-    assert_eq!(l.state().snapshot().slot_bars[0], 16);
 }
 
 #[test]
@@ -137,7 +101,7 @@ fn looper() -> (Looper, Collect) {
 }
 
 fn buffer() -> Box<[f32]> {
-    slot_buffer(RATE, 120.0, 4, DEFAULT_TAKE_S)
+    export_buffer(RATE, 120.0, 4, 16)
 }
 
 /// Feeds `frames` of `input(frame)` one frame at a time, so every event carries its exact frame.
@@ -168,31 +132,6 @@ fn ramp(f: u64) -> f32 {
 
 fn events(c: &Collect) -> Vec<LoopEvent> {
     c.events.iter().map(|e| e.1).collect()
-}
-
-#[test]
-fn four_bars_after_a_count_in_play_back_exactly() {
-    let (mut l, mut c) = looper();
-    l.command(LoopCommand::Record { slot: 1, buffer: buffer() }, &mut c);
-    run_in(&mut l, &mut c, 4 * BAR + 1, 256, ramp);
-    assert!(events(&c).contains(&LoopEvent::Recording { slot: 1 }));
-    l.command(LoopCommand::Record { slot: 1, buffer: buffer() }, &mut c);
-    run_in(&mut l, &mut c, BAR - 1, 256, ramp);
-
-    // Silence in from here: what comes out is the take, which began after a bar of count-in.
-    let out = run_in(&mut l, &mut c, 8 * BAR, 256, |_| 0.0);
-    assert!(events(&c).contains(&LoopEvent::Recorded { slot: 1, bars: 4 }), "{:?}", events(&c));
-    assert_eq!(c.freed, 1);
-    let take_start = BAR as u64;
-    let entry = (ENTRY_S * RATE) as usize;
-    let seam = (SEAM_S * RATE) as usize;
-    for (k, &v) in out.iter().enumerate() {
-        let i = k % (4 * BAR);
-        let skip = if k < 4 * BAR { i < entry } else { i < seam };
-        if !skip {
-            assert_eq!(v, ramp(take_start + i as u64), "frame {k} of the playback");
-        }
-    }
 }
 
 #[test]
@@ -245,13 +184,6 @@ fn stop_is_at_once_and_fades_out() {
     assert!(!l.state().snapshot().running);
     let seam = (SEAM_S * RATE) as usize;
     assert!(out[2 * seam..].iter().all(|&v| v == 0.0), "{at}");
-
-    let mut c = Collect::default();
-    l.command(LoopCommand::Record { slot: 3, buffer: buffer() }, &mut c);
-    run(&mut l, &mut c, 100, |_| 0.0);
-    l.command(LoopCommand::Stop, &mut c);
-    assert_eq!(events(&c), [LoopEvent::CountIn { slot: 3 }, LoopEvent::Stopped]);
-    assert_eq!(c.freed, 1);
 }
 
 #[test]
@@ -259,27 +191,13 @@ fn clearing_the_playing_part_stops_and_frees_it_after_the_fade() {
     let (mut l, mut c) = looper();
     record(&mut l, &mut c, 1, 2, |_| 0.5);
     run(&mut l, &mut c, BAR / 3, |_| 0.0);
-    l.command(LoopCommand::Clear { slot: 1 }, &mut c);
+    l.command(LoopCommand::Delete { slot: 1 }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Stopped));
     let out = run(&mut l, &mut c, BAR / 4, |_| 0.0);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Cleared { slot: 1 }));
     assert_eq!(l.slots[1].len, 0);
     let seam = (SEAM_S * RATE) as usize;
     assert!(out[2 * seam..].iter().all(|&v| v == 0.0));
-}
-
-#[test]
-fn clearing_the_playing_part_lets_another_take_finish() {
-    let (mut l, mut c) = looper();
-    record(&mut l, &mut c, 0, 2, |_| 0.5);
-    l.command(LoopCommand::Record { slot: 1, buffer: buffer() }, &mut c);
-    run(&mut l, &mut c, BAR + 10, |_| 0.25);
-    l.command(LoopCommand::Clear { slot: 0 }, &mut c);
-    assert!(l.state().snapshot().running || l.origin.is_some());
-    l.command(LoopCommand::Record { slot: 1, buffer: buffer() }, &mut c);
-    run(&mut l, &mut c, 2 * BAR, |_| 0.0);
-    assert!(events(&c).contains(&LoopEvent::Recorded { slot: 1, bars: 1 }), "{:?}", events(&c));
-    assert_eq!(l.slots[0].len, 0);
 }
 
 #[test]
@@ -290,13 +208,13 @@ fn every_pending_clear_completes_and_its_slot_is_closed_meanwhile() {
     }
     l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
     run(&mut l, &mut c, 100, |_| 0.0);
-    l.command(LoopCommand::Clear { slot: 0 }, &mut c);
+    l.command(LoopCommand::Delete { slot: 0 }, &mut c);
     l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Empty }));
     l.command(LoopCommand::Export { slot: 0, into: buffer() }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Empty }));
     l.command(LoopCommand::Play { slot: 1, switch: Switch::NextBar }, &mut c);
-    l.command(LoopCommand::Clear { slot: 1 }, &mut c);
+    l.command(LoopCommand::Delete { slot: 1 }, &mut c);
     run(&mut l, &mut c, BAR / 4, |_| 0.0);
     let ev = events(&c);
     assert!(ev.contains(&LoopEvent::Cleared { slot: 0 }) && ev.contains(&LoopEvent::Cleared { slot: 1 }), "{ev:?}");
@@ -312,20 +230,6 @@ fn a_short_placement_changes_nothing() {
     l.command(LoopCommand::Place { slot: 2, audio: short, bars: 2, tempo: None, anchor: l.now, adjust: false }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(2), why: Refusal::Slot }));
     assert_eq!((l.voice.map(|v| v.slot), l.slots[2].len), (Some(2), BAR as u64));
-}
-
-#[test]
-fn over_the_loudspeaker_nothing_records_while_a_loop_plays() {
-    let (mut l, mut c) = looper();
-    record(&mut l, &mut c, 0, 2, |_| 0.5);
-    l.set_headphones(None);
-    l.command(LoopCommand::Record { slot: 1, buffer: buffer() }, &mut c);
-    assert_eq!(c.events.last().unwrap().1, LoopEvent::Refused { slot: Some(1), why: Refusal::Busy });
-    l.set_headphones(Some(true));
-    l.command(LoopCommand::Record { slot: 1, buffer: buffer() }, &mut c);
-    run(&mut l, &mut c, 2 * BAR, |_| 0.0);
-    assert_eq!(l.state().snapshot().recording, Some(1));
-    assert_eq!(l.state().snapshot().playing, Some(0));
 }
 
 #[test]
@@ -379,17 +283,12 @@ fn an_exported_loop_loads_back_and_plays_the_same() {
     }
 }
 
-/// Records `bars` into `slot` from wherever the looper is, and lets it start playing.
+/// Puts `bars` of `input` into `slot`, seam included, and plays it.
 fn record(l: &mut Looper, c: &mut Collect, slot: usize, bars: usize, input: fn(u64) -> f32) {
-    let bar = l.clock.samples_per_bar() as usize;
-    l.command(
-        LoopCommand::Record { slot, buffer: slot_buffer(RATE, l.clock.bpm, l.clock.beats_per_bar, DEFAULT_TAKE_S) },
-        c,
-    );
-    let until_start = l.take.unwrap().start - l.now;
-    run(l, c, until_start as usize + (bars - 1) * bar + 1, input);
-    l.command(LoopCommand::Record { slot, buffer: buffer() }, c);
-    run(l, c, bar, input);
+    let frames = bars as u64 * l.clock.samples_per_bar() + l.seam();
+    let audio = (0..frames).flat_map(|f| [input(f); 2]).collect();
+    l.command(LoopCommand::Load { slot, audio, bars: bars as u32 }, c);
+    l.command(LoopCommand::Play { slot, switch: Switch::NextBar }, c);
 }
 
 fn record_while_stopped(l: &mut Looper, c: &mut Collect, slot: usize, bars: usize) {
@@ -449,14 +348,6 @@ fn the_volume_stays_with_the_part_through_retake_delete_and_undo() {
     let now = l.now;
     l.command(place(0, 1, BAR, 0.25, 120.0, now, false), &mut c);
     assert_eq!(level(&mut l, &mut c), 0.25, "a new part");
-
-    l.command(LoopCommand::Volume { slot: 0, gain: 0.5 }, &mut c);
-    l.command(LoopCommand::Stop, &mut c);
-    run(&mut l, &mut c, BAR / 4, |_| 0.0);
-    l.command(LoopCommand::Clear { slot: 0 }, &mut c);
-    l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
-    run(&mut l, &mut c, 1, |_| 0.0);
-    assert_eq!(l.state().snapshot().slot_gain[0], 0.5, "a retake by count-in");
 }
 
 #[test]
@@ -481,21 +372,6 @@ fn another_cut_of_the_first_take_fits_beside_a_newer_part() {
     assert_eq!(level(&mut l, &mut c), 0.25);
     l.command(place(0, 1, BAR, 0.75, 130.0, 0, true), &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Tempo }));
-}
-
-/// The input arrives later than the grid: the end of the last bar is still missing when the take ends.
-#[test]
-fn a_last_bar_played_only_at_its_end_is_not_dropped_as_quiet() {
-    let (mut l, mut c) = looper();
-    l.set_offset_ms(100.0);
-    l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
-    let playing = |f: u64| if f < (2 * BAR) as u64 || f >= (3 * BAR) as u64 { 0.5 } else { 0.0 };
-    run_in(&mut l, &mut c, 3 * BAR - 100, 64, playing);
-    l.command(LoopCommand::FinishTake { slot: 0 }, &mut c);
-    run_in(&mut l, &mut c, 2_000, 64, playing);
-    let take = events(&c).into_iter().find(|e| matches!(e, LoopEvent::GridTake { .. }));
-    assert!(matches!(take, Some(LoopEvent::GridTake { bars: 2, available: 2, suggested: 2, .. })), "{take:?}");
-    assert_eq!(l.state().snapshot().slot_bars[0], 2);
 }
 
 #[test]
@@ -579,14 +455,9 @@ fn undo_swaps_a_retake_with_the_loop_before_it_and_its_tempo() {
 #[test]
 fn undo_after_a_trim_gives_the_range_back() {
     let (mut l, mut c) = looper();
-    l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
-    run_in(&mut l, &mut c, 4 * BAR + BAR / 2, 256, |_| 0.5);
-    l.command(LoopCommand::FinishTake { slot: 0 }, &mut c);
-    run_in(&mut l, &mut c, BAR, 256, |_| 0.5);
-    let whole = l.state().snapshot().slot_bars[0];
-    l.command(LoopCommand::TrimRecorded { slot: 0, start: 1, end: 2 }, &mut c);
-    l.command(LoopCommand::TrimRecorded { slot: 0, start: 1, end: 3 }, &mut c);
-    assert_eq!(whole, 4);
+    record(&mut l, &mut c, 0, 4, |_| 0.5);
+    l.command(LoopCommand::Trim { slot: 0, start: 1, end: 2 }, &mut c);
+    l.command(LoopCommand::Trim { slot: 0, start: 1, end: 3 }, &mut c);
     for bars in [1, 2] {
         l.command(LoopCommand::Undo { slot: 0 }, &mut c);
         run(&mut l, &mut c, 1, |_| 0.0);
@@ -605,10 +476,10 @@ fn a_loaded_and_a_retimed_part_can_be_trimmed() {
         let st = l.state().snapshot();
         (st.slot_start[0], st.slot_bars[0], st.slot_available[0])
     };
-    l.command(LoopCommand::TrimRecorded { slot: 0, start: 2, end: 3 }, &mut c);
+    l.command(LoopCommand::Trim { slot: 0, start: 2, end: 3 }, &mut c);
     assert_eq!(range(&mut l, &mut c), (2, 1, 4));
     assert_eq!(level(&mut l, &mut c), 0.2);
-    l.command(LoopCommand::TrimRecorded { slot: 0, start: 1, end: 4 }, &mut c);
+    l.command(LoopCommand::Trim { slot: 0, start: 1, end: 4 }, &mut c);
     assert_eq!(range(&mut l, &mut c), (1, 3, 4), "wider again");
     l.command(LoopCommand::Undo { slot: 0 }, &mut c);
     assert_eq!(range(&mut l, &mut c), (2, 1, 4));
@@ -654,48 +525,6 @@ fn a_new_part_and_a_reset_forget_the_deleted_one() {
     l.command(LoopCommand::Reset, &mut c);
     run(&mut l, &mut c, 1, |_| 0.0);
     assert_eq!((l.state().snapshot().undo, c.freed), (None, 2));
-}
-
-/// The count-in recorder empties the slot itself, then records into it.
-#[test]
-fn a_retake_by_count_in_can_be_undone_even_when_it_was_given_up() {
-    for finish in [true, false] {
-        let (mut l, mut c) = looper();
-        record(&mut l, &mut c, 0, 1, |_| 0.25);
-        l.command(LoopCommand::Stop, &mut c);
-        run(&mut l, &mut c, 100, |_| 0.0);
-        l.command(LoopCommand::Clear { slot: 0 }, &mut c);
-        l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
-        if finish {
-            run(&mut l, &mut c, 2 * BAR + BAR / 2, |_| 0.5);
-            l.command(LoopCommand::Stop, &mut c);
-            run(&mut l, &mut c, BAR, |_| 0.0);
-        } else {
-            run(&mut l, &mut c, BAR / 2, |_| 0.5);
-            l.command(LoopCommand::Stop, &mut c);
-        }
-        l.command(LoopCommand::Undo { slot: 0 }, &mut c);
-        l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
-        assert_eq!(level(&mut l, &mut c), 0.25, "finished: {finish}");
-    }
-}
-
-#[test]
-fn a_new_ring_waits_for_the_running_take_and_then_bounds_a_capture() {
-    let (mut l, mut c) = looper();
-    let old = l.ring_frames();
-    l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
-    l.command(LoopCommand::Ring { buffer: ring_buffer(RATE, 60.0) }, &mut c);
-    run(&mut l, &mut c, 10, ramp);
-    assert_eq!(l.ring_frames(), old, "the take still needs it");
-    l.command(LoopCommand::Reset, &mut c);
-    run(&mut l, &mut c, 1, ramp);
-    assert_eq!(l.ring_frames(), ((60.0 + RING_MARGIN_S) * RATE) as u64);
-    let from = l.state().snapshot().frame;
-    l.command(LoopCommand::Capture { from, into: vec![0.0; 8].into() }, &mut c);
-    run(&mut l, &mut c, 5, ramp);
-    let want: Vec<f32> = (from..from + 4).flat_map(|f| [ramp(f); 2]).collect();
-    assert_eq!(c.captured.as_ref().map(|(f, pcm)| (*f, pcm.to_vec())), Some((from, want)));
 }
 
 fn layer(l: &mut Looper, c: &mut Collect, slot: usize) {
@@ -823,12 +652,13 @@ fn a_part_is_not_recorded_over_while_its_layer_still_comes_in() {
     run_in(&mut l, &mut c, 4000, 64, |_| 0.5);
     l.command(LoopCommand::Stop, &mut c);
     run_in(&mut l, &mut c, 128, 64, |_| 0.5);
-    l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
+    let now = l.now;
+    l.command(place(0, 1, BAR, 0.5, 120.0, now, false), &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Busy }));
     run_in(&mut l, &mut c, 4000, 64, |_| 0.5);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Layers { slot: 0, layers: 1 }));
-    l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
-    assert_eq!(events(&c).last(), Some(&LoopEvent::CountIn { slot: 0 }));
+    l.command(place(0, 1, BAR, 0.5, 120.0, now, false), &mut c);
+    assert_eq!(events(&c).last(), Some(&LoopEvent::Playing { slot: 0 }));
 }
 
 #[test]
@@ -898,11 +728,9 @@ fn layers_go_with_their_part_come_back_with_it_and_are_let_go() {
 #[test]
 fn a_part_with_layers_is_not_cut_anew() {
     let (mut l, mut c) = looper();
-    l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
-    run_in(&mut l, &mut c, 3 * BAR - 1, 64, |_| 0.5);
-    l.command(LoopCommand::FinishTake { slot: 0 }, &mut c);
+    record(&mut l, &mut c, 0, 3, |_| 0.5);
     run_in(&mut l, &mut c, BAR, 64, |_| 0.5);
-    let trim = || LoopCommand::TrimRecorded { slot: 0, start: 0, end: 1 };
+    let trim = || LoopCommand::Trim { slot: 0, start: 0, end: 1 };
     layer(&mut l, &mut c, 0);
     layer(&mut l, &mut c, 0);
     run_in(&mut l, &mut c, 100, 64, |_| 0.0);
@@ -944,6 +772,30 @@ fn the_metronome_clicks_without_a_loop_and_follows_the_tempo() {
     assert!(run_in(&mut l, &mut c, BAR, 256, |_| 0.0).iter().all(|&v| v == 0.0));
 }
 
+/// At 120 BPM a beat is 500 ms, an eighth 250: every strike belongs to the nearest one.
+#[test]
+fn strikes_are_judged_against_the_nearest_eighth() {
+    let (mut l, mut c) = looper();
+    l.command(LoopCommand::Metronome(true), &mut c);
+    let cases =
+        [(1000.0, 2, false, 0.0), (1530.0, 3, false, 30.0), (1720.0, 3, true, -30.0), (2960.0, 2, false, -40.0)];
+    let cases = cases.map(|(ms, beat, off, by)| (ms, beat, off, by, (ms * RATE / 1000.0) as u64));
+    let pick = |at: u64| if at < 40 { 0.5 * (at as f32 * 2.4).sin() * (1.0 - at as f32 / 40.0) } else { 0.0 };
+    let input = |i: u64| cases.iter().filter(|c| i >= c.4).map(|c| pick(i - c.4)).sum::<f32>();
+    let mut seen = Vec::new();
+    for _ in 0..(4 * RATE as usize / 80) {
+        run_in(&mut l, &mut c, 80, 80, input);
+        let st = l.state().snapshot();
+        if st.strikes as usize > seen.len() {
+            seen.push((st.strike_beat, st.strike_offbeat, st.strike_ms));
+        }
+    }
+    assert_eq!(seen.len(), cases.len(), "{seen:?}");
+    for (got, want) in seen.iter().zip(&cases) {
+        assert!((got.0, got.1) == (want.1, want.2) && (got.2 - want.3).abs() < 8.0, "{seen:?}, not {want:?}");
+    }
+}
+
 #[test]
 fn the_metronome_goes_on_in_time_after_a_loop_stops() {
     let (mut l, mut c) = looper();
@@ -972,12 +824,6 @@ fn over_a_loudspeaker_the_metronome_is_silent_for_a_take_but_keeps_counting() {
         assert_eq!(clicks(&out).len(), 4, "afterwards, {headphones:?}");
         run_in(&mut l, &mut c, BAR - 1000, 256, |_| 0.0);
     }
-
-    // The count-in is heard, the take that follows it is not clicked over.
-    l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
-    let out = run_in(&mut l, &mut c, 3 * BAR, 256, |_| 0.0);
-    let at = clicks(&out);
-    assert!(at.len() == 4 && at.iter().all(|&i| i < BAR), "{at:?}");
 }
 
 /// At every tempo each click lies within a sample of its beat, a hundred beats on too: no drift.
@@ -1068,40 +914,6 @@ fn another_tempo_is_refused_whole_while_a_part_plays_or_when_one_changed() {
     assert_eq!(l.state().snapshot().bpm, 120.0);
 }
 
-/// The microphone's delay: the quiet last bar is only known once the shorter loop already plays.
-#[test]
-fn a_part_that_waits_for_the_loop_end_comes_at_the_end_of_the_shortened_loop() {
-    let (mut l, mut c) = looper();
-    l.set_offset_ms(100.0);
-    l.command(LoopCommand::Record { slot: 0, buffer: buffer() }, &mut c);
-    let playing = |f: u64| if f < (2 * BAR) as u64 { 0.5 } else { 0.0 };
-    run_in(&mut l, &mut c, 3 * BAR - 100, 64, playing);
-    l.command(LoopCommand::FinishTake { slot: 0 }, &mut c);
-    run_in(&mut l, &mut c, 164, 64, playing);
-    l.command(LoopCommand::Load { slot: 1, audio: vec![0.1; 2 * (BAR + 40)].into(), bars: 1 }, &mut c);
-    assert_eq!(l.slots[0].len, 2 * BAR as u64, "not known yet");
-    l.command(LoopCommand::Play { slot: 1, switch: Switch::LoopEnd }, &mut c);
-    run_in(&mut l, &mut c, 2_000, 64, playing);
-    let start = l.voice.unwrap().start;
-    assert_eq!(l.slots[0].len, BAR as u64);
-    run_in(&mut l, &mut c, BAR + BAR / 2, 64, playing);
-    let voice = l.voice.unwrap();
-    assert_eq!((voice.slot, voice.start), (1, start + BAR as u64));
-}
-
-#[test]
-fn a_new_ring_waits_while_the_app_listens() {
-    let (mut l, mut c) = looper();
-    let old = l.ring_frames();
-    l.command(LoopCommand::Listening(true), &mut c);
-    l.command(LoopCommand::Ring { buffer: ring_buffer(RATE, 60.0) }, &mut c);
-    run(&mut l, &mut c, 10, ramp);
-    assert_eq!(l.ring_frames(), old, "what was played is still wanted");
-    l.command(LoopCommand::Listening(false), &mut c);
-    run(&mut l, &mut c, 1, ramp);
-    assert_ne!(l.ring_frames(), old);
-}
-
 #[test]
 fn a_new_tempo_right_on_a_beat_does_not_swallow_its_click() {
     let (mut l, mut c) = looper();
@@ -1133,4 +945,50 @@ fn another_tempo_is_refused_while_the_last_of_a_layer_arrives() {
     let cmd = retime(&l, 150.0, parts);
     l.command(cmd, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Retimed { bpm: 150.0 }));
+}
+
+#[test]
+fn a_loop_crossfades_from_its_seam_into_its_start() {
+    let (mut l, mut c) = looper();
+    record(&mut l, &mut c, 0, 1, ramp);
+    let out = run_in(&mut l, &mut c, 2 * BAR, 256, |_| 0.0);
+    let (entry, seam) = ((ENTRY_S * RATE) as usize, (SEAM_S * RATE) as usize);
+    for (k, &v) in out.iter().enumerate().skip(entry) {
+        let i = k % BAR;
+        if k < BAR || i >= seam {
+            assert_eq!(v, ramp(i as u64), "frame {k}");
+        } else {
+            let x = i as f32 / seam as f32;
+            assert_eq!(v, ramp(i as u64) * x + ramp((BAR + i) as u64) * (1.0 - x), "frame {k}");
+        }
+    }
+}
+
+#[test]
+fn a_new_history_waits_for_the_take_and_then_bounds_a_capture() {
+    let (mut l, mut c) = looper();
+    let old = l.history.frames();
+    let history = || LoopCommand::History { buffer: history_buffer(RATE, 1.0) };
+    l.command(LoopCommand::Listening(true), &mut c);
+    l.command(history(), &mut c);
+    run(&mut l, &mut c, 10, ramp);
+    assert_eq!(l.history.frames(), old, "what was played is still wanted");
+    l.command(LoopCommand::Listening(false), &mut c);
+    run(&mut l, &mut c, 1, ramp);
+    let frames = ((1.0 + HISTORY_MARGIN_S) * RATE) as u64;
+    assert_eq!(l.history.frames(), frames);
+
+    let from = l.state().snapshot().frame;
+    let played = frames + 100;
+    run_in(&mut l, &mut c, played as usize, 256, |f| 1.0 + ramp(f));
+    l.command(LoopCommand::Capture { from, into: vec![9.0; 2 * played as usize].into() }, &mut c);
+    let (mut left, mut right, mut clicks) = ([0.0; 256], [0.0; 256], [0.0; 256]);
+    l.process(&mut left, &mut right, &mut clicks, &mut c);
+    let (got, pcm) = c.captured.take().expect("the capture");
+    assert_eq!(got, from);
+    // 256 more frames came in with the callback that copied it.
+    for (k, f) in pcm.chunks(2).enumerate() {
+        let want = if k < 100 + 256 { 0.0 } else { 1.0 + ramp(from + k as u64) };
+        assert_eq!(f, [want; 2], "frame {k}");
+    }
 }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["dsp", "song_parts", "guitar_pal", "guitar_godot"]
+members = ["cpal_duplex", "dsp", "song_parts", "guitar_pal", "guitar_godot"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,7 +9,8 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/marcomq/guitar_pal"
 
 [workspace.dependencies]
-fx = { path = "dsp" }
+cpal_duplex = { path = "cpal_duplex" }
+dsp = { path = "dsp" }
 guitar_pal = { path = "guitar_pal" }
 song_parts = { path = "song_parts", default-features = false }
 

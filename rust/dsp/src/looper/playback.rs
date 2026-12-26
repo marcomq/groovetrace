@@ -11,10 +11,7 @@ impl Looper {
             return sink.event(LoopEvent::Refused { slot: Some(slot), why: Refusal::Empty });
         }
         self.song = None;
-        if self.speaker() && self.take.is_some() {
-            return sink.event(LoopEvent::Refused { slot: Some(slot), why: Refusal::Busy });
-        }
-        if self.voice.is_some_and(|v| v.slot == slot) && self.stop_at.is_none() {
+        if self.voice.is_some_and(|v| v.slot == slot) {
             self.queued = None;
             return;
         }
@@ -27,7 +24,6 @@ impl Looper {
             (Switch::LoopEnd, Some(v)) => self.loop_end(v),
             _ => self.next_bar(),
         };
-        self.stop_at = None;
         self.queued = Some((slot, at));
         sink.event(LoopEvent::Queued { slot });
     }
@@ -38,53 +34,17 @@ impl Looper {
         v.start + (self.now - v.start).div_ceil(len) * len
     }
 
-    /// The loop in `slot` was `old` frames long until now: what waits for its end comes sooner.
-    pub(super) fn loop_shortened(&mut self, slot: usize, old: u64) {
-        let Some(v) = self.voice.filter(|v| v.slot == slot && v.start <= self.now) else { return };
-        let end = self.loop_end(v);
-        if let Some((_, at)) = &mut self.queued {
-            // One that waits for the next bar line comes no later than that anyway.
-            *at = end.min(*at);
-        }
-        let len = self.slots[slot].len;
-        if let Some(s) = &mut self.song {
-            s.next = match s.at {
-                None => end.min(s.next),
-                Some(i) => (s.next - (old - len) * s.parts[i].1.max(1) as u64).max(self.now),
-            };
-        }
-    }
-
     pub(super) fn stop(&mut self, fade_s: Option<f32>, sink: &mut impl Sink) {
         self.song = None;
         if self.origin.is_none() {
             return self.hurry_fade();
         }
-        if self.count_in_until > self.now
-            && let Some(t) = self.take.take()
-        {
-            self.origin = None;
-            self.count_in_until = 0;
-            if let Some(b) = self.slots[t.slot].buffer.take() {
-                sink.free(b);
-            }
-            self.slots[t.slot] = Slot::default();
-            return sink.event(LoopEvent::Stopped);
-        }
-        let Some(t) = self.take else {
-            (self.origin, self.stop_at, self.queued) = (None, None, None);
-            self.fade_out_over(fade_s.map_or(0, |s| (s.clamp(0.0, MAX_FADE_S) * self.rate) as u64));
-            return sink.event(LoopEvent::Stopped);
-        };
-        let end = self.end_take(t, t.end().min(self.next_bar()));
-        self.stop_at = Some(end);
-        self.queued = None;
+        (self.origin, self.queued) = (None, None);
+        self.fade_out_over(fade_s.map_or(0, |s| (s.clamp(0.0, MAX_FADE_S) * self.rate) as u64));
+        sink.event(LoopEvent::Stopped);
     }
 
-    pub(super) fn song(&mut self, parts: [(usize, u32); SONG_PARTS], len: usize, again: usize, sink: &mut impl Sink) {
-        if self.speaker() && self.take.is_some() {
-            return sink.event(LoopEvent::Refused { slot: None, why: Refusal::Busy });
-        }
+    pub(super) fn song(&mut self, parts: [(usize, u32); SONG_PARTS], len: usize, again: usize) {
         let len = len.min(SONG_PARTS);
         if len == 0 {
             self.song = None;
@@ -99,7 +59,7 @@ impl Looper {
                 self.now
             }
         };
-        (self.queued, self.stop_at) = (None, None);
+        self.queued = None;
         self.song = Some(SongPlay { parts, len, again: again.min(len - 1), at: None, next });
     }
 
@@ -171,11 +131,9 @@ impl Looper {
         }
     }
 
-    /// A new part in `slot` is as loud as it was played; one that replaces another there, even one cleared
-    /// just to be recorded again, keeps the volume.
+    /// A new part in `slot` is as loud as it was played; one that replaces another there keeps the volume.
     pub(super) fn reset_volume_of_new_part(&mut self, slot: usize) {
-        let retaken = |u: &Undo| u.slot == slot && matches!(u.before, Before::Loop { deleted: false, .. });
-        if !self.holds(slot) && !self.undo.as_ref().is_some_and(retaken) {
+        if !self.holds(slot) {
             self.gains[slot].set = 1.0;
             self.gains[slot].now.reset(1.0);
         }
@@ -199,14 +157,14 @@ impl Looper {
         let at = |f: u64| {
             let f = f + s.start;
             let k = 2 * f as usize;
-            if f < s.copied && k + 1 < buf.len() { (buf[k], buf[k + 1]) } else { (0.0, 0.0) }
+            if k + 1 < buf.len() { (buf[k], buf[k + 1]) } else { (0.0, 0.0) }
         };
         let k = 2 * i as usize;
         let layers = s.layers[..s.heard].iter().flatten();
         let (la, lb) = layers.fold((0.0, 0.0), |(a, b), l| (a + l[k], b + l[k + 1]));
         let (a, b) = at(i);
         let g = ((now - v.entered.min(now)) as f32 / entry as f32).min(1.0);
-        if pass > 0 && i < seam && s.copied >= s.start + s.len + seam {
+        if pass > 0 && i < seam && s.buffered() >= s.start + s.len + seam {
             let x = i as f32 / seam as f32;
             let (ta, tb) = at(s.len + i);
             return ((a * x + ta * (1.0 - x) + la) * g, (b * x + tb * (1.0 - x) + lb) * g);

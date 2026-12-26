@@ -8,8 +8,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoopAction {
-    /// Record it, also over what it holds; again, and the take ends.
-    Record,
     /// Without a slot: the one that played last, else the first that holds a loop.
     Play,
     Clear,
@@ -23,16 +21,6 @@ pub enum LoopAction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LoopStatus {
-    CountIn {
-        slot: usize,
-    },
-    Recording {
-        slot: usize,
-    },
-    Recorded {
-        slot: usize,
-        bars: u32,
-    },
     Playing {
         slot: usize,
     },
@@ -82,7 +70,8 @@ pub enum LoopStatus {
     },
     /// The second tap: the loop is being cut.
     Cutting,
-    /// The take plays as `slot`; `choices` are the bar counts `Command::TakeLength` may still pick.
+    /// The take, or a part trimmed anew, plays as `slot`; `choices` are the bar counts `Command::TakeLength` may still
+    /// pick, none for an older part.
     Took {
         slot: usize,
         bars: u32,
@@ -109,11 +98,8 @@ impl LoopStatus {
 impl From<LoopEvent> for LoopStatus {
     fn from(e: LoopEvent) -> Self {
         match e {
-            LoopEvent::CountIn { slot } => Self::CountIn { slot },
-            LoopEvent::Recording { slot } => Self::Recording { slot },
-            LoopEvent::Recorded { slot, bars } => Self::Recorded { slot, bars },
-            LoopEvent::GridTake { slot, bars, bpm, start, available, suggested } => {
-                Self::Took { slot, bars, bpm, passes: 0, choices: vec![suggested], start, available }
+            LoopEvent::Trimmed { slot, bars, bpm, start, available } => {
+                Self::Took { slot, bars, bpm, passes: 0, choices: Vec::new(), start, available }
             }
             LoopEvent::Playing { slot } => Self::Playing { slot },
             LoopEvent::Queued { slot } => Self::Queued { slot },

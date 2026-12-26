@@ -337,7 +337,7 @@ func id_of(c: Control) -> String:
 			name = property.name
 		elif value is Dictionary and value.find_key(c) != null:
 			name = "%s.%s" % [property.name, value.find_key(c)]
-		elif value is Array and c in value:
+		elif value is Array and value.get_typed_builtin() in [TYPE_NIL, TYPE_OBJECT] and c in value:
 			name = property.name
 		elif property.name in LISTS and value is Node and value.is_ancestor_of(c):
 			var row := c.get_parent()

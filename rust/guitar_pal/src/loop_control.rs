@@ -1,9 +1,10 @@
 //! The looper's control side. `dsp::looper::Looper` runs in the output callback and knows slots only by index;
-//! here they have names ("Verse", "Chorus", ...), the buffers for new takes are allocated, and what the looper
-//! reports goes out on `[loop.status]`.
+//! here they have names ("Verse", "Chorus", ...), buffers for it are allocated, and what it reports goes out on
+//! `[loop.status]`. New parts come from `crate::record_trigger`.
 //!
 //! ```text
-//!   Command::Loop ──► LoopControl: name → slot, buffer ──► ring ──► Looper (audio thread)
+//!   Command::Loop ──► LoopControl: name → slot ──► ring ──► Looper (audio thread)
+//!   Command::Take, TrimTake, ... ──► LoopControl::job ──► record_trigger ──► LoopControl::send ──► the same ring
 //!   [loop.status] ◄── Reporter thread ◄── ring ◄── LoopEvent         buffers it lets go ──► dropped here
 //! ```
 
@@ -17,11 +18,12 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use dsp::looper::{
-    DEFAULT_TAKE_S, LoopCommand, LoopState, MAX_FADE_S, SLOTS, SONG_PARTS, Switch, export_buffer, layer_buffer,
-    ring_buffer, slot_buffer,
+    DEFAULT_TAKE_S, LoopCommand, LoopState, MAX_FADE_S, SLOTS, SONG_PARTS, Switch, export_buffer, history_buffer,
+    layer_buffer,
 };
 
-use crate::record_trigger::Job;
+use crate::fine_cut::FineCut;
+use crate::record_trigger::{Job, alone};
 
 pub(crate) use ends::Reporter;
 pub use ends::{Exported, LoopAudio, LoopReports};
@@ -43,6 +45,14 @@ pub struct TrimRange {
     pub suggested: Option<u32>,
 }
 
+/// The slot the last take went to, as long as the whole take is kept, with its `slot_edits` then.
+struct KeptTake {
+    slot: usize,
+    edits: u64,
+    range: TrimRange,
+    cut: FineCut,
+}
+
 /// Where `Command::Loop` goes: names to slots, allocation, the queue to the audio thread.
 pub struct LoopControl {
     slots: Slots,
@@ -51,7 +61,7 @@ pub struct LoopControl {
     attached: Option<(f32, Arc<LoopState>)>,
     /// Seconds a loop fades out over on `LoopAction::Stop`; 0 stops at once.
     stop_fade_s: f32,
-    /// The longest take the looper's ring holds, in seconds.
+    /// The longest take the looper's history holds, in seconds.
     take_s: f32,
     /// The slot last asked to play.
     last: Option<usize>,
@@ -62,8 +72,7 @@ pub struct LoopControl {
     /// Counts `LoopAction::Reset`s: a take begun before one belongs to parts that are gone.
     generation: u64,
     slot_edits: [u64; SLOTS],
-    /// The slot the last take went to, as long as the whole take is kept, with its `slot_edits` then.
-    kept_take: Option<(usize, u64, TrimRange)>,
+    kept_take: Option<KeptTake>,
     /// The name each slot's loop had before it was deleted or replaced, for `undo`: another part may take the
     /// name meanwhile.
     deleted: [Option<String>; SLOTS],
@@ -124,14 +133,24 @@ impl LoopControl {
         self.slot_edits[slot]
     }
 
-    /// The whole last take can be trimmed as `range` until `slot` is edited; `None` once the take is gone.
-    pub(crate) fn keep_take(&mut self, kept: Option<(usize, TrimRange)>) {
-        self.kept_take = kept.map(|(slot, range)| (slot, self.slot_edits[slot], range));
+    /// The whole last take can be trimmed as `range`, or cut anew, until `slot` is edited; `None` once it is gone.
+    pub(crate) fn keep_take(&mut self, kept: Option<(usize, TrimRange, FineCut)>) {
+        self.kept_take = kept.map(|(slot, range, cut)| KeptTake { slot, edits: self.slot_edits[slot], range, cut });
+    }
+
+    fn kept(&self, slot: usize) -> Option<&KeptTake> {
+        self.kept_take.as_ref().filter(|k| k.slot == slot && self.slot_edits[slot] == k.edits)
     }
 
     /// The range of the last take, if `slot` still holds a cut of it.
     pub(crate) fn kept_range(&self, slot: usize) -> Option<TrimRange> {
-        self.kept_take.filter(|&(s, edits, _)| s == slot && self.slot_edits[s] == edits).map(|k| k.2)
+        self.kept(slot).map(|k| k.range)
+    }
+
+    /// How `slot` is cut out of the last take, if it still holds that.
+    pub(crate) fn fine_cut(&self, slot: usize) -> Option<FineCut> {
+        let (kept, (_, state)) = (self.kept(slot)?, self.attached.as_ref()?);
+        Some(FineCut { free: kept.cut.free && alone(&state.snapshot(), Some(slot)), ..kept.cut.clone() })
     }
 
     /// What the part in `slot` can be trimmed to: bars of the whole last take, or else of what the slot holds.
@@ -205,7 +224,7 @@ impl LoopControl {
             return Ok(());
         }
         let Some((rate, _)) = &self.attached else { return Err("the looper is not running".into()) };
-        self.send(LoopCommand::Ring { buffer: ring_buffer(*rate, seconds) })?;
+        self.send(LoopCommand::History { buffer: history_buffer(*rate, seconds) })?;
         self.take_s = seconds;
         Ok(())
     }
@@ -216,20 +235,17 @@ impl LoopControl {
     }
 
     pub fn act(&mut self, action: LoopAction, slot: Option<&str>) -> Result<(), String> {
-        let Some((rate, state)) = self.attached.clone() else { return Err("the looper is not running".into()) };
+        let Some((_, state)) = &self.attached else { return Err("the looper is not running".into()) };
         let needs_slot = || {
             let name = slot.ok_or_else(|| format!("{action:?} needs a slot"))?;
             self.slots.find(name).ok_or_else(|| format!("no slot named {name}"))
         };
         let st = state.snapshot();
-        let take_s = self.take_s;
-        let record = |slot| LoopCommand::Record { slot, buffer: slot_buffer(rate, st.bpm, st.beats_per_bar, take_s) };
         let cmd = match action {
             LoopAction::Stop if self.stop_fade_s > 0.0 => LoopCommand::FadeOut { seconds: self.stop_fade_s },
             LoopAction::Stop => LoopCommand::Stop,
             LoopAction::Reset => LoopCommand::Reset,
             LoopAction::Clear => LoopCommand::Delete { slot: needs_slot()? },
-            LoopAction::Record => record(needs_slot()?),
             LoopAction::Play if slot.is_none() => {
                 let full = st.slot_bars.iter().position(|&b| b > 0);
                 let slot = st.playing.or(self.last).filter(|&s| st.slot_bars[s] > 0).or(full);
@@ -336,15 +352,13 @@ impl LoopControl {
         let undo = matches!(cmd, LoopCommand::Undo { .. });
         let loaded = matches!(cmd, LoopCommand::Load { .. } | LoopCommand::Place { .. });
         let edit = match &cmd {
-            LoopCommand::Record { slot, buffer } if !buffer.is_empty() => Some(*slot),
-            LoopCommand::Clear { slot }
-            | LoopCommand::Delete { slot }
+            LoopCommand::Delete { slot }
             | LoopCommand::Undo { slot }
             | LoopCommand::Redo { slot }
             | LoopCommand::Layer { slot, .. }
             | LoopCommand::Load { slot, .. }
             | LoopCommand::Place { slot, .. }
-            | LoopCommand::TrimRecorded { slot, .. } => Some(*slot),
+            | LoopCommand::Trim { slot, .. } => Some(*slot),
             _ => None,
         };
         // Read before the audio thread gets the command: a delete or a retake empties the slot.

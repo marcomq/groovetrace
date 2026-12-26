@@ -17,13 +17,14 @@ use crate::audio::{Audio, AudioOptions, headphones_connected};
 use crate::backing_control::BackingControl;
 use crate::control::{Command, Control};
 use crate::export::{Export, LoopCopy, Recording};
+use crate::fine_cut::FineCut;
 use crate::headphones::Headphones;
 use crate::latency_control::LatencyControl;
+use crate::loop_control::{LoopAction, LoopControl, LoopStatus, Reporter, TrimRange};
 use crate::mic_analysis::MicAnalysis;
-use crate::loop_control::{LoopControl, LoopAction, LoopStatus, Reporter, TrimRange};
 use crate::music::Music;
-use crate::song::{self, SavedLoop, Song};
 use crate::record_trigger::RecordTrigger;
+use crate::song::{self, SavedLoop, Song};
 use crate::{Error, Result};
 
 /// One second of microphone for the listening thread, which reads it every few ms, so it never fills up.
@@ -56,10 +57,10 @@ pub struct Guitar {
     audio: Audio,
     _headphones: Option<Headphones>,
     _mic_analysis: MicAnalysis,
-    _taker: RecordTrigger,
+    _record_trigger: RecordTrigger,
     _reporter: Reporter,
     control: Control,
-    loops: Arc<Mutex<LoopControl>>,
+    loop_control: Arc<Mutex<LoopControl>>,
     backing: Mutex<BackingControl>,
     latency: Arc<Mutex<LatencyControl>>,
     params: Arc<Params>,
@@ -75,9 +76,9 @@ impl Guitar {
     /// Only one `Guitar` may run at a time: stop the old one first (they share the routes' names).
     pub fn start(opts: AudioOptions, params: Option<Arc<Params>>) -> Result<Self> {
         let params = params.unwrap_or_default();
-        let (loops, loop_audio, loop_reports) = LoopControl::new();
-        let loops = Arc::new(Mutex::new(loops));
-        let control = Control::deploy_with_looper(params.clone(), Some(loops.clone()))?;
+        let (loop_control, loop_audio, loop_reports) = LoopControl::new();
+        let loop_control = Arc::new(Mutex::new(loop_control));
+        let control = Control::deploy_with_looper(params.clone(), Some(loop_control.clone()))?;
         let (listen_tap, listening) = rtrb::RingBuffer::new(opts.sample_rate as usize * TAP_SECONDS);
         let (display_tx, display_rx) = rtrb::RingBuffer::new(2 * (opts.sample_rate as f32 * DISPLAY_SECONDS) as usize);
         let (backing, backing_audio) = BackingControl::new();
@@ -89,9 +90,12 @@ impl Guitar {
         let emulated = opts.emulated;
         let audio =
             Audio::start(opts, params.clone(), listen_tap, display_tx, loop_audio, backing_audio, latency_audio)?;
-        loops.lock().unwrap_or_else(|e| e.into_inner()).attach(audio.sample_rate as f32, audio.loop_state.clone());
+        loop_control
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .attach(audio.sample_rate as f32, audio.loop_state.clone());
         let reporter = Reporter::start(loop_reports, control.loop_publisher());
-        let record_trigger = RecordTrigger::start(loops.clone(), control.loop_publisher());
+        let record_trigger = RecordTrigger::start(loop_control.clone(), control.loop_publisher());
         let headphones = (!emulated).then(|| Headphones::watch(control.command_publisher()));
         let mic_analysis = MicAnalysis::start(audio.sample_rate, listening);
         let rate = audio.sample_rate as f32;
@@ -99,10 +103,10 @@ impl Guitar {
             audio,
             _headphones: headphones,
             _mic_analysis: mic_analysis,
-            _taker: record_trigger,
+            _record_trigger: record_trigger,
             _reporter: reporter,
             control,
-            loops,
+            loop_control,
             backing: Mutex::new(backing),
             latency: Arc::new(Mutex::new(latency)),
             params,
@@ -153,12 +157,27 @@ impl Guitar {
     }
 
     pub fn slot_names(&self) -> [String; SLOTS] {
-        self.loops().slots().names().clone()
+        self.loop_control().slots().names().clone()
     }
 
     /// What the part in `slot` can be trimmed to with `Command::TrimTake`.
     pub fn trim_range(&self, slot: usize) -> TrimRange {
-        self.loops().trim_range(slot)
+        self.loop_control().trim_range(slot)
+    }
+
+    /// How the part in `slot` is cut out of the last take, for `Command::CutTake`; `None` once that is gone.
+    pub fn fine_cut(&self, slot: usize) -> Option<FineCut> {
+        self.loop_control().fine_cut(slot)
+    }
+
+    /// Stops the loops and plays how the last take, cut from frame `start` to `end`, would run from its end into its
+    /// start. `false` when it can't be cut there. A song handed to `backing` before is gone.
+    pub fn play_seam(&self, slot: usize, start: usize, end: usize) -> Result<bool> {
+        let Some(track) = self.fine_cut(slot).and_then(|now| now.seam(start, end)) else { return Ok(false) };
+        self.looper(LoopAction::Stop, None)?;
+        self.backing(BackingCommand::Load(Some(track)))?;
+        self.backing(BackingCommand::Play(None))?;
+        Ok(true)
     }
 
     pub fn name_part(&self, slot: usize, name: &str) -> Result<String> {
@@ -166,7 +185,7 @@ impl Guitar {
         if bars.get(slot).is_none_or(|&bars| bars == 0) {
             return Err(Error::Song("Choose a recorded part".into()));
         }
-        self.loops().name_part(slot, name, &bars).map_err(Error::Song)
+        self.loop_control().name_part(slot, name, &bars).map_err(Error::Song)
     }
 
     /// The songs saved in `dir`.
@@ -178,7 +197,7 @@ impl Guitar {
     pub fn save_song(&self, dir: &Path, name: &str) -> Result<()> {
         let folder = song::folder(dir, name)?;
         let st = self.loop_state();
-        if st.recording.is_some() || st.layering {
+        if st.layering {
             return Err(Error::Song("stop the recording first".into()));
         }
         let full: Vec<usize> = (0..SLOTS).filter(|&s| st.slot_bars[s] > 0).collect();
@@ -188,7 +207,7 @@ impl Guitar {
         let names = self.slot_names();
         let (mut audio, mut loops) = (Vec::new(), Vec::new());
         for slot in full {
-            let (pcm, frames, _) = Self::export(&self.loops, slot)?;
+            let (pcm, frames, _) = Self::export(&self.loop_control, slot)?;
             audio.push((pcm, frames as usize));
             let file = song::file_name(slot, &names[slot]);
             loops.push(SavedLoop { slot, bars: st.slot_bars[slot], file, gain: st.slot_gain[slot] });
@@ -232,15 +251,15 @@ impl Guitar {
             pcm.resize(pcm.len().max(2 * l.bars as usize * bar), 0.0);
             loops.push((l.slot, pcm.into_boxed_slice(), l.bars, l.gain));
         }
-        let mut loops = self.loops();
-        if !loops.set_names(names) {
+        let mut loop_control = self.loop_control();
+        if !loop_control.set_names(names) {
             return Err(Error::Song(format!("{name}: the slot names must differ")));
         }
-        loops.act(LoopAction::Reset, None).map_err(Error::Song)?;
-        loops.tempo(song.bpm, song.beats_per_bar).map_err(Error::Song)?;
+        loop_control.act(LoopAction::Reset, None).map_err(Error::Song)?;
+        loop_control.tempo(song.bpm, song.beats_per_bar).map_err(Error::Song)?;
         for (slot, audio, bars, gain) in loops {
-            loops.load(slot, audio, bars).map_err(Error::Song)?;
-            loops.volume(slot, gain).map_err(Error::Song)?;
+            loop_control.load(slot, audio, bars).map_err(Error::Song)?;
+            loop_control.volume(slot, gain).map_err(Error::Song)?;
         }
         Ok(())
     }
@@ -248,7 +267,7 @@ impl Guitar {
     /// Writes a part or the song to `path` as WAV, on a thread of its own: the result comes when it is done.
     pub fn export_wav(&self, what: Export, path: PathBuf) -> mpsc::Receiver<Result<()>> {
         let (done, result) = mpsc::channel();
-        let (loops, params, rate) = (self.loops.clone(), self.params(), self.audio.sample_rate);
+        let (loop_control, params, rate) = (self.loop_control.clone(), self.params(), self.audio.sample_rate);
         let state = self.audio.loop_state.clone();
         let revisions: [u64; SLOTS] = std::array::from_fn(|s| state.slot_revision[s].load(Ordering::Relaxed));
         let st = state.snapshot();
@@ -258,7 +277,7 @@ impl Guitar {
                 if bars == 0 {
                     return Err(Error::Song(format!("slot {} is empty", slot + 1)));
                 }
-                let (pcm, frames, revision) = Self::export(&loops, slot)?;
+                let (pcm, frames, revision) = Self::export(&loop_control, slot)?;
                 let now = state.snapshot();
                 let same_grid = (now.bpm, now.beats_per_bar) == (st.bpm, st.beats_per_bar);
                 if revision != revisions[slot] || now.slot_bars[slot] != bars || !same_grid {
@@ -284,24 +303,24 @@ impl Guitar {
     /// when it does not hear them clearly. The knob `latency_ms` stays as it is.
     pub fn measure_latency(&self) -> mpsc::Receiver<Result<Option<f32>>> {
         let (done, result) = mpsc::channel();
-        let (loops, rate) = (self.latency.clone(), self.audio.sample_rate as f32);
+        let (latency, rate) = (self.latency.clone(), self.audio.sample_rate as f32);
         std::thread::spawn(move || {
-            let measured = loops.lock().unwrap_or_else(|e| e.into_inner()).measure(rate);
+            let measured = latency.lock().unwrap_or_else(|e| e.into_inner()).measure(rate);
             let _ = done.send(measured);
         });
         result
     }
 
     /// A copy of the loop, its frame count, and the slot revision of the copied audio.
-    pub(crate) fn export(loops: &Mutex<LoopControl>, slot: usize) -> Result<(Box<[f32]>, u64, u64)> {
+    pub(crate) fn export(loop_control: &Mutex<LoopControl>, slot: usize) -> Result<(Box<[f32]>, u64, u64)> {
         let _guard = EXPORT.lock().unwrap_or_else(|e| e.into_inner());
-        let lock = || loops.lock().unwrap_or_else(|e| e.into_inner());
+        let lock = || loop_control.lock().unwrap_or_else(|e| e.into_inner());
         let generation = {
-            let mut loops = lock();
+            let mut loop_control = lock();
             // The answer to one that was given up may still be there.
-            while loops.take_export().is_some() {}
-            loops.export(slot).map_err(Error::Song)?;
-            loops.generation()
+            while loop_control.take_export().is_some() {}
+            loop_control.export(slot).map_err(Error::Song)?;
+            loop_control.generation()
         };
         let start = Instant::now();
         while start.elapsed() < EXPORT_WAIT {
@@ -321,8 +340,8 @@ impl Guitar {
         Err(Error::Song(format!("the looper did not hand over slot {}", slot + 1)))
     }
 
-    fn loops(&self) -> MutexGuard<'_, LoopControl> {
-        self.loops.lock().unwrap_or_else(|e| e.into_inner())
+    fn loop_control(&self) -> MutexGuard<'_, LoopControl> {
+        self.loop_control.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Microphone samples that arrived clipped since the start: the phone's input is too hot.

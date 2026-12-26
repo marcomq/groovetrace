@@ -1,19 +1,20 @@
 //! Guitar Pal: a guitar effect for the phone, microphone in, loudspeaker or headphones out.
 //!
 //! ```text
-//! engine     Guitar::start: audio, control routes and the threads beside them   ← start reading here
-//! audio      cpal duplex: the output callback pulls the microphone through dsp::Chain
-//! control    mq-bridge: commands in, reports out (the diagram is there)
-//! headphones watches whether headphones are connected
-//! listen     the listening thread: dry microphone → 16 kHz chunks on [audio.mic]
-//! looper     the looper's control side: slot names, buffers, reports on [loop.status]
-//! take       the record button: listen, find the loop (dsp::repeat), cut it, play it on in time
-//! latency    measures how late the microphone hears the output
-//! song       songs on disk: a folder with song.json and one WAV per loop
-//! export     a part or the whole song as a WAV file, rendered faster than it plays
-//! import     a finished song from a WAV or MP3 file: its sections, kept whole or turned into parts
-//! backing    plays such a song beside the loops: commands to the audio thread, old songs back
-//! music      the mq-bridge middleware `music`: audio chunks → notes, chords, beats on [music.events]
+//! engine           Guitar::start: audio, control routes and the threads beside them   ← start reading here
+//! audio            cpal duplex: the output callback pulls the microphone through dsp::Chain
+//! control          mq-bridge: commands in, reports out (the diagram is there)
+//! headphones       watches whether headphones are connected
+//! mic_analysis     the listening thread: dry microphone → 16 kHz chunks on [audio.mic]
+//! loop_control     the looper's control side: slot names, buffers, reports on [loop.status]
+//! record_trigger   the record button: listen, find the loop (dsp::repeat), cut it, play it on in time
+//! fine_cut         start and end of the last take, to the millisecond
+//! latency_control  measures how late the microphone hears the output
+//! song             songs on disk: a folder with song.json and one WAV per loop
+//! export           a part or the whole song as a WAV file, rendered faster than it plays
+//! import           a finished song from a WAV or MP3 file: its sections, kept whole or turned into parts
+//! backing_control  plays such a song beside the loops: commands to the audio thread, old songs back
+//! music            the mq-bridge middleware `music`: audio chunks → notes, chords, beats on [music.events]
 //! ```
 //!
 //! The sound itself never goes through mq-bridge: microphone → ring → `dsp::Chain` → loudspeaker, all inside
@@ -25,22 +26,24 @@ mod backing_control;
 pub mod control;
 mod engine;
 mod export;
+mod fine_cut;
 mod headphones;
 pub mod import;
 mod latency_control;
-mod mic_analysis;
 pub mod loop_control;
+mod mic_analysis;
 pub mod music;
 mod platform;
-pub mod song;
 mod record_trigger;
+pub mod song;
 
 pub use control::Command;
-pub use engine::{Guitar, Info};
-pub use export::Export;
 pub use dsp::Params;
 pub use dsp::backing::BackingCommand;
 pub use dsp::params::KNOBS;
+pub use engine::{Guitar, Info};
+pub use export::Export;
+pub use fine_cut::{Cut, FineCut};
 pub use import::{Import, Part, Sheet};
 pub use loop_control::{LoopAction, LoopStatus};
 pub use music::Music;

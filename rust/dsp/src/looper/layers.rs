@@ -14,7 +14,7 @@ impl Looper {
             None => Some(Refusal::Empty),
             Some(_) if buffer.len() as u64 != 2 * self.slots[slot].len => Some(Refusal::Slot),
             Some(_) if self.over_speaker() => Some(Refusal::Speaker),
-            Some(_) if self.taking(slot) || self.slots[slot].heard == LAYERS => Some(Refusal::Busy),
+            Some(_) if self.in_use(slot) || self.slots[slot].heard == LAYERS => Some(Refusal::Busy),
             Some(_) => None,
         };
         let (Some(v), None) = (voice, why) else {
@@ -61,13 +61,13 @@ impl Looper {
 
     /// The slot whose newest layer `Undo` takes off now: the one that plays.
     pub(super) fn top_layer(&self) -> Option<usize> {
-        self.voice.map(|v| v.slot).filter(|&s| self.slots[s].heard > 0 && !self.taking(s))
+        self.voice.map(|v| v.slot).filter(|&s| self.slots[s].heard > 0 && !self.in_use(s))
     }
 
     /// The slot whose last undone layer `Redo` puts back now.
     pub(super) fn undone_layer(&self) -> Option<usize> {
         let undone = |s: &Slot| s.layers.get(s.heard).is_some_and(Option::is_some);
-        self.voice.map(|v| v.slot).filter(|&s| undone(&self.slots[s]) && !self.taking(s))
+        self.voice.map(|v| v.slot).filter(|&s| undone(&self.slots[s]) && !self.in_use(s))
     }
 
     pub(super) fn undo_layer(&mut self, slot: usize, sink: &mut impl Sink) {

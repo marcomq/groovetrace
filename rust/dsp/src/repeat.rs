@@ -18,6 +18,9 @@
 
 use song_parts::features::{DECIMATE, Features, HOP, autocorr, chords_at, envelope, features, match_at, sample_of};
 
+use crate::looper::CLICK_HZ;
+use crate::strike::Strikes;
+
 /// The shortest pass: one bar of 4/4 at 160 BPM.
 const MIN_PASS_S: f32 = 1.5;
 /// The longest pass that is looked for.
@@ -58,7 +61,7 @@ const NOISE_S: f32 = 0.0025;
 /// The quietest tenth of the take is the noise floor; a strum is this many times louder.
 const OVER_NOISE: f32 = 0.5;
 
-/// What the taker may choose from; `bpm` depends on it only for a free length.
+/// What the record trigger may choose from; `bpm` depends on it only for a free length.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Choice {
     /// Loop length in samples at the take's rate.
@@ -420,8 +423,20 @@ fn count_passes(f: &Features, first: usize, lag: usize, hops: usize) -> u32 {
     passes
 }
 
+/// The samples of `take`, mono, at which strings are struck: where each attack begins.
+pub fn strikes(take: &[f32], rate: f32) -> Vec<usize> {
+    let mut struck = Strikes::new(rate, CLICK_HZ);
+    let mut at: Vec<usize> = Vec::new();
+    for (i, &x) in take.iter().enumerate() {
+        if struck.push(x) {
+            at.push(snap_to_attack(take, i, rate));
+        }
+    }
+    at
+}
+
 /// Moves `at` back to where the strum's attack begins: the last quiet sample within 30 ms before the peak.
-fn snap_to_attack(take: &[f32], at: usize, rate: f32) -> usize {
+pub(crate) fn snap_to_attack(take: &[f32], at: usize, rate: f32) -> usize {
     let w = (0.03 * rate) as usize;
     let from = at.saturating_sub(w);
     let to = (at + w).min(take.len());

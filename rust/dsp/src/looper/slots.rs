@@ -4,11 +4,11 @@ use super::*;
 
 impl Looper {
     /// Clears `slot`, or marks it to be cleared once its fade-out is done.
-    pub(super) fn clear_when_silent(&mut self, slot: usize, why: Clearing, sink: &mut impl Sink) {
+    pub(super) fn delete(&mut self, slot: usize, sink: &mut impl Sink) {
         if slot >= SLOTS {
             return sink.event(LoopEvent::Refused { slot: Some(slot), why: Refusal::Slot });
         }
-        if self.taking(slot) {
+        if self.in_use(slot) {
             return sink.event(LoopEvent::Refused { slot: Some(slot), why: Refusal::Busy });
         }
         if self.queued.is_some_and(|(s, _)| s == slot) {
@@ -18,19 +18,15 @@ impl Looper {
             self.hurry_fade();
         }
         if self.voice.is_some_and(|v| v.slot == slot) {
-            (self.song, self.queued) = (None, None);
+            (self.song, self.queued, self.origin) = (None, None, None);
             self.fade_out();
-            // A take of another slot still needs the bar lines.
-            if self.take.is_none() && self.finishing.is_none() {
-                (self.origin, self.stop_at) = (None, None);
-                sink.event(LoopEvent::Stopped);
-            }
+            sink.event(LoopEvent::Stopped);
         }
         if self.fades(slot) {
-            self.clearing[slot] = Some(why);
+            self.clearing[slot] = true;
             self.invalidate_slot(slot);
         } else {
-            self.clear(slot, why, sink);
+            self.clear(slot, sink);
         }
     }
 
@@ -39,11 +35,9 @@ impl Looper {
         if let Some(e) = self.export.take() {
             sink.free(e.into);
         }
-        (self.origin, self.song) = (None, None);
-        (self.take, self.finishing, self.layering) = (None, None, None);
-        (self.voice, self.fading) = (None, None);
-        (self.queued, self.stop_at) = (None, None);
-        (self.count_in_until, self.clearing) = (0, [None; SLOTS]);
+        (self.origin, self.song, self.queued) = (None, None, None);
+        (self.voice, self.fading, self.layering) = (None, None, None);
+        self.clearing = [false; SLOTS];
         for slot in 0..SLOTS {
             self.forget(slot, sink);
             if self.slots[slot].buffer.is_some() {
@@ -55,11 +49,11 @@ impl Looper {
         sink.event(LoopEvent::Stopped);
     }
 
-    pub(super) fn clear(&mut self, slot: usize, why: Clearing, sink: &mut impl Sink) {
+    pub(super) fn clear(&mut self, slot: usize, sink: &mut impl Sink) {
         if self.slots[slot].buffer.is_none() {
             return;
         }
-        self.keep(slot, why == Clearing::Deleted, sink);
+        self.keep(slot, true, sink);
         self.invalidate_slot(slot);
         sink.event(LoopEvent::Cleared { slot });
     }
@@ -82,12 +76,10 @@ impl Looper {
         self.set_undo(Some(Undo { slot, clock: self.clock, before: Before::Loop { held, deleted } }), sink);
     }
 
-    /// A new recording is about to go into `slot`: the loop there is kept, but one deleted earlier is not its past.
+    /// A new loop is about to go into `slot`: the loop there is kept, but one deleted earlier is not its past.
     pub(super) fn make_room(&mut self, slot: usize, sink: &mut impl Sink) {
-        if let Some(why) = self.clearing[slot].take()
-            && why != Clearing::ToRecord
-        {
-            self.clear(slot, why, sink);
+        if std::mem::take(&mut self.clearing[slot]) {
+            self.clear(slot, sink);
         }
         self.reset_volume_of_new_part(slot);
         let deleted = |u: &Undo| u.slot == slot && matches!(u.before, Before::Loop { deleted: true, .. });
@@ -115,16 +107,14 @@ impl Looper {
         }
     }
 
-    /// Whether the tempo has to stay for the loops in other slots than `slot`, or for a take.
+    /// Whether the tempo has to stay for the loops in other slots than `slot`.
     pub(super) fn tempo_fixed(&self, slot: usize) -> bool {
         self.slots.iter().enumerate().any(|(i, s)| i != slot && s.len > 0)
-            || self.take.is_some()
-            || self.finishing.is_some()
     }
 
     /// Why `u` can't be undone now.
     pub(super) fn undo_refusal(&self, u: &Undo) -> Option<Refusal> {
-        if self.taking(u.slot) || self.clearing[u.slot].is_some() {
+        if self.in_use(u.slot) || self.clearing[u.slot] {
             Some(Refusal::Busy)
         } else if u.clock != self.clock && self.tempo_fixed(u.slot) {
             Some(Refusal::Tempo)
@@ -175,7 +165,7 @@ impl Looper {
             self.regrid(old);
             sink.event(LoopEvent::Tempo { bpm: clock.bpm, beats_per_bar: clock.beats_per_bar });
             if self.origin.is_some() {
-                (self.queued, self.stop_at, self.count_in_until) = (None, None, 0);
+                self.queued = None;
                 self.start_transport();
             }
         }
@@ -194,13 +184,11 @@ impl Looper {
 
     /// Whether `slot` holds a loop that is not about to be cleared.
     pub(super) fn holds(&self, slot: usize) -> bool {
-        self.slots[slot].len > 0 && self.clearing[slot].is_none()
+        self.slots[slot].len > 0 && !self.clearing[slot]
     }
 
-    /// Whether `slot` is being recorded, played over or copied out.
-    pub(super) fn taking(&self, slot: usize) -> bool {
-        [self.take, self.finishing].iter().flatten().any(|t| t.slot == slot)
-            || self.layering.is_some_and(|l| l.slot == slot)
-            || self.export.as_ref().is_some_and(|e| e.slot == slot)
+    /// Whether `slot` is being played over or copied out.
+    pub(super) fn in_use(&self, slot: usize) -> bool {
+        self.layering.is_some_and(|l| l.slot == slot) || self.export.as_ref().is_some_and(|e| e.slot == slot)
     }
 }

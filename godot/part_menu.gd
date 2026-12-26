@@ -56,8 +56,8 @@ func setup(guitar: Node) -> void:
 	Ui.button(box, "Export as WAV …", func() -> void: _close(export))
 
 
-## `bpm`: the tempo of all parts. `available`: how many bars `trim` can choose from; one with `layers` can't be cut.
-func open(slot: int, name: String, gain: float, bpm: float, available: int, layers: int) -> void:
+## `bpm`: the tempo of all parts. `cuts`: there is something to choose with `trim`; one with `layers` can't be cut.
+func open(slot: int, name: String, gain: float, bpm: float, cuts: bool, layers: int) -> void:
 	_slot = slot
 	_gain = gain
 	_edit.text = name
@@ -67,7 +67,7 @@ func open(slot: int, name: String, gain: float, bpm: float, available: int, laye
 	_tempo.show_value(_bpm)
 	_show_tempo()
 	_trim.text = "Trim …" if layers == 0 else "Trim: not with layers"
-	_trim.disabled = layers > 0 or available < 2
+	_trim.disabled = layers > 0 or not cuts
 	title = "Edit " + name
 	popup_centered_clamped(Vector2i(600, 420), 0.95)
 

@@ -163,7 +163,7 @@ impl Sink for Nobody {
 
 /// Strums every beat at 120 BPM, `off_ms` beside it, heard `delay_ms` late like the metronome itself over a
 /// loudspeaker (`echo`); what the looper says about each strike.
-fn judged(off_ms: f32, delay_ms: f32, headphones: bool, echo: f32, level: f32) -> Vec<(u32, f32)> {
+fn judged(off_ms: f32, delay_ms: f32, headphones: bool, echo: f32, level: f32) -> Vec<(u32, bool, f32)> {
     let mut looper = Looper::new(SR);
     let state = looper.state();
     looper.set_headphones(Some(headphones));
@@ -190,7 +190,7 @@ fn judged(off_ms: f32, delay_ms: f32, headphones: bool, echo: f32, level: f32) -
         out.extend(&clicks);
         let st = state.snapshot();
         if st.strikes != before {
-            found.push((st.strike_beat, st.strike_ms));
+            found.push((st.strike_beat, st.strike_offbeat, st.strike_ms));
         }
     }
     found
@@ -203,7 +203,7 @@ fn the_metronome_tells_how_far_a_strike_is_off_the_beat() {
             let found = judged(off, 40.0, headphones, echo, 0.2);
             let what = format!("headphones {headphones}, {off} ms: {found:?}");
             assert!((14..=17).contains(&found.len()), "{what}");
-            let near = found.iter().filter(|(_, ms)| (ms - off).abs() < 8.0).count();
+            let near = found.iter().filter(|(_, offbeat, ms)| !offbeat && (ms - off).abs() < 8.0).count();
             assert!(near + 2 >= found.len(), "{what}");
             assert!(found.windows(2).filter(|w| w[1].0 == (w[0].0 + 1) % 4).count() + 3 >= found.len(), "{what}");
         }
@@ -211,8 +211,10 @@ fn the_metronome_tells_how_far_a_strike_is_off_the_beat() {
 }
 
 #[test]
-fn the_metronome_does_not_judge_itself_nor_what_is_played_between_the_beats() {
+fn the_metronome_does_not_judge_itself_and_takes_eighths_for_offbeats() {
     assert_eq!(judged(0.0, 40.0, false, 1.0, 0.0), [], "only its own clicks over the loudspeaker");
     let between = judged(250.0, 40.0, true, 0.0, 0.2);
-    assert!(between.len() <= 1, "{between:?}");
+    assert!((14..=17).contains(&between.len()), "{between:?}");
+    let near = between.iter().filter(|(_, offbeat, ms)| *offbeat && ms.abs() < 8.0).count();
+    assert!(near + 2 >= between.len(), "{between:?}");
 }

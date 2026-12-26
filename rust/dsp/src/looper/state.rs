@@ -11,15 +11,13 @@ pub struct LoopState {
     /// Changes whenever the audio in a slot is replaced or cleared.
     pub slot_revision: [AtomicU64; SLOTS],
     pub running: AtomicBool,
-    pub counting_in: AtomicBool,
-    pub recording: AtomicI32,
     pub playing: AtomicI32,
     /// A loop is still heard on its way out.
     pub fading: AtomicBool,
     pub queued: AtomicI32,
-    /// Bar within the playing loop, or since the take began.
+    /// Bar within the playing loop.
     pub bar: AtomicU32,
-    /// Length of the playing loop; 0 while only recording.
+    /// Length of the playing loop.
     pub bars: AtomicU32,
     /// Also of the metronome while it runs without a loop.
     pub beat: AtomicU32,
@@ -29,9 +27,9 @@ pub struct LoopState {
     pub click_bpm: Param,
     pub beats_per_bar: AtomicU32,
     pub metronome: AtomicBool,
-    /// Bars recorded in each slot, 0 = empty.
+    /// Bars of the loop in each slot, 0 = empty.
     pub slot_bars: [AtomicU32; SLOTS],
-    /// The bars `LoopCommand::TrimRecorded` can choose from, and the one of them the loop starts at.
+    /// The bars `LoopCommand::Trim` can choose from, and the one of them the loop starts at.
     pub slot_available: [AtomicU32; SLOTS],
     pub slot_start: [AtomicU32; SLOTS],
     /// Volume of each part, from `LoopCommand::Volume`.
@@ -48,9 +46,11 @@ pub struct LoopState {
     pub layering: AtomicBool,
     /// Layers heard on each part.
     pub slot_layers: [AtomicU32; SLOTS],
-    /// Strikes on a beat of the metronome so far; the beat of the last one, and how many ms after it (before: below 0).
+    /// Strikes to the metronome so far. The last one is `strike_ms` after (before: below 0) its beat, or the eighth that
+    /// follows that beat, whichever is nearest.
     pub strikes: AtomicU32,
     pub strike_beat: AtomicU32,
+    pub strike_offbeat: AtomicBool,
     pub strike_ms: Param,
 }
 
@@ -58,8 +58,6 @@ pub struct LoopState {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoopSnapshot {
     pub running: bool,
-    pub counting_in: bool,
-    pub recording: Option<usize>,
     pub playing: Option<usize>,
     pub fading: bool,
     pub queued: Option<usize>,
@@ -83,6 +81,7 @@ pub struct LoopSnapshot {
     pub slot_layers: [u32; SLOTS],
     pub strikes: u32,
     pub strike_beat: u32,
+    pub strike_offbeat: bool,
     pub strike_ms: f32,
 }
 
@@ -91,8 +90,6 @@ impl Default for LoopState {
         Self {
             running: AtomicBool::new(false),
             slot_revision: std::array::from_fn(|_| AtomicU64::new(0)),
-            counting_in: AtomicBool::new(false),
-            recording: AtomicI32::new(-1),
             playing: AtomicI32::new(-1),
             fading: AtomicBool::new(false),
             queued: AtomicI32::new(-1),
@@ -116,6 +113,7 @@ impl Default for LoopState {
             slot_layers: std::array::from_fn(|_| AtomicU32::new(0)),
             strikes: AtomicU32::new(0),
             strike_beat: AtomicU32::new(0),
+            strike_offbeat: AtomicBool::new(false),
             strike_ms: Param::new(0.0),
         }
     }
@@ -126,8 +124,6 @@ impl LoopState {
         let slot = |a: &AtomicI32| usize::try_from(a.load(Relaxed)).ok();
         LoopSnapshot {
             running: self.running.load(Relaxed),
-            counting_in: self.counting_in.load(Relaxed),
-            recording: slot(&self.recording),
             playing: slot(&self.playing),
             fading: self.fading.load(Relaxed),
             queued: slot(&self.queued),
@@ -151,6 +147,7 @@ impl LoopState {
             slot_layers: std::array::from_fn(|i| self.slot_layers[i].load(Relaxed)),
             strikes: self.strikes.load(Relaxed),
             strike_beat: self.strike_beat.load(Relaxed),
+            strike_offbeat: self.strike_offbeat.load(Relaxed),
             strike_ms: self.strike_ms.get(),
         }
     }
@@ -162,18 +159,14 @@ impl Looper {
         let slot = |s: Option<usize>| s.map_or(-1, |s| s as i32);
         let bar = self.clock.samples_per_bar();
         st.running.store(self.origin.is_some(), Relaxed);
-        st.counting_in.store(self.origin.is_some() && self.now < self.count_in_until, Relaxed);
-        let recording = self.take.filter(|t| t.start <= self.now).or(self.finishing.filter(|t| t.end() > self.now));
-        st.recording.store(slot(recording.map(|t| t.slot)), Relaxed);
         st.playing.store(slot(self.voice.map(|v| v.slot)), Relaxed);
         st.fading.store(self.fading.is_some(), Relaxed);
         st.queued.store(slot(self.queued.map(|q| q.0)), Relaxed);
-        let (bar_in, bars) = match (self.voice, recording) {
-            (Some(v), _) if self.slots[v.slot].len > 0 => {
+        let (bar_in, bars) = match self.voice {
+            Some(v) if self.slots[v.slot].len > 0 => {
                 let len = self.slots[v.slot].len;
                 (((self.now - v.start) % len) / bar, len / bar)
             }
-            (_, Some(t)) => ((self.now - t.start) / bar, 0),
             _ => (0, 0),
         };
         st.bar.store(bar_in as u32, Relaxed);
@@ -192,7 +185,7 @@ impl Looper {
         st.layering.store(self.layering.is_some(), Relaxed);
         for (i, s) in self.slots.iter().enumerate() {
             st.slot_bars[i].store((s.len / bar) as u32, Relaxed);
-            st.slot_available[i].store(s.recorded_bars, Relaxed);
+            st.slot_available[i].store(s.held_bars, Relaxed);
             st.slot_start[i].store((s.start / bar) as u32, Relaxed);
             st.slot_gain[i].set(self.gains[i].set);
             st.slot_layers[i].store(s.heard as u32, Relaxed);

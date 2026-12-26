@@ -24,14 +24,14 @@ fn report(name: &str, take: &Take, run: &Run) {
 #[test]
 fn baseline_four_bars_four_times() {
     let player = Player::default();
-    let take = player.play();
-    let first = take.downbeats[0] as f32 / SR;
-    let last = *take.downbeats.last().unwrap() as f32 / SR;
+    let played = player.play();
+    let first = played.downbeats[0] as f32 / SR;
+    let last = *played.downbeats.last().unwrap() as f32 / SR;
     let session = Session::start(Params::default(), 4.0);
-    let taps = [tap(first - 0.1, LoopAction::Record, Some("Verse")), tap(last, LoopAction::Record, Some("Verse"))];
-    let run = session.run(&take.audio, &taps, 12.0);
-    report("baseline: 4 bars x4 at 90 BPM, grid left at its default", &take, &run);
-    assert!(run.events.iter().any(|(_, e)| matches!(e, LoopStatus::Recording { .. })));
+    let taps = [take(first - 0.1), take(last)];
+    let run = session.run(&played.audio, &taps, 12.0);
+    report("baseline: 4 bars x4 at 90 BPM", &played, &run);
+    assert!(run.events.iter().any(|(_, e)| matches!(e, LoopStatus::Took { .. })));
 }
 
 /// The quietest 50 ms of `v`, as rms: the noise floor.
@@ -44,20 +44,20 @@ fn floor(v: &[f32]) -> f32 {
 fn measure_levels_through_the_loop() {
     for level in [0.12, 0.4, 0.9] {
         let player = Player { level, repeats: 1, ..Player::default() };
-        let take = player.play();
-        let first = take.downbeats[0] as f32 / SR;
-        let last = *take.downbeats.last().unwrap() as f32 / SR;
+        let played = player.play();
+        let first = played.downbeats[0] as f32 / SR;
+        let last = *played.downbeats.last().unwrap() as f32 / SR;
         let session = Session::start(Params::default(), 4.0);
-        let taps = [tap(first - 0.1, LoopAction::Record, Some("Verse")), tap(last, LoopAction::Record, Some("Verse"))];
-        let run = session.run(&take.audio, &taps, 12.0);
+        let taps = [take(first - 0.1), take(last)];
+        let run = session.run(&played.audio, &taps, 12.0);
         let left = run.left();
-        let live = &left[take.downbeats[0]..*take.downbeats.last().unwrap()];
+        let live = &left[played.downbeats[0]..*played.downbeats.last().unwrap()];
         let only_loop = &left[left.len() - (8.0 * SR) as usize..];
         let clipped = left.iter().filter(|s| s.abs() >= CLIP).count();
         println!(
             "level {level:.2}: in peak {:.3} floor {:.5} | live out peak {:.3} | loop alone peak {:.3} rms {:.4} floor {:.5} | clipped {clipped}",
-            peak(&take.audio),
-            floor(&take.audio),
+            peak(&played.audio),
+            floor(&played.audio),
             peak(live),
             peak(only_loop),
             rms(only_loop),
@@ -85,7 +85,7 @@ fn measure_noise_of_a_silent_loop() {
         }),
     ] {
         let session = Session::start(params, 4.0);
-        let taps = [tap(0.5, LoopAction::Record, Some("Verse")), tap(8.0, LoopAction::Record, Some("Verse"))];
+        let taps = [take(0.5), take(8.0)];
         let run = session.run(&input, &taps, 8.0);
         let left = run.left();
         let tail = &left[left.len() - (6.0 * SR) as usize..];
@@ -546,6 +546,74 @@ fn the_guitar_is_heard_only_with_the_switch_on_and_never_over_the_speaker() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
+/// The last take is cut anew, to the frame: alone it sets the tempo, beside another part it moves by whole bars.
+#[test]
+fn the_last_take_is_cut_finely() {
+    let player = Player { repeats: 3, ..Player::default() };
+    let played = player.play();
+    let (first, last) = (played.downbeats[0] as f32 / SR, *played.downbeats.last().unwrap() as f32 / SR);
+    let session = Session::start(Params::default(), 4.0);
+    let cut = |run: &Run| {
+        run.events.iter().rev().find_map(|(_, e)| match e {
+            LoopStatus::Took { slot, bars, bpm, .. } => Some((*slot, *bars, *bpm)),
+            _ => None,
+        })
+    };
+    let anew = |slot, start, end| [Tap { at_s: 0.1, command: Command::CutTake { slot, start, end } }];
+    session.run(&played.audio, &[take(first - 0.5), take(last + 0.1)], 1.0);
+    let now = session.guitar.fine_cut(0).expect("the take is kept");
+    assert!(now.free && now.frames() > now.start + now.len, "{} {} {}", now.frames(), now.start, now.len);
+
+    // Every strum is found, within 15 ms of where it was played; the take begins at the first tap.
+    let begin = ((first - 0.5) * SR) as isize;
+    let missed: Vec<_> = played.downbeats[..12]
+        .iter()
+        .filter(|&&at| !now.strikes().iter().any(|&s| (s as isize + begin - at as isize).abs() < (0.03 * SR) as isize))
+        .collect();
+    println!("   {} strikes, start {} len {}, missed {missed:?}", now.strikes().len(), now.start, now.len);
+    assert!(missed.is_empty(), "{missed:?} in {:?}", now.strikes());
+
+    // Two of the four bars, 5 ms later: a little slower.
+    let (start, end) = (now.start + 240, now.start + now.len / 2 + 480);
+    let plan = now.plan(start, end).unwrap();
+    let run = session.run(&[], &anew(0, start, end), 7.0);
+    assert_eq!(cut(&run), Some((0, 2, plan.bpm)), "{:?}", run.events);
+    let st = session.guitar.loop_state();
+    assert_eq!((st.slot_bars[0], st.playing, st.bpm), (2, Some(0), plan.bpm));
+    let after = session.guitar.fine_cut(0).expect("it can be cut again");
+    assert_eq!(after.start, start);
+    assert!((after.len as isize - plan.len as isize).abs() <= 4, "{} {}", after.len, plan.len);
+
+    // Whole bars can still be chosen, from the bar line the cut has set.
+    let bar = after.len / 2;
+    let first_bar = session.guitar.trim_range(0).start;
+    let trim = Command::TrimTake { slot: 0, start: first_bar + 1, end: first_bar + 2 };
+    let run = session.run(&[], &[Tap { at_s: 0.1, command: trim }], 1.0);
+    assert_eq!(cut(&run).map(|c| c.1), Some(1), "{:?}", run.events);
+    let moved = session.guitar.fine_cut(0).unwrap();
+    assert!((moved.start as isize - (start + bar) as isize).abs() <= 4, "{} {start} {bar}", moved.start);
+
+    let heard = session.guitar.play_seam(0, moved.start, moved.start + moved.len).unwrap();
+    let seam = session.run(&[], &[], 3.0);
+    assert!(heard && session.guitar.loop_state().playing.is_none(), "the loop stops for it");
+    assert!(rms(&seam.left()) > 0.005, "{}", rms(&seam.left()));
+
+    // A second part has the tempo of the first one.
+    let bpm = st.bpm;
+    let second = Player { seed: 9, bpm, repeats: 2, ..Player::default() }.play();
+    let (a, b) = (second.downbeats[0] as f32 / SR, *second.downbeats.last().unwrap() as f32 / SR);
+    session.run(&second.audio, &[take(a - 0.3), take(b + 0.1)], 1.0);
+    let now = session.guitar.fine_cut(1).expect("the second take");
+    assert!(!now.free && session.guitar.fine_cut(0).is_none());
+    let bar = now.len / now.plan(now.start, now.start + now.len).unwrap().bars as usize;
+    let run = session.run(&[], &anew(1, now.start + 480, now.start + 480 + bar + 900), 1.0);
+    let (slot, bars, tempo) = cut(&run).expect("cut");
+    assert_eq!((slot, bars), (1, 1), "{:?}", run.events);
+    assert!((tempo - session.guitar.loop_state().bpm).abs() < 0.01);
+    let run = session.run(&[], &anew(1, 480, 480), 1.0);
+    assert!(run.events.iter().any(|(_, e)| matches!(e, LoopStatus::Refused { .. })), "{:?}", run.events);
+}
+
 /// How far each sample is from what the two before it say of a tone of `hz`: next to nothing, but for clicks.
 fn clicks_in(v: &[f32], hz: f32) -> f32 {
     let c = 2.0 * (std::f32::consts::TAU * hz / SR).cos();
@@ -589,14 +657,12 @@ fn a_steady_tone_never_clicks() {
     };
     check("start", &session.run(&tone(3.0), &[headphones, tempo], 1.0).left(), true);
     for part in ["Verse", "Chorus"] {
-        let record = |at_s| tap(at_s, LoopAction::Record, Some(part));
-        let run = session.run(&tone(9.0), &[record(0.1), record(6.0)], 5.0);
-        // Counting in clicks, for a bar.
-        check(part, &run.left()[(2.2 * SR) as usize..], true);
+        let run = session.run(&tone(9.0), &[take(0.1), take(6.0)], 5.0);
+        check(part, &run.left(), true);
         check("stop", &session.run(&[], &[tap(0.5, LoopAction::Stop, None)], 2.0).left(), false);
     }
     let st = session.guitar.loop_state();
-    assert!(st.slot_bars[1] > 0 && st.slot_bars[2] > 0, "{st:?}");
+    assert!(st.slot_bars[0] > 0 && st.slot_bars[1] > 0, "{st:?}");
     check("parts", &session.run(&[], &[play(0.1, "Verse"), play(3.0, "Chorus")], 12.0).left(), true);
     check("stop", &session.run(&[], &[tap(0.5, LoopAction::Stop, None)], 2.0).left(), false);
     for bpm in [140.0, 90.0] {

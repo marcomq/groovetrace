@@ -16,7 +16,7 @@
 //! repeat    finds the loop in a take: period, start, bars and tempo, or whole bars of one pass
 //! backing   a finished song to play along with: from any section, or one section over and over
 //! latency   test tones out, and how late the microphone hears them
-//! looper    named loops on the bar grid: count-in, record, play, switch on a bar line or at the loop end
+//! looper    the microphone's history and the named loops cut from it, played on the bar grid
 //! ```
 //!
 //! `Chain::process` and `Looper::process` run on the audio thread: it never allocates, locks or blocks. `listen` runs beside

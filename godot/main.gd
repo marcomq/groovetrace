@@ -181,7 +181,7 @@ func _process(delta: float) -> void:
 
 
 func _is_busy() -> bool:
-	return _take != "" or _song.is_loading() or _loop.get("recording", -1) >= 0 or _is_layering()
+	return _take != "" or _song.is_loading() or _is_layering()
 
 
 func _is_layering() -> bool:
@@ -222,7 +222,7 @@ func _put(key: String, value: Variant) -> void:
 ## Hands the settings to the engine.
 func _apply_settings() -> void:
 	var take := {}
-	for key in ["quantize", "repeats", "beats_per_bar", "min_bpm", "max_bpm", "fallback", "bpm", "take_minutes"]:
+	for key in ["quantize", "repeats", "beats_per_bar", "min_bpm", "max_bpm", "take_minutes"]:
 		take[key] = _settings[key]
 	guitar.take_settings(take)
 	guitar.set_knob("monitor", 1.0 if _settings.monitor else 0.0)
@@ -500,6 +500,7 @@ func _build_header(parent: Node) -> void:
 	settings.tooltip_text = "Settings"
 	_metronome.setup(guitar, _settings.bpm)
 	_metronome.tempo_chosen.connect(_set_tempo)
+	_metronome.meter_chosen.connect(func(beats: int) -> void: _put("beats_per_bar", beats))
 	parent.add_child(_metronome)
 	var audio := Ui.row(parent)
 	_mic_button = Ui.button(audio, "", _next_mic)
@@ -794,7 +795,7 @@ func _open_part_menu(slot: int) -> void:
 	if _is_layering():
 		_msg.text = "Finish the layer first: tap ■ Done."
 		return
-	_part_menu.open(slot, _name(slot), _gain(slot), _loop.bpm, guitar.trim_range(slot).y, _layers(slot))
+	_part_menu.open(slot, _name(slot), _gain(slot), _loop.bpm, _cuts(guitar.trim_range(slot).y, slot), _layers(slot))
 
 
 ## Another tempo for all parts. The engine wants it quiet for that: what plays stops, and goes on afterwards.
@@ -833,7 +834,7 @@ func _trim_part(slot: int) -> void:
 		return
 	_trim_slot = slot
 	var bars: Vector3i = guitar.trim_range(slot)
-	_open_trim(bars.x, _bars(slot), bars.y, bars.z, false)
+	_open_trim(bars.x, _bars(slot), bars.y, bars.z)
 
 
 ## The microphone, where there is a choice; the measuring, until it is done for these headphones; for the
@@ -847,7 +848,6 @@ func _show_audio_buttons() -> void:
 
 
 func _show_buttons() -> void:
-	var recording: bool = _loop.get("recording", -1) >= 0 or _loop.get("counting_in", false)
 	var layering := _is_layering()
 	_rec.disabled = _take == "cutting" or layering
 	if layering:
@@ -860,8 +860,8 @@ func _show_buttons() -> void:
 			_rec.text = "… cutting"
 			Ui.paint(_rec, Ui.ALARM.darkened(0.5))
 		_:
-			_rec.text = "■ Done" if recording else "● Record"
-			Ui.paint(_rec, Ui.ALARM if recording and _blink < 0.5 else Ui.ALARM.darkened(0.2))
+			_rec.text = "● Record"
+			Ui.paint(_rec, Ui.ALARM.darkened(0.2))
 	var playing: bool = _loop.get("playing", -1) >= 0
 	var idle := _take == "" and not layering
 	_edit_button.visible = (playing or not _song.order.is_empty()) and idle
@@ -869,7 +869,7 @@ func _show_buttons() -> void:
 	_redo_button.visible = _loop.get("redo", -1) >= 0 and idle
 	for b in [_retake_button, _delete_button]:
 		b.visible = playing and idle
-	_layer_button.visible = layering or (playing and _take == "" and not recording)
+	_layer_button.visible = layering or (playing and _take == "")
 	_layer_button.disabled = not layering and _layers(_loop.get("playing", -1)) >= MAX_LAYERS
 	_layer_button.text = "■ Done" if layering else "+ Layer"
 	Ui.paint(_layer_button, Ui.ALARM if layering and _blink < 0.5 else Ui.ALARM.darkened(0.2))
@@ -904,7 +904,7 @@ func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int,
 			var again := ", played %d×" % passes if passes > 1 else ""
 			_msg.text = "%s: %d bars, %d BPM%s" % [_name(slot), bars, roundi(bpm), again]
 			_trim_slot = slot
-			_show_choices(choices, start, bars, available, passes == 0)
+			_show_choices(choices, start, bars, available)
 			_show_song()
 		"missed":
 			var reasons := {
@@ -916,41 +916,46 @@ func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int,
 			_msg.text = reasons.get(why, why)
 
 
-func _show_choices(choices: PackedInt32Array, start: int, bars: int, available: int, grid: bool) -> void:
+func _show_choices(choices: PackedInt32Array, start: int, bars: int, available: int) -> void:
 	for c in _choices.get_children():
 		_choices.remove_child(c)
 		c.queue_free()
-	_choices.visible = available > 1 or choices.size() > 1
+	_choices.visible = _cuts(available, _trim_slot)
 	if choices.size() > 1:
 		for suggestion in choices:
 			Ui.big(_choices, "%d bars" % suggestion, Ui.GOLD.darkened(0.6),
 				func() -> void: guitar.take_length(suggestion))
 	Ui.big(_choices, "Trim…", Ui.PEDAL.darkened(0.35),
-		func() -> void: _open_trim(start, bars, available, choices[0], grid))
+		func() -> void: _open_trim(start, bars, available, choices[0] if not choices.is_empty() else 0))
 
 
-func _open_trim(start: int, bars: int, available: int, suggested: int, grid: bool) -> void:
+func _open_trim(start: int, bars: int, available: int, suggested: int) -> void:
+	var slot := _trim_slot
 	var dialog := preload("res://trim_dialog.gd").new()
-	dialog.setup(guitar, _trim_slot, _name(_trim_slot), start, bars, available, suggested, grid)
+	dialog.setup(guitar, slot, _name(slot), start, bars, available, suggested)
+	dialog.fine.connect(func() -> void: _open_fine_cut(slot))
 	add_child(dialog)
 	dialog.popup_centered_clamped(Vector2i(640, 350), 0.95)
 
 
+func _open_fine_cut(slot: int) -> void:
+	var cut: Dictionary = guitar.fine_cut(slot)
+	if cut.is_empty():
+		_msg.text = "The whole take is gone: only the last one can be cut finely."
+		return
+	var dialog := preload("res://fine_cut.gd").new()
+	dialog.setup(guitar, slot, _name(slot), cut)
+	add_child(dialog)
+	dialog.popup_centered_clamped(Vector2i(680, 900), 0.95)
+
+
+## Whether the part in `slot` can be cut otherwise: into some of `available` bars, or finely while its take is there.
+func _cuts(available: int, slot: int) -> bool:
+	return available > 1 or not guitar.fine_cut(slot).is_empty()
+
+
 func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 	match kind:
-		"count_in":
-			_choices.hide()
-			guitar.backing_stop()
-			_msg.text = "Counting in …"
-		"recording":
-			_choices.hide()
-			guitar.backing_stop()
-			_msg.text = "Recording %s: tap ■ Done at the end" % _name(slot)
-		"recorded":
-			_song.add(slot)
-			_session_changed()
-			_msg.text = "%s: %d bars" % [_name(slot), bars]
-			_show_song()
 		"loaded":
 			_song.loaded(slot)
 			if _opened != "":
@@ -1045,8 +1050,7 @@ func _on_started(mic: String, sample_rate: int, bluetooth: bool, output: String)
 
 ## The flower takes the colour of the part playing (red while recording, its rim pulsing on the beat).
 func _show_dial(mat: ShaderMaterial, delta: float) -> void:
-	var recording: bool = _loop.get("recording", -1) >= 0 or _loop.get("counting_in", false) \
-		or _take == "listening" or _is_layering()
+	var recording := _take == "listening" or _is_layering()
 	var playing: int = _loop.get("playing", -1)
 	var want := IDLE
 	if recording:

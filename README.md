@@ -2,6 +2,8 @@
 
 An Android and macOS guitar looper with reverb, echo and a display for notes, chords and tempo.
 
+<img src="docs/demo.webp" width="300" alt="Setting the metronome, recording a phrase to the click, which becomes a loop, adding a layer, playing the song and changing the effects">
+
 ## First session
 
 1. Build with the [commands below](#build). Allow microphone access for recording. Start at low volume.
@@ -143,8 +145,8 @@ Headphones play late; Bluetooth ones by a few hundred ms. **Measure the sound de
 while you hold one earphone to the microphone (over the loudspeaker: just keep quiet), and finds how late they arrive (up to 1 s). The app asks for it
 when headphones without a value are connected, and for the loudspeaker while the metronome is on, and keeps the value for each pair of output and microphone;
 **Measure …** in the settings does it again. Tones not heard clearly give no value. Layers and
-what the metronome says of your timing are moved by it. Recorded parts need no delay: they play on where they were
-heard.
+what the metronome says of your timing are moved by it. Parts recorded with the metronome are moved by it too, to go on with the clicks; without it,
+they need no delay and play on where they were heard.
 
 Bluetooth changes its delay now and then. The app can't hear that, but the output reports how late it is. When that has
 moved by more than 15 ms since the measuring, the app says so and offers to measure again. It doesn't correct
@@ -157,7 +159,8 @@ within 5 cents.
 
 **Metronome** clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots. The time signature goes from 2/4 to 7/4. The first part
 recorded with it takes its tempo and time signature; after that it
-starts at those of the parts. While nothing plays you can still set it to practise; as soon as a part plays or is
+starts at those of the parts. The clicks stay where they are when the part begins to loop, and what you played a little
+late or early stays so; only a part that starts clearly beside a click takes the clicks along. While nothing plays you can still set it to practise; as soon as a part plays or is
 recorded, it goes back to theirs. **Play the parts at … BPM** takes all parts along to the tempo set, at the same
 pitch, from half to double the tempo they were recorded at; layers become part of their loop, and Undo starts anew. As
 long as the app stays open, going back brings the original recording back. Over the loudspeaker the click is silent while

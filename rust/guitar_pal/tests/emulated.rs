@@ -193,6 +193,50 @@ fn the_metronome_sets_the_tempo_of_the_first_part() {
     assert_eq!((slot, bars, bpm), (0, 4, 90.0));
 }
 
+/// Played a little late or early to the metronome, and heard late by the microphone: the part goes on with the
+/// clicks, which stay where they were.
+#[test]
+#[ignore = "slow"]
+fn the_metronome_keeps_its_place_after_a_take() {
+    let player = Player { bpm: 90.0, repeats: 3, jitter_s: 0.004, lead_in_s: 0.0, ..Player::default() };
+    let played = player.play();
+    let pass = played.pass as usize;
+    let beat = (60.0 / 90.0 * SR) as u64;
+    for (late_ms, delay_ms) in [(25, 0), (-25, 0), (15, 200)] {
+        let params = Params::default();
+        params.set("reverb_mix", 0.0);
+        params.set("echo_mix", 0.0);
+        params.set("latency_ms", delay_ms as f32);
+        let session = Session::start(params, 4.0);
+        let tempo = Tap { at_s: 0.05, command: Command::Tempo { bpm: 90.0, beats_per_bar: 4 } };
+        let on = Tap { at_s: 0.1, command: Command::Metronome { on: true } };
+        session.run(&[], &[tempo, on], 1.0);
+        let st = session.guitar.loop_state();
+        let grid = st.grid.expect("the metronome's beat 0");
+        // The first strum is meant for the second bar line from now.
+        let lead = (grid + 8 * beat - st.frame) as i64 + (late_ms + delay_ms) * 48;
+        let input = [vec![0.0; lead as usize], played.audio.clone()].concat();
+        let last = lead as usize + *played.downbeats.last().unwrap();
+        let off = Tap { at_s: last as f32 / SR + 1.5, command: Command::Metronome { on: false } };
+        let taps = [take(lead as f32 / SR - 0.5), take(last as f32 / SR + 0.1), off];
+        let run = session.run(&input, &taps, 6.0);
+        let (_, bars, bpm, _) = took(&run).expect("the part");
+        assert_eq!((bars, bpm), (4, 90.0));
+        let now = session.guitar.loop_state().grid.expect("the loop's bar 0");
+        assert_eq!((now - grid) % beat, 0, "late {late_ms}, delay {delay_ms}: the clicks moved");
+
+        let left = run.left();
+        let from = last + 3 * SR as usize;
+        let played_at = from + (delay_ms * 48) as usize - pass;
+        let alike = |k: i64| -> f32 {
+            let source = &input[(played_at as i64 + k) as usize..];
+            left[from..from + 2 * SR as usize].iter().zip(source).map(|(a, b)| a * b).sum()
+        };
+        let best = (-2400..=2400).max_by(|&a, &b| alike(a).total_cmp(&alike(b))).unwrap();
+        assert!(best.abs() < 480, "late {late_ms}, delay {delay_ms}: the part is off by {best} frames");
+    }
+}
+
 /// Neither the reverb nor the volume changes the click: between two of them it is silent.
 #[test]
 fn the_metronome_stays_out_of_the_effects() {

@@ -46,6 +46,8 @@ const HEARING_S: f32 = 58.0;
 const CLICK_HEARD_S: f32 = 0.15;
 /// With the metronome, repeats are looked for this close to its tempo.
 const CLICK_RANGE: f32 = 1.06;
+/// A loop that starts this close to a click, in beats, was meant for it: the metronome then keeps its place.
+const ON_THE_CLICK: f64 = 0.15;
 /// `Job::Retime` keeps originals of up to this much together: 70 MB at 48 kHz.
 const ORIGINALS_S: f32 = 180.0;
 /// The looper takes the new loops in with its next callback.
@@ -135,6 +137,37 @@ struct Kept {
     /// `LoopControl::generation` when the take began.
     generation: u64,
     edits: u64,
+    /// The metronome it was played to.
+    clicks: Option<Clicks>,
+}
+
+/// The metronome during a take.
+#[derive(Clone, Copy)]
+struct Clicks {
+    clock: BarClock,
+    /// The frame of its beat 0.
+    grid: u64,
+    /// How many frames later the microphone hears what is played to it.
+    offset: u64,
+}
+
+impl Clicks {
+    fn of(rate: f32, st: &LoopSnapshot) -> Option<Self> {
+        let grid = st.grid.filter(|_| st.metronome)?;
+        Some(Self { clock: BarClock::new(rate, st.bpm, st.beats_per_bar), grid, offset: st.offset })
+    }
+
+    /// The frame of the click that was meant by what the microphone heard at frame `at`, and how many frames after
+    /// it (before: below 0) that was; `None` if it is not `ON_THE_CLICK`.
+    fn meant(&self, at: u64) -> Option<(u64, i64)> {
+        let played = at.checked_sub(self.offset + self.grid)?;
+        let p = self.clock.position(played);
+        let beat = p.bar * self.clock.beats_per_bar as u64 + p.beat as u64 + u64::from(p.phase >= 0.5);
+        let click = self.clock.beat_at(beat);
+        let late = played as i64 - click as i64;
+        let near = late.unsigned_abs() as f64 <= ON_THE_CLICK * self.clock.samples_per_beat();
+        near.then_some((self.grid + click, late))
+    }
 }
 
 /// Bar lines over a take, in its frames.
@@ -367,6 +400,7 @@ impl Worker {
             beats_per_bar: bpb,
             generation,
             edits,
+            clicks: Clicks::of(rate, &st),
         });
         self.place_choice(rate, 0, false);
         // Beside this thread: the next tap must not wait for it.
@@ -533,13 +567,21 @@ impl Worker {
         let frames = c.bars as usize * bar;
         let start_bar = ((start.saturating_sub(grid.origin) + bar / 2) / bar) as u32;
         let available = grid.end.saturating_sub(grid.origin).div_ceil(bar).min(MAX_BARS as usize) as u32;
-        let audio = pass(&k.take.stereo, start, len, frames, seam_frames(rate) as usize);
+        let seam = seam_frames(rate) as usize;
+        let mut audio = pass(&k.take.stereo, start, len, frames, seam);
+        let mut anchor = k.from + start as u64;
+        // At another tempo the loop can't stay with the clicks.
+        let clicks = k.clicks.filter(|c| c.clock.samples_per_bar() == bar as u64);
+        if let Some((click, late)) = clicks.and_then(|c| c.meant(anchor)) {
+            start_earlier(&mut audio, frames, seam, late);
+            anchor = click;
+        }
         let place = LoopCommand::Place {
             slot: k.slot,
             audio: audio.into(),
             bars: c.bars,
             tempo: k.first.then_some((bpm, k.beats_per_bar)),
-            anchor: k.from + start as u64,
+            anchor,
             adjust,
         };
         let (slot, generation) = (k.slot, k.generation);
@@ -641,6 +683,19 @@ pub(crate) fn pass_part(
     audio
 }
 
+/// Lets a `pass` start `by` frames earlier (below 0: later) in its round: what is cut off at one end goes on at the
+/// other, so no attack is lost.
+fn start_earlier(audio: &mut Vec<f32>, frames: usize, seam: usize, by: i64) {
+    let (head, after) = audio.split_at_mut(2 * frames);
+    for (i, (h, a)) in head.iter_mut().zip(after).enumerate() {
+        let x = (i / 2) as f32 / seam as f32;
+        *h = *h * x + *a * (1.0 - x);
+    }
+    audio.truncate(2 * frames);
+    audio.rotate_right(2 * by.rem_euclid(frames as i64) as usize);
+    audio.extend_from_within(..2 * seam);
+}
+
 /// Fills `into` with `stereo` from frame `from` on; past its end `into` stays as it is.
 fn copy_frames(into: &mut [f32], stereo: &[f32], from: usize) {
     let rest = stereo.get(2 * from..).unwrap_or_default();
@@ -695,6 +750,31 @@ mod tests {
                 assert_eq!(piece, audio[2 * part.start..2 * part.end], "start {start}, len {len}, {part:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_loop_that_starts_earlier_or_later_is_the_same_round() {
+        let (frames, seam) = (4800, 240);
+        let stereo: Vec<f32> = (0..2 * 10_000).map(|i| ((i / 2 % frames) as f32 * 0.01).sin()).collect();
+        let whole = pass(&stereo, 1000, frames, frames, seam);
+        for by in [1200, -1200, 0] {
+            let mut audio = whole.clone();
+            start_earlier(&mut audio, frames, seam, by);
+            let want = pass(&stereo, (1000 - by + frames as i64) as usize % frames, frames, frames, seam);
+            assert_eq!(audio.len(), want.len());
+            assert!(audio.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-5), "by {by}");
+        }
+    }
+
+    #[test]
+    fn only_what_is_near_a_click_was_meant_for_it() {
+        let clicks = Clicks { clock: BarClock::new(48_000.0, 100.0, 4), grid: 5000, offset: 1000 };
+        let bar = 115_200;
+        assert_eq!(clicks.meant(6000 + bar + 1200), Some((5000 + bar, 1200)));
+        assert_eq!(clicks.meant(6000 + bar - 1200), Some((5000 + bar, -1200)));
+        assert_eq!(clicks.meant(6000 + bar + 28_800), Some((5000 + bar + 28_800, 0)));
+        assert_eq!(clicks.meant(6000 + bar + 10_000), None);
+        assert_eq!(clicks.meant(5500), None);
     }
 
     /// A loop may end after the last captured frame: its seam then starts past the end.

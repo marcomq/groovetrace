@@ -25,6 +25,7 @@ const Parts = preload("res://parts.gd")
 const SLOT_COLORS = Parts.SLOT_COLORS
 ## How long a loop fades out with "Fade out on Stop".
 const FADE_OUT_S := 4.0
+const STOPPED := "Stopped. ● for a new part, ▶ for the song."
 ## Layers on one part, as in the looper.
 const MAX_LAYERS := 8
 const MICS := {"builtin": "built-in", "back": "built-in, back", "usb": "USB", "headset": "headset"}
@@ -984,11 +985,13 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 			# The player started something else meanwhile.
 			_new_bpm = 0
 			_resume = Callable()
+			if _msg.text == STOPPED:
+				_msg.text = "Playing. Tap ■ to stop."
 		"queued":
 			_msg.text = "%s comes at the loop end" % _name(slot)
 		"stopped":
 			if _take == "" and _new_bpm == 0:
-				_msg.text = "Stopped. ● for a new part, ▶ for the song."
+				_msg.text = STOPPED
 		"cleared":
 			if slot == _trim_slot:
 				_choices.hide()

@@ -458,6 +458,7 @@ func _first_part() -> void:
 	await press(app._song_button, "▶ Song", _is("playing", 0))
 	await fade_away()
 	check(level(await hear(2.0)) > LOUD, "▶ Song sounds")
+	check(not app._msg.text.contains("Stopped"), "while the song plays: " + app._msg.text)
 
 
 ## Ended between two bar lines, a take can be the shorter or the longer length.

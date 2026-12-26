@@ -1,7 +1,7 @@
 //! What the looper is doing, for the threads that watch it.
 
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64};
 
 use super::{Looper, SLOTS};
 use crate::params::Param;
@@ -30,6 +30,10 @@ pub struct LoopState {
     pub click_bpm: Param,
     pub beats_per_bar: AtomicU32,
     pub metronome: AtomicBool,
+    /// The frame of beat 0 of the metronome or of what plays, -1 without either.
+    pub grid: AtomicI64,
+    /// How many frames after it was played the microphone's sound arrives, from `Looper::set_offset_ms`.
+    pub offset: AtomicU64,
     /// Bars of the loop in each slot, 0 = empty.
     pub slot_bars: [AtomicU32; SLOTS],
     /// The bars `LoopCommand::Trim` can choose from, and the one of them the loop starts at.
@@ -72,6 +76,8 @@ pub struct LoopSnapshot {
     pub click_bpm: f32,
     pub beats_per_bar: u32,
     pub metronome: bool,
+    pub grid: Option<u64>,
+    pub offset: u64,
     pub slot_bars: [u32; SLOTS],
     pub slot_available: [u32; SLOTS],
     pub slot_start: [u32; SLOTS],
@@ -106,6 +112,8 @@ impl Default for LoopState {
             click_bpm: Param::new(120.0),
             beats_per_bar: AtomicU32::new(4),
             metronome: AtomicBool::new(false),
+            grid: AtomicI64::new(-1),
+            offset: AtomicU64::new(0),
             slot_bars: std::array::from_fn(|_| AtomicU32::new(0)),
             slot_available: std::array::from_fn(|_| AtomicU32::new(0)),
             slot_start: std::array::from_fn(|_| AtomicU32::new(0)),
@@ -140,6 +148,8 @@ impl LoopState {
             click_bpm: self.click_bpm.get(),
             beats_per_bar: self.beats_per_bar.load(Relaxed),
             metronome: self.metronome.load(Relaxed),
+            grid: u64::try_from(self.grid.load(Relaxed)).ok(),
+            offset: self.offset.load(Relaxed),
             slot_bars: std::array::from_fn(|i| self.slot_bars[i].load(Relaxed)),
             slot_available: std::array::from_fn(|i| self.slot_available[i].load(Relaxed)),
             slot_start: std::array::from_fn(|i| self.slot_start[i].load(Relaxed)),
@@ -183,6 +193,8 @@ impl Looper {
         st.click_bpm.set(self.click_clock().bpm);
         st.beats_per_bar.store(self.clock.beats_per_bar, Relaxed);
         st.metronome.store(self.metronome, Relaxed);
+        st.grid.store(self.origin.or(self.grid).map_or(-1, |g| g as i64), Relaxed);
+        st.offset.store(self.offset, Relaxed);
         st.frame.store(self.now, Relaxed);
         st.song_part.store(slot(self.song.as_ref().and_then(|s| s.at)), Relaxed);
         st.undo.store(slot(self.undoable().or(self.top_layer())), Relaxed);

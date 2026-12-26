@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use guitar_pal::looper::{LoopAction, LoopStatus};
+use guitar_pal::loop_control::{LoopAction, LoopStatus};
 use guitar_pal::{BackingCommand, Command, Export, Import, Params, TakeSettings};
 
 /// Samples at or above this count as clipped.

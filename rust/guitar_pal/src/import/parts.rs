@@ -4,12 +4,12 @@
 use std::ops::Range;
 use std::path::Path;
 
-use fx::clock::BarClock;
-use fx::looper::{SLOTS, SONG_PARTS, seam_frames};
+use dsp::clock::BarClock;
+use dsp::looper::{SLOTS, SONG_PARTS, seam_frames};
 
 use super::stretch::{REACH, stretch};
 use super::{Import, Part, Sheet, WHOLE};
-use crate::looper::DEFAULT_NAMES;
+use crate::loop_control::DEFAULT_NAMES;
 use crate::song::{self, SavedLoop, Song, err};
 use crate::{Error, Result};
 

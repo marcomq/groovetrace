@@ -1,6 +1,6 @@
 //! The names of the slots.
 
-use fx::looper::SLOTS;
+use dsp::looper::SLOTS;
 
 pub const DEFAULT_NAMES: [&str; SLOTS] = ["Intro", "Verse", "Chorus", "Bridge", "Solo", "Outro", "Loop 7", "Loop 8"];
 /// The names offered for a part; new parts get them in this order, without the intro: Verse, Chorus, ...

@@ -16,17 +16,17 @@ use crate::control::{AUDIO, CAPACITY};
 use crate::music::pcm_message;
 use crate::{Error, Result};
 
-const TARGET_RATE: u32 = fx::listen::RATE as u32;
+const TARGET_RATE: u32 = dsp::listen::RATE as u32;
 const CHUNK: usize = 1024;
 const READ: usize = 1024;
 const IDLE: Duration = Duration::from_millis(5);
 
-pub(crate) struct Listen {
+pub(crate) struct MicAnalysis {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
-impl Listen {
+impl MicAnalysis {
     pub fn start(sample_rate: u32, tap: rtrb::Consumer<f32>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
@@ -42,7 +42,7 @@ impl Listen {
     }
 }
 
-impl Drop for Listen {
+impl Drop for MicAnalysis {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {

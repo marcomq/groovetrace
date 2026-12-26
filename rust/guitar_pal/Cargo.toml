@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 async-trait = "0.1"
 cpal = "0.18.2"
-fx.workspace = true
+dsp.workspace = true
 mq-bridge = { version = "2.2.0", default-features = false, features = ["config"] }
 rtrb = "0.4.1"
 rubato = "5.0.1"

@@ -1,9 +1,9 @@
-//! The looper's control side. `fx::looper::Looper` runs in the output callback and knows slots only by index;
+//! The looper's control side. `dsp::looper::Looper` runs in the output callback and knows slots only by index;
 //! here they have names ("Verse", "Chorus", ...), the buffers for new takes are allocated, and what the looper
 //! reports goes out on `[loop.status]`.
 //!
 //! ```text
-//!   Command::Loop ──► Desk: name → slot, buffer ──► ring ──► Looper (audio thread)
+//!   Command::Loop ──► LoopControl: name → slot, buffer ──► ring ──► Looper (audio thread)
 //!   [loop.status] ◄── Reporter thread ◄── ring ◄── LoopEvent         buffers it lets go ──► dropped here
 //! ```
 
@@ -16,12 +16,12 @@ mod tests;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use fx::looper::{
+use dsp::looper::{
     DEFAULT_TAKE_S, LoopCommand, LoopState, MAX_FADE_S, SLOTS, SONG_PARTS, Switch, export_buffer, layer_buffer,
     ring_buffer, slot_buffer,
 };
 
-use crate::take::Job;
+use crate::record_trigger::Job;
 
 pub(crate) use ends::Reporter;
 pub use ends::{Exported, LoopAudio, LoopReports};
@@ -44,7 +44,7 @@ pub struct TrimRange {
 }
 
 /// Where `Command::Loop` goes: names to slots, allocation, the queue to the audio thread.
-pub struct Desk {
+pub struct LoopControl {
     slots: Slots,
     commands: rtrb::Producer<LoopCommand>,
     /// Set once the audio runs: its rate and the looper's state.
@@ -57,7 +57,7 @@ pub struct Desk {
     last: Option<usize>,
     exported: rtrb::Consumer<Exported>,
     captured: rtrb::Consumer<(u64, Box<[f32]>)>,
-    /// The record button's thread (`crate::take`).
+    /// The record button's thread (`crate::record_trigger`).
     jobs: Option<std::sync::mpsc::Sender<Job>>,
     /// Counts `LoopAction::Reset`s: a take begun before one belongs to parts that are gone.
     generation: u64,
@@ -71,14 +71,14 @@ pub struct Desk {
     replacing: [Option<(Option<String>, u64)>; SLOTS],
 }
 
-impl Desk {
+impl LoopControl {
     pub fn new() -> (Self, LoopAudio, LoopReports) {
         let (commands, commands_rx) = rtrb::RingBuffer::new(COMMANDS);
         let (events_tx, events) = rtrb::RingBuffer::new(EVENTS);
         let (freed_tx, freed) = rtrb::RingBuffer::new(EVENTS);
         let (exported_tx, exported) = rtrb::RingBuffer::new(SLOTS);
         let (captured_tx, captured) = rtrb::RingBuffer::new(2);
-        let desk = Self {
+        let loops = Self {
             slots: Slots::default(),
             commands,
             attached: None,
@@ -101,7 +101,7 @@ impl Desk {
             exported: exported_tx,
             captured: captured_tx,
         };
-        (desk, audio, LoopReports { events, freed })
+        (loops, audio, LoopReports { events, freed })
     }
 
     pub fn attach(&mut self, rate: f32, state: Arc<LoopState>) {
@@ -210,7 +210,7 @@ impl Desk {
         Ok(())
     }
 
-    /// The volume of the part in `slot`: 1 as recorded, up to `fx::looper::MAX_GAIN`.
+    /// The volume of the part in `slot`: 1 as recorded, up to `dsp::looper::MAX_GAIN`.
     pub fn volume(&mut self, slot: usize, gain: f32) -> Result<(), String> {
         self.send(LoopCommand::Volume { slot, gain })
     }

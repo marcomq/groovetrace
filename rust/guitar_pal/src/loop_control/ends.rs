@@ -1,11 +1,11 @@
-//! The two threads at the other end of the desk: the audio callback, and the reporter on `[loop.status]`.
+//! The two threads at the other end of the control: the audio callback, and the reporter on `[loop.status]`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use fx::looper::{LoopCommand, LoopEvent, Sink};
+use dsp::looper::{LoopCommand, LoopEvent, Sink};
 use mq_bridge::Publisher;
 
 use super::LoopStatus;

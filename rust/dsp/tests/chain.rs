@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use common::{CHORDS, SR, guitar, rms, strum};
-use fx::looper::{LoopCommand, LoopEvent, Looper, Sink};
-use fx::{Chain, Params};
+use dsp::looper::{LoopCommand, LoopEvent, Looper, Sink};
+use dsp::{Chain, Params};
 
 #[global_allocator]
 static ALLOC: AllocDisabler = AllocDisabler;

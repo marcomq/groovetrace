@@ -1,9 +1,9 @@
-//! `fx::repeat` on what the emulated guitarist plays: bars, tempo and the cut against the truth.
+//! `dsp::repeat` on what the emulated guitarist plays: bars, tempo and the cut against the truth.
 
 mod common;
 
 use common::*;
-use fx::repeat::{POST_ROLL_S, Search, analyse};
+use dsp::repeat::{POST_ROLL_S, Search, analyse};
 
 const SEEDS: [u32; 4] = [3, 11, 29, 57];
 /// More humans, with `REPEAT_SEEDS=all`: none of them was used to tune the search.

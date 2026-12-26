@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use fx::latency::Probe;
+use dsp::latency::Probe;
 
 use crate::{Error, Result};
 
@@ -10,7 +10,7 @@ use crate::{Error, Result};
 type Numbered = (u64, Box<Probe>);
 
 /// The control side.
-pub(crate) struct LatencyDesk {
+pub(crate) struct LatencyControl {
     probes: rtrb::Producer<Numbered>,
     done: rtrb::Consumer<Numbered>,
     /// The number of the last probe.
@@ -24,7 +24,7 @@ pub struct LatencyAudio {
     running: Option<Numbered>,
 }
 
-impl LatencyDesk {
+impl LatencyControl {
     pub fn new() -> (Self, LatencyAudio) {
         let (probes, probes_rx) = rtrb::RingBuffer::new(1);
         let (done_tx, done) = rtrb::RingBuffer::new(1);
@@ -89,26 +89,26 @@ mod tests {
 
     #[test]
     fn two_measurements_given_up_do_not_block_all_that_follow() {
-        let (mut desk, mut audio) = LatencyDesk::new();
-        let mut give_up = |number| desk.probes.push((number, Box::new(Probe::new(48_000.0)))).ok().unwrap();
+        let (mut control, mut audio) = LatencyControl::new();
+        let mut give_up = |number| control.probes.push((number, Box::new(Probe::new(48_000.0)))).ok().unwrap();
         give_up(1);
         audio.run(&[0.0; 480], &mut [0.0; 480], &mut [0.0; 480]);
         give_up(2);
         play(&mut audio, false);
-        assert!(desk.measure(48_000.0).is_err(), "the second one is still in the way");
+        assert!(control.measure(48_000.0).is_err(), "the second one is still in the way");
         play(&mut audio, false);
-        desk.last = 2;
-        let measured = std::thread::spawn(move || desk.measure(48_000.0));
+        control.last = 2;
+        let measured = std::thread::spawn(move || control.measure(48_000.0));
         play(&mut audio, true);
         assert!(measured.join().unwrap().unwrap().is_some());
     }
 
     #[test]
     fn a_measurement_given_up_does_not_answer_the_next_one() {
-        let (mut desk, mut audio) = LatencyDesk::new();
-        desk.probes.push((desk.last, Box::new(Probe::new(48_000.0)))).ok().unwrap();
+        let (mut control, mut audio) = LatencyControl::new();
+        control.probes.push((control.last, Box::new(Probe::new(48_000.0)))).ok().unwrap();
         audio.run(&[0.0; 480], &mut [0.0; 480], &mut [0.0; 480]);
-        let measured = std::thread::spawn(move || desk.measure(48_000.0));
+        let measured = std::thread::spawn(move || control.measure(48_000.0));
         play(&mut audio, false);
         play(&mut audio, true);
         let ms = measured.join().unwrap().unwrap().expect("heard");

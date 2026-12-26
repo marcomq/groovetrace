@@ -1,18 +1,18 @@
 //! Runs a recording through the effect, to listen to it on the desktop.
 //!
 //! ```text
-//! cargo run -p fx --example render -- [in.wav] out.wav [--knob value ...]
-//! cargo run -p fx --example render -- out.wav --reverb_mix 0.4 --room 0.8 --echo_mix 0.3
+//! cargo run -p dsp --example render -- [in.wav] out.wav [--knob value ...]
+//! cargo run -p dsp --example render -- out.wav --reverb_mix 0.4 --room 0.8 --echo_mix 0.3
 //! ```
-//! Without `in.wav` it strums synthetic chords. Knobs: see `fx::params::KNOBS`.
+//! Without `in.wav` it strums synthetic chords. Knobs: see `dsp::params::KNOBS`.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use std::sync::Arc;
 
-use fx::params::KNOBS;
-use fx::{Chain, Params};
+use dsp::params::KNOBS;
+use dsp::{Chain, Params};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();

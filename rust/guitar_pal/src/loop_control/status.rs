@@ -1,6 +1,6 @@
 //! What travels on `[fx.control]` and `[loop.status]`.
 
-use fx::looper::{LoopEvent, Refusal};
+use dsp::looper::{LoopEvent, Refusal};
 use mq_bridge::CanonicalMessage;
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,7 @@ pub enum LoopAction {
     Reset,
 }
 
-/// What travels on `[loop.status]`: `fx::looper::LoopEvent`, slots by index (`Guitar::slot_names`).
+/// What travels on `[loop.status]`: `dsp::looper::LoopEvent`, slots by index (`Guitar::slot_names`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LoopStatus {

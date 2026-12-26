@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use godot::classes::{INode, Node};
 use godot::prelude::*;
 use guitar_pal::audio::{ANDROID_MICS, AudioOptions, mic_sources};
-use guitar_pal::looper::PART_NAMES;
+use guitar_pal::loop_control::PART_NAMES;
 use guitar_pal::{Command, Export, Guitar, KNOBS, LoopAction, TakeSettings};
 
 struct GuitarExtension;

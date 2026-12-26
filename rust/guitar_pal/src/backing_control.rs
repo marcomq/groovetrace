@@ -1,7 +1,7 @@
-//! The finished song beside the loops: commands to `fx::backing` on the audio thread, and the songs it is done
+//! The finished song beside the loops: commands to `dsp::backing` on the audio thread, and the songs it is done
 //! with back, to be freed here.
 
-use fx::backing::{Backing, BackingCommand, Track};
+use dsp::backing::{Backing, BackingCommand, Track};
 
 use crate::song::err;
 use crate::{Error, Result};
@@ -9,7 +9,7 @@ use crate::{Error, Result};
 const COMMANDS: usize = 16;
 
 /// The control side.
-pub(crate) struct BackingDesk {
+pub(crate) struct BackingControl {
     commands: rtrb::Producer<BackingCommand>,
     freed: rtrb::Consumer<Box<Track>>,
 }
@@ -20,7 +20,7 @@ pub struct BackingAudio {
     freed: rtrb::Producer<Box<Track>>,
 }
 
-impl BackingDesk {
+impl BackingControl {
     pub fn new() -> (Self, BackingAudio) {
         let (commands, commands_rx) = rtrb::RingBuffer::new(COMMANDS);
         let (freed_tx, freed) = rtrb::RingBuffer::new(COMMANDS);
@@ -58,14 +58,14 @@ mod tests {
 
     #[test]
     fn many_songs_in_a_row_do_not_block_the_commands() {
-        let (mut desk, mut audio) = BackingDesk::new();
+        let (mut control, mut audio) = BackingControl::new();
         let mut backing = Backing::new(48_000.0);
         for _ in 0..3 * COMMANDS {
             let track = Track { audio: vec![1000; 200].into(), sections: Box::new([]) };
-            desk.send(BackingCommand::Load(Some(Box::new(track)))).unwrap();
+            control.send(BackingCommand::Load(Some(Box::new(track)))).unwrap();
             audio.run(&mut backing, &mut [0.0; 8], &mut [0.0; 8]);
         }
-        desk.send(BackingCommand::Play(None)).unwrap();
+        control.send(BackingCommand::Play(None)).unwrap();
         let mut left = [0.0; 8];
         audio.run(&mut backing, &mut left, &mut [0.0; 8]);
         assert!(left[7] > 0.0, "the song plays");

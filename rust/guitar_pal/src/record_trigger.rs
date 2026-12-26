@@ -1,9 +1,9 @@
 //! The record button. The first tap starts listening, the second ends it, whenever it comes: the loop is then
-//! found in what was played (`fx::repeat`), cut and put into the next free slot, playing on where the player
+//! found in what was played (`dsp::repeat`), cut and put into the next free slot, playing on where the player
 //! is. The first loop sets the tempo; later ones are whole bars of it.
 //!
 //! ```text
-//!   Command::Take ──► Desk ──► jobs ──► taker thread ──► LoopCommand::Capture ──► ring copy ──┐
+//!   Command::Take ──► LoopControl ──► jobs ──► record_trigger thread ──► LoopCommand::Capture ──► ring copy ──┐
 //!                                          repeat::analyse, cut ◄────────────────────────────┘
 //!                                          LoopCommand::Place ──► Looper: plays on, phase-aligned
 //!   [loop.status] ◄── Listening, Hearing (live, every 2 s), Cutting, Took, Missed
@@ -18,15 +18,15 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use fx::clock::BarClock;
-use fx::looper::{DEFAULT_TAKE_S, LoopCommand, LoopSnapshot, MAX_BARS, MAX_TAKE_S, SLOTS, seam_frames};
-use fx::repeat::{self, Analysis, Choice, POST_ROLL_S, Search};
-use fx::stretch::stretch;
+use dsp::clock::BarClock;
+use dsp::looper::{DEFAULT_TAKE_S, LoopCommand, LoopSnapshot, MAX_BARS, MAX_TAKE_S, SLOTS, seam_frames};
+use dsp::repeat::{self, Analysis, Choice, POST_ROLL_S, Search};
+use dsp::stretch::stretch;
 use mq_bridge::Publisher;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::Guitar;
-use crate::looper::{Desk, LoopAction, LoopStatus, TrimRange};
+use crate::loop_control::{LoopControl, LoopAction, LoopStatus, TrimRange};
 
 /// A length within this many bars of a whole bar count is that bar count.
 const SNAP_BARS: f32 = 0.15;
@@ -124,7 +124,7 @@ struct Kept {
     choices: Vec<Choice>,
     /// The meter `choices` are whole bars of.
     beats_per_bar: u32,
-    /// `Desk::generation` when the take began.
+    /// `LoopControl::generation` when the take began.
     generation: u64,
     edits: u64,
 }
@@ -136,19 +136,19 @@ enum Armed {
     Recording { slot: usize },
 }
 
-pub(crate) struct Taker {
+pub(crate) struct RecordTrigger {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
-impl Taker {
-    pub fn start(desk: Arc<Mutex<Desk>>, status: Publisher) -> Self {
+impl RecordTrigger {
+    pub fn start(loops: Arc<Mutex<LoopControl>>, status: Publisher) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
-        lock(&desk).set_jobs(tx);
+        lock(&loops).set_jobs(tx);
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         let worker = Worker {
-            desk,
+            loops,
             status,
             settings: TakeSettings::default(),
             armed: None,
@@ -161,7 +161,7 @@ impl Taker {
     }
 }
 
-impl Drop for Taker {
+impl Drop for RecordTrigger {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
@@ -170,12 +170,12 @@ impl Drop for Taker {
     }
 }
 
-fn lock(desk: &Mutex<Desk>) -> std::sync::MutexGuard<'_, Desk> {
-    desk.lock().unwrap_or_else(|e| e.into_inner())
+fn lock(loops: &Mutex<LoopControl>) -> std::sync::MutexGuard<'_, LoopControl> {
+    loops.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 struct Worker {
-    desk: Arc<Mutex<Desk>>,
+    loops: Arc<Mutex<LoopControl>>,
     status: Publisher,
     settings: TakeSettings,
     armed: Option<Armed>,
@@ -210,7 +210,7 @@ impl Worker {
     /// Brings the looper's ring to the length in the settings, but not under a take that is being listened to.
     fn fit_ring(&self) {
         if !matches!(self.armed, Some(Armed::Listening { .. })) {
-            let _ = lock(&self.desk).set_take_seconds(self.settings.take_seconds());
+            let _ = lock(&self.loops).set_take_seconds(self.settings.take_seconds());
         }
     }
 
@@ -221,7 +221,7 @@ impl Worker {
     }
 
     fn state(&self) -> Option<(f32, LoopSnapshot)> {
-        lock(&self.desk).attached().map(|(rate, state)| (rate, state.snapshot()))
+        lock(&self.loops).attached().map(|(rate, state)| (rate, state.snapshot()))
     }
 
     fn tap(&mut self, into: Option<usize>) {
@@ -231,20 +231,20 @@ impl Worker {
             None if self.settings.fallback => self.record_fallback(&st, into),
             None => {
                 // Also when nothing plays: a loop may still be fading out, and the microphone would hear it.
-                let _ = lock(&self.desk).send(LoopCommand::Stop);
+                let _ = lock(&self.loops).send(LoopCommand::Stop);
                 self.forget_take();
-                let _ = lock(&self.desk).send(LoopCommand::Listening(true));
-                let generation = lock(&self.desk).generation();
+                let _ = lock(&self.loops).send(LoopCommand::Listening(true));
+                let generation = lock(&self.loops).generation();
                 let from = st.frame + (click_left_s(&st) * rate) as u64;
                 self.armed = Some(Armed::Listening { from, heard_at: Instant::now(), into, generation });
                 self.say(LoopStatus::Listening);
             }
             Some(Armed::Listening { from, into, generation, .. }) => {
                 self.finish(rate, from, st.frame, into, generation);
-                let _ = lock(&self.desk).send(LoopCommand::Listening(false));
+                let _ = lock(&self.loops).send(LoopCommand::Listening(false));
             }
             Some(Armed::Recording { slot }) => {
-                let _ = lock(&self.desk).send(LoopCommand::FinishTake { slot });
+                let _ = lock(&self.loops).send(LoopCommand::FinishTake { slot });
             }
         }
     }
@@ -253,20 +253,20 @@ impl Worker {
         let Some(slot) = into.or_else(|| free_slot(st)) else {
             return self.say(LoopStatus::Missed { why: "full".into() });
         };
-        let mut desk = lock(&self.desk);
+        let mut loops = lock(&self.loops);
         let name = match into {
             Some(slot) => {
-                let name = desk.slots().names()[slot].clone();
-                let _ = desk.send(LoopCommand::Clear { slot });
+                let name = loops.slots().names()[slot].clone();
+                let _ = loops.send(LoopCommand::Clear { slot });
                 name
             }
-            None => desk.name_new_part(slot, &st.slot_bars),
+            None => loops.name_new_part(slot, &st.slot_bars),
         };
         if alone(st, into) {
-            let _ = desk.tempo(self.settings.bpm, self.settings.beats_per_bar);
+            let _ = loops.tempo(self.settings.bpm, self.settings.beats_per_bar);
         }
-        if desk.act(LoopAction::Record, Some(&name)).is_ok() {
-            drop(desk);
+        if loops.act(LoopAction::Record, Some(&name)).is_ok() {
+            drop(loops);
             self.armed = Some(Armed::Recording { slot });
             self.forget_take();
         }
@@ -274,7 +274,7 @@ impl Worker {
 
     fn forget_take(&mut self) {
         self.kept = None;
-        lock(&self.desk).keep_take(None);
+        lock(&self.loops).keep_take(None);
     }
 
     /// While listening: what the take holds so far, every few seconds.
@@ -317,13 +317,13 @@ impl Worker {
         if frames == 0 {
             return None;
         }
-        lock(&self.desk).send(LoopCommand::Capture { from, into: vec![0.0; 2 * frames].into() }).ok()?;
+        lock(&self.loops).send(LoopCommand::Capture { from, into: vec![0.0; 2 * frames].into() }).ok()?;
         let unplayed = to.saturating_sub(self.state()?.1.frame) as f32;
         let wait = CAPTURE_WAIT + Duration::from_secs_f32((unplayed + frames as f32 * CAPTURE_WAIT_PER_S) / rate);
         let start = Instant::now();
         while start.elapsed() < wait {
             // A capture that timed out earlier may come back first: only this one counts.
-            if let Some((got, pcm)) = lock(&self.desk).take_captured()
+            if let Some((got, pcm)) = lock(&self.loops).take_captured()
                 && got == from
                 && pcm.len() == 2 * frames
             {
@@ -337,13 +337,13 @@ impl Worker {
     fn finish(&mut self, rate: f32, from: u64, end: u64, into: Option<usize>, generation: u64) {
         self.say(LoopStatus::Cutting);
         let to = end + (POST_ROLL_S * rate) as u64;
-        let longest = lock(&self.desk).take_seconds();
+        let longest = lock(&self.loops).take_seconds();
         let from = from.max(to.saturating_sub((longest * rate) as u64));
         let Some(stereo) = self.capture(rate, from, to) else {
             return self.say(LoopStatus::Missed { why: "busy".into() });
         };
         let Some((_, st)) = self.state() else { return };
-        if lock(&self.desk).generation() != generation {
+        if lock(&self.loops).generation() != generation {
             return self.say(LoopStatus::Missed { why: "reset".into() });
         }
         let first = alone(&st, into);
@@ -359,9 +359,9 @@ impl Worker {
         };
         let choices = self.choices(rate, &analysis, end, first, bpb, &st);
         if into.is_none() {
-            lock(&self.desk).name_new_part(slot, &st.slot_bars);
+            lock(&self.loops).name_new_part(slot, &st.slot_bars);
         }
-        let edits = lock(&self.desk).slot_edits(slot);
+        let edits = lock(&self.loops).slot_edits(slot);
         self.kept =
             Some(Kept { slot, stereo, from, end, analysis, first, choices, beats_per_bar: bpb, generation, edits });
         self.place_choice(rate, 0, false);
@@ -410,9 +410,9 @@ impl Worker {
             return;
         }
         let Some((rate, _)) = self.state() else { return };
-        let whole_take = lock(&self.desk).kept_range(slot).is_some();
+        let whole_take = lock(&self.loops).kept_range(slot).is_some();
         let Some(k) = self.kept.as_ref().filter(|k| k.slot == slot && whole_take) else {
-            let _ = lock(&self.desk).send(LoopCommand::TrimRecorded { slot, start, end });
+            let _ = lock(&self.loops).send(LoopCommand::TrimRecorded { slot, start, end });
             return;
         };
         let bpm = k.choices[0].bpm;
@@ -428,7 +428,7 @@ impl Worker {
     }
 
     fn retime(&mut self, bpm: f32) -> Result<(), &'static str> {
-        let (rate, state) = lock(&self.desk).attached().ok_or("busy")?;
+        let (rate, state) = lock(&self.loops).attached().ok_or("busy")?;
         let revisions = std::array::from_fn(|s| state.slot_revision[s].load(Ordering::Relaxed));
         let st = state.snapshot();
         if self.armed.is_some() || st.running || st.fading || st.recording.is_some() {
@@ -447,7 +447,7 @@ impl Worker {
         for slot in (0..SLOTS).filter(|&s| st.slot_bars[s] > 0) {
             if self.originals[slot].as_ref().is_none_or(|o| o.revision != revisions[slot]) {
                 self.originals[slot] = None;
-                let (pcm, frames, revision) = Guitar::export(&self.desk, slot).map_err(|_| "busy")?;
+                let (pcm, frames, revision) = Guitar::export(&self.loops, slot).map_err(|_| "busy")?;
                 self.originals[slot] =
                     Some(Original { stereo: pcm[..2 * frames as usize].into(), bpm: st.bpm, revision });
             }
@@ -459,7 +459,7 @@ impl Worker {
             let recorded = frames(BarClock { bpm: o.bpm, ..clock });
             audio[slot] = Some(stretch(&o.stereo, recorded, frames(clock), seam, rate).into());
         }
-        lock(&self.desk).send(LoopCommand::Retime { bpm: clock.bpm, audio, revisions }).map_err(|_| "busy")?;
+        lock(&self.loops).send(LoopCommand::Retime { bpm: clock.bpm, audio, revisions }).map_err(|_| "busy")?;
         self.forget_take();
         let start = Instant::now();
         for (slot, original) in self.originals.iter_mut().enumerate() {
@@ -515,18 +515,18 @@ impl Worker {
         };
         let (slot, passes, generation) = (k.slot, k.analysis.passes, k.generation);
         let choices = k.choices.iter().map(|c| c.bars).collect();
-        let mut desk = lock(&self.desk);
-        if desk.generation() != generation || desk.slot_edits(slot) != k.edits {
-            drop(desk);
+        let mut loops = lock(&self.loops);
+        if loops.generation() != generation || loops.slot_edits(slot) != k.edits {
+            drop(loops);
             self.forget_take();
             return self.say(LoopStatus::Missed { why: "reset".into() });
         }
-        if desk.send(place).is_ok() {
-            k.edits = desk.slot_edits(slot);
+        if loops.send(place).is_ok() {
+            k.edits = loops.slot_edits(slot);
             let suggested = k.choices.first().map(|c| c.bars);
             let range = TrimRange { start: start_bar as u32, available: available as u32, suggested };
-            desk.keep_take(Some((slot, range)));
-            drop(desk);
+            loops.keep_take(Some((slot, range)));
+            drop(loops);
             self.say(LoopStatus::Took {
                 slot,
                 bars: c.bars,

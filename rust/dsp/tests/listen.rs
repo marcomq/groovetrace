@@ -2,7 +2,7 @@ mod common;
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use common::{CHORDS, guitar, strum, third};
-use fx::listen::{Analyzer, Event, RATE};
+use dsp::listen::{Analyzer, Event, RATE};
 
 #[global_allocator]
 static ALLOC: AllocDisabler = AllocDisabler;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["fx", "song_parts", "guitar_pal", "guitar_godot"]
+members = ["dsp", "song_parts", "guitar_pal", "guitar_godot"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,7 +9,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/marcomq/guitar_pal"
 
 [workspace.dependencies]
-fx = { path = "fx" }
+fx = { path = "dsp" }
 guitar_pal = { path = "guitar_pal" }
 song_parts = { path = "song_parts", default-features = false }
 
@@ -22,7 +22,7 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
-[profile.dev.package.fx]
+[profile.dev.package.dsp]
 opt-level = 2
 
 [profile.dev.package.song_parts]

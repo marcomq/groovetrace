@@ -1,4 +1,4 @@
-//! The `music` middleware: on a route's output, it listens to 16 kHz mono audio chunks (`fx::listen`) and
+//! The `music` middleware: on a route's output, it listens to 16 kHz mono audio chunks (`dsp::listen`) and
 //! sends on what was played, as JSON `Music`, instead of the audio. The chunks are read as mq-bridge-onnx reads
 //! audio (`pcm_message`), so a WAV file decoded by its `onnx` middleware (`decode: wav, resample_to: 16000`)
 //! can be listened to the same way:
@@ -16,8 +16,8 @@ use std::any::Any;
 use std::sync::{Arc, Mutex, Once};
 
 use async_trait::async_trait;
-use fx::chord::{Quality, note_name};
-use fx::listen::{Analyzer, Event, RATE};
+use dsp::chord::{Quality, note_name};
+use dsp::listen::{Analyzer, Event, RATE};
 use mq_bridge::anyhow::{self, anyhow};
 use mq_bridge::traits::{CustomMiddlewareFactory, MessageConsumer, MessagePublisher, PublisherError};
 use mq_bridge::{CanonicalMessage, SentBatch};

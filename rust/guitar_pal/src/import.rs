@@ -9,7 +9,7 @@ mod tests;
 use std::path::Path;
 use std::sync::Arc;
 
-use fx::backing::{Span, Track};
+use dsp::backing::{Span, Track};
 pub use song_parts::Part;
 
 use crate::Result;

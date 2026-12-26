@@ -1,5 +1,5 @@
 //! Duplex audio: the input callback downmixes the microphone into a lock-free ring (and a copy into the
-//! listening tap); the output callback takes it from there (`mic.rs`), runs `fx::Chain` and plays the result (and
+//! listening tap); the output callback takes it from there (`mic.rs`), runs `dsp::Chain` and plays the result (and
 //! a mono copy into the display tap), and the looper on top when there is one. The ring
 //! holds only a few bursts, so the delay from microphone to loudspeaker stays at a few milliseconds plus what
 //! the devices add.
@@ -11,17 +11,17 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Stream, StreamConfig};
-use fx::Params;
-use fx::looper::LoopState;
+use dsp::Params;
+use dsp::looper::LoopState;
 
 use super::devices;
 use super::memory::Emulated;
 use super::mic::{Breaks, MicBuffer};
 use super::process::{MAX_FRAMES, Process};
 use super::unwrap::Unwrap;
-use crate::backing::BackingAudio;
-use crate::latency::LatencyAudio;
-use crate::looper::LoopAudio;
+use crate::backing_control::BackingAudio;
+use crate::latency_control::LatencyAudio;
+use crate::loop_control::LoopAudio;
 use crate::{Error, Result};
 
 /// Caps Android's output buffer at two callbacks; on its own it queued 864 frames (18 ms), measured in glo-mobile.

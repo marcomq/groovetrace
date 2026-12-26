@@ -101,7 +101,7 @@ fn looper() -> (Looper, Collect) {
 }
 
 fn buffer() -> Box<[f32]> {
-    export_buffer(RATE, 120.0, 4, 16)
+    vec![0.0; 2 * (16 * BAR + 40)].into()
 }
 
 /// Feeds `frames` of `input(frame)` one frame at a time, so every event carries its exact frame.
@@ -949,6 +949,10 @@ fn another_tempo_is_refused_while_the_last_of_a_layer_arrives() {
 
 #[test]
 fn a_loop_crossfades_from_its_seam_into_its_start() {
+    // Unlike `ramp`, the seam differs from the start of the loop.
+    fn ramp(f: u64) -> f32 {
+        (f % 1500) as f32 / 1500.0
+    }
     let (mut l, mut c) = looper();
     record(&mut l, &mut c, 0, 1, ramp);
     let out = run_in(&mut l, &mut c, 2 * BAR, 256, |_| 0.0);

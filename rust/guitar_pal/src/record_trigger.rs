@@ -14,6 +14,7 @@
 //! Nothing starts or stops recording: the looper always writes the microphone to its history, and a take is cut out
 //! of it afterwards. The last one is kept (`Kept`), to be cut otherwise: another length, other bars, or finely.
 
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -49,6 +50,7 @@ const CLICK_RANGE: f32 = 1.06;
 const ORIGINALS_S: f32 = 180.0;
 /// The looper takes the new loops in with its next callback.
 const RETIME_WAIT: Duration = Duration::from_secs(1);
+const PLACE_WAIT: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(5);
 
 /// What the record button does; the UI keeps these (settings.cfg) and sends them on start.
@@ -402,11 +404,11 @@ impl Worker {
     }
 
     fn place_choice(&mut self, rate: f32, i: usize, adjust: bool) {
-        let Some(k) = &mut self.kept else { return };
+        let Some(k) = &self.kept else { return };
         let c = k.choices[i];
         let (start, len) = k.analysis.cut(&mono(&k.take.stereo), rate, &c, k.end);
-        k.grid = Grid { origin: k.analysis.start, end: k.end, bpm: c.bpm };
-        self.place(rate, c, start, len, adjust);
+        let grid = Grid { origin: k.analysis.start, end: k.end, bpm: c.bpm };
+        self.place(rate, c, grid, start, len, adjust);
     }
 
     fn trim(&mut self, slot: usize, start: u32, end: u32) {
@@ -428,7 +430,7 @@ impl Worker {
         let bars = end - start;
         let len = bars as usize * bar;
         let start = origin + start as usize * bar;
-        self.place(rate, Choice { len, bars, bpm }, start, len.min(played.saturating_sub(start)), true);
+        self.place(rate, Choice { len, bars, bpm }, k.grid, start, len.min(played.saturating_sub(start)), true);
     }
 
     /// Cuts the last take from frame `start` to `end`, as far as the other parts allow.
@@ -437,15 +439,15 @@ impl Worker {
             return;
         }
         let cut = lock(&self.loops).fine_cut(slot).and_then(|now| now.plan(start, end));
-        let (Some((rate, _)), Some(k), Some(cut)) = (self.state(), &mut self.kept, cut) else {
-            return self.say(LoopStatus::Refused { slot: Some(slot), why: "slot".into() });
+        let (Some((rate, _)), Some(k), Some(cut)) = (self.state(), &self.kept, cut) else {
+            return self.refuse(slot, "slot");
         };
         let Cut { start, len, bars, bpm } = cut;
         // The bar lines go through the new start, so that whole bars can still be chosen around it.
         let bar = BarClock::new(rate, bpm, k.beats_per_bar).samples_per_bar() as usize;
         let before = start.saturating_sub(k.analysis.start) / bar;
-        k.grid = Grid { origin: start - before * bar, end: k.end.max(start + len), bpm };
-        self.place(rate, Choice { len, bars, bpm }, start, len, true);
+        let grid = Grid { origin: start - before * bar, end: k.end.max(start + len), bpm };
+        self.place(rate, Choice { len, bars, bpm }, grid, start, len, true);
     }
 
     fn retime(&mut self, bpm: f32) -> Result<(), &'static str> {
@@ -517,14 +519,15 @@ impl Worker {
         }
     }
 
-    /// Plays the selected range while keeping the original audio for further adjustments; `adjust` for those.
-    fn place(&mut self, rate: f32, c: Choice, start: usize, len: usize, adjust: bool) {
-        let Some(k) = &mut self.kept else { return };
+    /// Plays the selected range, in the bars of `grid`, while keeping the original audio for further adjustments;
+    /// `adjust` for those. Only what the looper has done counts: one it refuses leaves the cut from before.
+    fn place(&mut self, rate: f32, c: Choice, grid: Grid, start: usize, len: usize, adjust: bool) {
+        let Some(k) = &self.kept else { return };
         let bpm = c.bpm;
         let bar = BarClock::new(rate, bpm, k.beats_per_bar).samples_per_bar() as usize;
         let frames = c.bars as usize * bar;
-        let start_bar = (start.saturating_sub(k.grid.origin) + bar / 2) / bar;
-        let available = k.grid.end.saturating_sub(k.grid.origin).div_ceil(bar).min(MAX_BARS as usize);
+        let start_bar = ((start.saturating_sub(grid.origin) + bar / 2) / bar) as u32;
+        let available = grid.end.saturating_sub(grid.origin).div_ceil(bar).min(MAX_BARS as usize) as u32;
         let audio = pass(&k.take.stereo, start, len, frames, seam_frames(rate) as usize);
         let place = LoopCommand::Place {
             slot: k.slot,
@@ -534,52 +537,95 @@ impl Worker {
             anchor: k.from + start as u64,
             adjust,
         };
-        let (slot, passes, generation) = (k.slot, k.analysis.passes, k.generation);
-        let choices = k.choices.iter().map(|c| c.bars).collect();
+        let (slot, generation) = (k.slot, k.generation);
         let mut loops = lock(&self.loops);
         if loops.generation() != generation || loops.slot_edits(slot) != k.edits {
             drop(loops);
-            self.forget_take();
-            return self.say(LoopStatus::Missed { why: "reset".into() });
+            return self.miss("reset");
         }
-        if loops.send(place).is_ok() {
-            k.edits = loops.slot_edits(slot);
-            let suggested = k.choices.first().map(|c| c.bars);
-            let range = TrimRange { start: start_bar as u32, available: available as u32, suggested };
-            let (take, beats_per_bar) = (k.take.clone(), k.beats_per_bar);
-            loops.keep_take(Some((
-                slot,
-                range,
-                FineCut { take, start, len: frames, bpm, beats_per_bar, free: k.first },
-            )));
+        if loops.send(place).is_err() {
             drop(loops);
-            self.say(LoopStatus::Took {
-                slot,
-                bars: c.bars,
-                bpm,
-                passes,
-                choices,
-                start: start_bar as u32,
-                available: available as u32,
-            });
+            return if adjust { self.refuse(slot, "busy") } else { self.miss("busy") };
         }
+        let (number, edits) = (loops.places(), loops.slot_edits(slot));
+        drop(loops);
+        let Some(placed) = self.placed(number) else { return self.miss("busy") };
+        if !placed && !adjust {
+            return self.miss("busy");
+        }
+
+        let mut loops = lock(&self.loops);
+        let edited = loops.generation() != generation || loops.slot_edits(slot) != edits;
+        let Some(k) = self.kept.as_mut().filter(|_| !edited) else {
+            drop(loops);
+            return self.miss("reset");
+        };
+        k.edits = edits;
+        if !placed {
+            return loops.edit_refused();
+        }
+        k.grid = grid;
+        let range = TrimRange { start: start_bar, available, suggested: k.choices.first().map(|c| c.bars) };
+        let (take, beats_per_bar) = (k.take.clone(), k.beats_per_bar);
+        loops.keep_take(Some((slot, range, FineCut { take, start, len: frames, bpm, beats_per_bar, free: k.first })));
+        drop(loops);
+        let (passes, choices) = (k.analysis.passes, k.choices.iter().map(|c| c.bars).collect());
+        self.say(LoopStatus::Took { slot, bars: c.bars, bpm, passes, choices, start: start_bar, available });
+    }
+
+    /// Whether the looper has done the `LoopCommand::Place` of this number, or refused it; `None` without an answer.
+    fn placed(&self, number: u64) -> Option<bool> {
+        let (_, state) = lock(&self.loops).attached()?;
+        let start = Instant::now();
+        while state.places.load(Ordering::Acquire) < number {
+            if start.elapsed() > PLACE_WAIT {
+                return None;
+            }
+            std::thread::sleep(POLL);
+        }
+        Some(state.place_refused.load(Ordering::Relaxed) != number)
+    }
+
+    /// Nothing came of the take, or nobody knows what its slot holds now.
+    fn miss(&mut self, why: &str) {
+        self.forget_take();
+        self.say(LoopStatus::Missed { why: why.into() });
+    }
+
+    fn refuse(&self, slot: usize, why: &str) {
+        self.say(LoopStatus::Refused { slot: Some(slot), why: why.into() });
     }
 }
 
 /// The audio of one pass of `frames` from `start` on, plus the `seam` that runs on into the next pass. A cut `len`
 /// clearly shorter than the pass fades out and leaves a moment of silence, so the next attack is not in it twice.
 pub(crate) fn pass(stereo: &[f32], start: usize, len: usize, frames: usize, seam: usize) -> Vec<f32> {
-    let mut audio = vec![0.0; 2 * (frames + seam)];
+    pass_part(stereo, start, len, frames, seam, 0..frames + seam)
+}
+
+/// Only the frames `part` of a `pass`.
+pub(crate) fn pass_part(
+    stereo: &[f32],
+    start: usize,
+    len: usize,
+    frames: usize,
+    seam: usize,
+    part: Range<usize>,
+) -> Vec<f32> {
+    let mut audio = vec![0.0; 2 * part.len()];
     let there = (stereo.len() / 2).saturating_sub(start);
     if len + seam >= frames && there >= frames + seam {
-        copy_frames(&mut audio, stereo, start);
+        copy_frames(&mut audio, stereo, start + part.start);
         return audio;
     }
     let body = len.min(frames).min(there);
-    copy_frames(&mut audio[..2 * body], stereo, start);
-    for (i, frame) in audio[..2 * body].rchunks_mut(2).take(seam).enumerate() {
-        let gain = i as f32 / seam as f32;
-        frame.iter_mut().for_each(|s| *s *= gain);
+    let held = body.saturating_sub(part.start).min(part.len());
+    copy_frames(&mut audio[..2 * held], stereo, start + part.start);
+    let fade = body.saturating_sub(seam).max(part.start);
+    for i in fade..part.start + held {
+        let gain = (body - 1 - i) as f32 / seam as f32;
+        let at = 2 * (i - part.start);
+        audio[at..at + 2].iter_mut().for_each(|s| *s *= gain);
     }
     audio
 }
@@ -633,6 +679,10 @@ mod tests {
             let audio = pass(&level, start, len, frames, seam);
             assert_eq!(audio.len(), 2 * (frames + seam));
             assert!(steps(&audio, frames, seam) < 0.01, "start {start}, len {len}");
+            for part in [0..100, 700..3000, 3700..5040, 4900..5040] {
+                let piece = pass_part(&level, start, len, frames, seam, part.clone());
+                assert_eq!(piece, audio[2 * part.start..2 * part.end], "start {start}, len {len}, {part:?}");
+            }
         }
     }
 

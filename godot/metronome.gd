@@ -112,6 +112,7 @@ func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, ju
 	if _alone or not _tempo.enabled:
 		_own = 0
 	if not visible:
+		_lane.clear()
 		return
 	_tap.disabled = not _tempo.enabled
 	_meter.visible = _alone

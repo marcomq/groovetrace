@@ -3,6 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::ffi::{CStr, c_char, c_int, c_void};
+use std::panic;
 use std::sync::Mutex;
 
 use jni_sys::{JNI_OK, JNIEnv, JavaVM, jsize};
@@ -103,12 +104,22 @@ static READY: Mutex<bool> = Mutex::new(false);
 /// See `crate::init`.
 pub fn init() -> Result<(), Error> {
     let mut ready = READY.lock().unwrap_or_else(|e| e.into_inner());
-    if !*ready {
+    if !*ready && !has_context() {
         // SAFETY: called once at a time (the lock); the context is set only after every JNI call succeeded.
         unsafe { try_init() }.ok_or(Error::Context)?;
-        *ready = true;
     }
+    *ready = true;
     Ok(())
+}
+
+/// Whether the host, e.g. ndk-glue, has set the context already; a second one would panic. `ndk_context` tells only
+/// by a panic of its own, which is kept out of the log.
+fn has_context() -> bool {
+    let hook = panic::take_hook();
+    panic::set_hook(Box::new(|_| {}));
+    let found = panic::catch_unwind(ndk_context::android_context).is_ok();
+    panic::set_hook(hook);
+    found
 }
 
 unsafe fn try_init() -> Option<()> {

@@ -114,9 +114,7 @@ impl Room {
 
     fn message(&self, block: &[f32]) -> CanonicalMessage {
         let mut message = memory::pcm(block);
-        if self.latency_ms > 0 {
-            message.metadata.insert(memory::LATENCY, self.latency_ms.to_string());
-        }
+        message.metadata.insert(memory::LATENCY, self.latency_ms.to_string());
         message
     }
 
@@ -189,7 +187,7 @@ impl GuitarNode {
         self.with_room(|room| room.echo = (gain as f32, (ms / 1000.0 * RATE as f64) as u64));
     }
 
-    /// From now on the output reports to be `ms` late.
+    /// From now on the output reports to be `ms` late; 0: it reports nothing.
     #[func]
     fn player_latency(&self, ms: i64) {
         self.with_room(|room| room.latency_ms = ms.max(0) as u32);

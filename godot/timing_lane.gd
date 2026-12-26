@@ -113,7 +113,7 @@ func verdict() -> String:
 
 ## What band and words are about: the beats, or the eighths between them when only those are played.
 func _shown() -> Array[float]:
-	return _on if _away[0] <= AWAY else _off
+	return _off if _on.is_empty() or _away[0] > AWAY else _on
 
 
 ## The middle one of `last`: a single slip doesn't move it.

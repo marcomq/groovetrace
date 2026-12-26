@@ -96,12 +96,6 @@ pub fn history_buffer(rate: f32, take_s: f32) -> Box<[f32]> {
     vec![0.0; 2 * ((take_s + HISTORY_MARGIN_S) * rate) as usize].into_boxed_slice()
 }
 
-/// A buffer an export of `bars` bars fits in.
-pub fn export_buffer(rate: f32, bpm: f32, beats_per_bar: u32, bars: u32) -> Box<[f32]> {
-    let bar = BarClock::new(rate, bpm, beats_per_bar).samples_per_bar();
-    vec![0.0; 2 * (bars as u64 * bar + seam_frames(rate)) as usize].into_boxed_slice()
-}
-
 /// A buffer for a layer over a loop of `bars` bars, for `LoopCommand::Layer`. Allocate it off the audio thread.
 pub fn layer_buffer(rate: f32, bpm: f32, beats_per_bar: u32, bars: u32) -> Box<[f32]> {
     vec![0.0; 2 * bars as usize * BarClock::new(rate, bpm, beats_per_bar).samples_per_bar() as usize].into_boxed_slice()

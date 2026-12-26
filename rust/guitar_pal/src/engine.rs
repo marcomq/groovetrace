@@ -328,6 +328,9 @@ impl Guitar {
             if let Some((got, pcm, frames, revision)) = lock().take_export()
                 && got == slot
             {
+                if frames == 0 {
+                    return Err(Error::Song(format!("slot {} is empty or in use", slot + 1)));
+                }
                 return Ok((pcm, frames, revision));
             }
             if lock().generation() != generation {

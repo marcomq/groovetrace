@@ -48,6 +48,11 @@ impl Latency {
         let next = if before == 0.0 { ms } else { before + SMOOTH * (ms - before) };
         self.0.store(next.to_bits(), Relaxed);
     }
+
+    /// Nothing is reported any more: 0 at once, and the next report counts in full.
+    pub fn clear(&self) {
+        self.0.store(0, Relaxed);
+    }
 }
 
 #[cfg(test)]
@@ -64,5 +69,9 @@ mod tests {
         assert!(latency.ms() < 185.0);
         report(260, 300);
         assert!((latency.ms() - 260.0).abs() < 1.0);
+        latency.clear();
+        assert_eq!(latency.ms(), 0.0);
+        report(90, 1);
+        assert_eq!(latency.ms(), 90.0);
     }
 }

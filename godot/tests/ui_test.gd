@@ -356,6 +356,11 @@ func _timing_lane() -> void:
 		lane.strike(ms + 30.0, true, 500.0)
 	_check(lane.verdict().begins_with("Steady, laid back") and lane.verdict().ends_with("behind the offbeat"),
 		"only offbeats: " + lane.verdict())
+	lane.clear()
+	for i in lane.ENOUGH:
+		_check(lane.verdict() == lane.WAITING, "too few offbeats: %d" % i)
+		lane.strike(30.0, true, 500.0)
+	_check(lane.verdict() == "Steady, laid back: 30 ms behind the offbeat", "enough offbeats: " + lane.verdict())
 	lane.free()
 	lane = preload("res://timing_lane.gd").new()
 	for k in 60:

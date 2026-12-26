@@ -18,8 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use dsp::looper::{
-    DEFAULT_TAKE_S, LoopCommand, LoopState, MAX_FADE_S, SLOTS, SONG_PARTS, Switch, export_buffer, history_buffer,
-    layer_buffer,
+    DEFAULT_TAKE_S, LoopCommand, LoopState, MAX_FADE_S, SLOTS, SONG_PARTS, Switch, history_buffer, layer_buffer,
 };
 
 use crate::fine_cut::FineCut;
@@ -72,6 +71,11 @@ pub struct LoopControl {
     /// Counts `LoopAction::Reset`s: a take begun before one belongs to parts that are gone.
     generation: u64,
     slot_edits: [u64; SLOTS],
+    /// Samples of the largest loop sent to each slot since the last reset: an export of it fits in as many, also
+    /// while the looper still has edits before it to do.
+    largest: [usize; SLOTS],
+    /// `LoopCommand::Place`s sent, for `LoopState::places`.
+    places: u64,
     kept_take: Option<KeptTake>,
     /// The name each slot's loop had before it was deleted or replaced, for `undo`: another part may take the
     /// name meanwhile.
@@ -99,6 +103,8 @@ impl LoopControl {
             jobs: None,
             generation: 0,
             slot_edits: [0; SLOTS],
+            largest: [0; SLOTS],
+            places: 0,
             kept_take: None,
             deleted: Default::default(),
             replacing: Default::default(),
@@ -131,6 +137,17 @@ impl LoopControl {
 
     pub(crate) fn slot_edits(&self, slot: usize) -> u64 {
         self.slot_edits[slot]
+    }
+
+    pub(crate) fn places(&self) -> u64 {
+        self.places
+    }
+
+    /// The looper refused the last edit of the slot the kept take is in: it still holds the cut from before.
+    pub(crate) fn edit_refused(&mut self) {
+        if let Some(k) = &mut self.kept_take {
+            k.edits = self.slot_edits[k.slot];
+        }
     }
 
     /// The whole last take can be trimmed as `range`, or cut anew, until `slot` is edited; `None` once it is gone.
@@ -293,10 +310,11 @@ impl LoopControl {
 
     /// Asks the looper for a copy of `slot`; it comes back through `take_export`.
     pub fn export(&mut self, slot: usize) -> Result<(), String> {
-        let Some((rate, state)) = &self.attached else { return Err("the looper is not running".into()) };
-        let st = state.snapshot();
-        let bars = st.slot_bars.get(slot).copied().unwrap_or(0);
-        self.send(LoopCommand::Export { slot, into: export_buffer(*rate, st.bpm, st.beats_per_bar, bars) })
+        if self.attached.is_none() {
+            return Err("the looper is not running".into());
+        }
+        let samples = self.largest.get(slot).copied().unwrap_or(0);
+        self.send(LoopCommand::Export { slot, into: vec![0.0; samples].into() })
     }
 
     /// Whether the audio is gone, which would answer an export.
@@ -361,6 +379,20 @@ impl LoopControl {
             | LoopCommand::Trim { slot, .. } => Some(*slot),
             _ => None,
         };
+        let mut largest = self.largest;
+        match &cmd {
+            LoopCommand::Load { slot, audio, .. } | LoopCommand::Place { slot, audio, .. } if *slot < SLOTS => {
+                largest[*slot] = largest[*slot].max(audio.len());
+            }
+            LoopCommand::Retime { audio, .. } => {
+                for (most, audio) in largest.iter_mut().zip(audio) {
+                    *most = (*most).max(audio.as_ref().map_or(0, |a| a.len()));
+                }
+            }
+            LoopCommand::Reset => largest = [0; SLOTS],
+            _ => {}
+        }
+        let place = matches!(cmd, LoopCommand::Place { .. });
         // Read before the audio thread gets the command: a delete or a retake empties the slot.
         let edit = edit.filter(|&slot| slot < SLOTS);
         let (held, revision) = edit.map_or((false, 0), |slot| self.slot_now(slot));
@@ -368,6 +400,8 @@ impl LoopControl {
             self.settle_name(slot);
         }
         self.commands.push(cmd).map_err(|_| "the looper's queue is full".to_string())?;
+        self.largest = largest;
+        self.places += u64::from(place);
         if reset {
             self.generation += 1;
             self.kept_take = None;

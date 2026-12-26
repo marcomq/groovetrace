@@ -1,5 +1,7 @@
 //! Loops on their way in and out: loaded, placed, exported, and spans of the history captured.
 
+use std::sync::atomic::Ordering::Release;
+
 use super::*;
 
 /// Frames an export copies in a callback of `block` frames. Every layer is as much work as the loop itself.
@@ -98,7 +100,10 @@ impl Looper {
         } else {
             None
         };
+        let placed = self.state.places.load(Relaxed) + 1;
         if let Some(why) = why {
+            self.state.place_refused.store(placed, Relaxed);
+            self.state.places.store(placed, Release);
             sink.event(LoopEvent::Refused { slot: Some(slot), why });
             return sink.free(audio);
         }
@@ -125,6 +130,7 @@ impl Looper {
         self.click_beat = ((self.now - anchor) as f64 / beat).ceil() as u64;
         self.next_click = anchor + self.clock.beat_at(self.click_beat);
         self.switch_to(slot, anchor, sink);
+        self.state.places.store(placed, Release);
     }
 
     pub(super) fn export(&mut self, slot: usize, into: Box<[f32]>, sink: &mut impl Sink) {
@@ -137,7 +143,7 @@ impl Looper {
         };
         if let Some(why) = why {
             sink.event(LoopEvent::Refused { slot: Some(slot), why });
-            return sink.free(into);
+            return sink.exported(slot, into, 0, 0);
         }
         let s = &self.slots[slot];
         let frames = (s.len + self.seam()).min(s.buffered().saturating_sub(s.start)).min((into.len() / 2) as u64);

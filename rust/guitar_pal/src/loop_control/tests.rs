@@ -158,11 +158,9 @@ fn a_loaded_loop_comes_back_as_an_export() {
     let frames = 2 * 16_000 + 40;
     control.load(2, vec![0.25; 2 * frames].into(), 2).unwrap();
     let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
-    for block in 0..10 {
-        // Once the looper has said how long the loop is.
-        if block == 1 {
-            control.export(2).unwrap();
-        }
+    // The looper has not loaded it yet.
+    control.export(2).unwrap();
+    for _ in 0..10 {
         while let Some(cmd) = audio.next_command() {
             looper.command(cmd, &mut audio);
         }
@@ -191,6 +189,26 @@ fn an_export_ends_at_once_when_the_parts_are_deleted() {
         assert!(export.join().unwrap().is_err());
     });
     assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
+}
+
+#[test]
+fn an_export_ends_at_once_when_it_is_refused() {
+    let (mut control, mut audio, _reports) = LoopControl::new();
+    let mut looper = dsp::looper::Looper::new(8_000.0);
+    control.attach(8_000.0, looper.state());
+    let control = std::sync::Mutex::new(control);
+    let start = std::time::Instant::now();
+    std::thread::scope(|s| {
+        let export = s.spawn(|| crate::Guitar::export(&control, 0));
+        while !export.is_finished() && start.elapsed().as_secs() < 5 {
+            if let Some(cmd) = audio.next_command() {
+                looper.command(cmd, &mut audio);
+            }
+            std::thread::yield_now();
+        }
+        assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
+        assert!(export.join().unwrap().is_err(), "the slot is empty");
+    });
 }
 
 #[test]

@@ -195,9 +195,16 @@ The same commands go to `fx.control` as JSON, slots by name:
 | `part_volume` | `slot`, `gain` (1 = as recorded) |
 | `stop_fade` | `seconds`; 0 stops at once |
 
-`loop.status` reports `listening`, `hearing` (`bars`, `passes`, `bpm`), `cutting` and `took` for a take, `playing`,
-`queued`, `stopped`, `cleared`, `loaded` and `restored` (`bars`) and `layers` (`layers`), all with `slot` (an index into the names), plus `tempo`,
-`retiming`, `retimed` (`bpm`) and `refused` (`why`: empty, busy, tempo, range, slot, speaker). `Guitar::loop_state` gives the bar and the beat for every UI frame.
+`loop.status` reports, by `kind`:
+
+- about one part, with its `slot` (an index into the names): `took`, `playing`, `queued`, `cleared`, `loaded` and
+  `restored` (`bars`), `layers` (`layers`)
+- about a take on its way, without a `slot`: `listening`, `hearing` (`bars`, `passes`, `bpm`), `cutting`, `missed`
+  (`why`: silence, full, busy, reset)
+- about all parts, without a `slot`: `stopped`, `tempo` (`bpm`, `beats_per_bar`), `retiming`, `retimed` (`bpm`)
+- `refused` (`why`: empty, busy, tempo, range, slot, speaker), whose `slot` is null when it is not about one part
+
+`Guitar::loop_state` gives the bar and the beat for every UI frame.
 
 ### Pedal
 

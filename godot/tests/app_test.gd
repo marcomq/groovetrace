@@ -287,6 +287,9 @@ func _in_time() -> void:
 		check(not known or said.has("Slowing down against the click"), "slower than the click: %s" % [said.keys()])
 		guitar.player_play(PackedFloat32Array([0.0]))
 	await _laid_back()
+	await _metronome_on(false)
+	check(lane.verdict() == TimingLane.WAITING and lane._marks.is_empty(), "hidden, it forgets the strikes")
+	await _metronome_on(true)
 	app._latency.erase(app._route)
 
 
@@ -1287,6 +1290,7 @@ func _changed_delay() -> void:
 	guitar.player_latency(150)
 	check(await until(func() -> bool: return not asks.call(), 15.0), "back as it was, it doesn't ask")
 	guitar.player_latency(0)
+	check(await until(func() -> bool: return guitar.output_latency() == 0.0), "it reports nothing any more")
 
 
 ## How much earlier in the beat the metronome takes strikes for the measured delay than without one, in ms.

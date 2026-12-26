@@ -23,7 +23,7 @@ use super::process::{MAX_FRAMES, Process};
 pub const IN: &str = "audio.in";
 /// Stereo output, interleaved little-endian f32.
 pub const OUT: &str = "audio.out";
-/// Metadata on `IN`: the output latency this device reports from now on, in ms.
+/// Metadata on `IN`: the output latency this device reports from now on, in ms; 0: none.
 pub const LATENCY: &str = "output_latency_ms";
 /// Blocks a topic holds: at 512 frames a block, 40 s at 48 kHz.
 pub const CAPACITY: usize = 4096;
@@ -62,7 +62,10 @@ impl Emulated {
                     };
                     for message in batch {
                         if let Some(ms) = message.metadata.get(LATENCY).and_then(|ms| ms.parse().ok()) {
-                            stats.output_latency.report(Duration::from_millis(ms));
+                            match ms {
+                                0 => stats.output_latency.clear(),
+                                _ => stats.output_latency.report(Duration::from_millis(ms)),
+                            }
                         }
                         for block in samples(&message).chunks(MAX_FRAMES) {
                             let clipped = block.iter().filter(|s| s.abs() >= CLIPPED).count();

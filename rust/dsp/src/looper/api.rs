@@ -184,7 +184,7 @@ pub enum LoopEvent {
 pub trait Sink {
     fn event(&mut self, e: LoopEvent);
     fn free(&mut self, buffer: Box<[f32]>);
-    /// The first `frames` of `audio` hold the loop of `slot`, from `LoopCommand::Export`.
+    /// The first `frames` of `audio` hold the loop of `slot`, from `LoopCommand::Export`; 0: it was refused.
     fn exported(&mut self, slot: usize, audio: Box<[f32]>, frames: u64, revision: u64) {
         let _ = (slot, frames, revision);
         self.free(audio);

@@ -10,6 +10,9 @@ use crate::params::Param;
 pub struct LoopState {
     /// Changes whenever the audio in a slot is replaced or cleared.
     pub slot_revision: [AtomicU64; SLOTS],
+    /// `LoopCommand::Place`s done with so far, and which of them, counted from 1, was refused last.
+    pub places: AtomicU64,
+    pub place_refused: AtomicU64,
     pub running: AtomicBool,
     pub playing: AtomicI32,
     /// A loop is still heard on its way out.
@@ -90,6 +93,8 @@ impl Default for LoopState {
         Self {
             running: AtomicBool::new(false),
             slot_revision: std::array::from_fn(|_| AtomicU64::new(0)),
+            places: AtomicU64::new(0),
+            place_refused: AtomicU64::new(0),
             playing: AtomicI32::new(-1),
             fading: AtomicBool::new(false),
             queued: AtomicI32::new(-1),

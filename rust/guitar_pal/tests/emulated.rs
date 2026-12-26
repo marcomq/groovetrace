@@ -584,6 +584,20 @@ fn the_last_take_is_cut_finely() {
     assert_eq!(after.start, start);
     assert!((after.len as isize - plan.len as isize).abs() <= 4, "{} {}", after.len, plan.len);
 
+    // Refused while the part is copied out: the cut stays as it is, and can be changed again afterwards.
+    let path = std::env::temp_dir().join(format!("guitar_pal_cut_{}.wav", std::process::id()));
+    let done = session.guitar.export_wav(Export::Part(0), path.clone());
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    session.guitar.send(&Command::CutTake { slot: 0, start: start + 480, end: end + 480 }).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let run = session.run(&[], &[], 1.0);
+    done.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(run.events.iter().any(|(_, e)| matches!(e, LoopStatus::Refused { .. })), "{:?}", run.events);
+    assert_eq!(cut(&run), None, "{:?}", run.events);
+    let kept = session.guitar.fine_cut(0).expect("the take is still kept");
+    assert_eq!((kept.start, kept.len, kept.bpm), (after.start, after.len, after.bpm));
+
     // Whole bars can still be chosen, from the bar line the cut has set.
     let bar = after.len / 2;
     let first_bar = session.guitar.trim_range(0).start;

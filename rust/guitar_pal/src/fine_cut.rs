@@ -15,7 +15,7 @@ use dsp::clock::BarClock;
 use dsp::looper::seam_frames;
 use dsp::repeat;
 
-use crate::record_trigger::pass;
+use crate::record_trigger::pass_part;
 
 /// What `FineCut::seam` plays on each side of the seam.
 const SEAM_EAR_S: f32 = 1.0;
@@ -120,12 +120,13 @@ impl FineCut {
         let c = self.plan(start, end)?;
         let frames = c.bars as usize * self.bar(c.bpm);
         let seam = seam_frames(self.rate()) as usize;
-        let audio = pass(&self.take.stereo, c.start, c.len, frames, seam);
         let side = ((SEAM_EAR_S * self.rate()) as usize).min(frames);
-        let mut heard = audio[2 * (frames - side)..2 * frames].to_vec();
-        heard.extend((0..2 * side).map(|i| {
+        let part = |part| pass_part(&self.take.stereo, c.start, c.len, frames, seam, part);
+        let (head, mut heard) = (part(0..side), part(frames - side..frames + seam));
+        let after = heard.split_off(2 * side);
+        heard.extend(head.iter().enumerate().map(|(i, s)| {
             let x = (i / 2) as f32 / seam as f32;
-            if x < 1.0 { audio[i] * x + audio[2 * frames + i] * (1.0 - x) } else { audio[i] }
+            if x < 1.0 { s * x + after[i] * (1.0 - x) } else { *s }
         }));
         let audio = heard.iter().map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).collect();
         Some(Box::new(Track { audio, sections: Box::default() }))

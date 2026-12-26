@@ -22,6 +22,7 @@ fn report(name: &str, take: &Take, run: &Run) {
 }
 
 #[test]
+#[ignore = "slow"]
 fn baseline_four_bars_four_times() {
     let player = Player::default();
     let played = player.play();
@@ -125,7 +126,7 @@ fn the_record_button_finds_four_bars_and_plays_on_in_time() {
     let last = *played.downbeats.last().unwrap() as f32 / SR;
     let params = Params::default();
     params.set("monitor", 1.0);
-    let session = Session::start(params, 4.0);
+    let session = Session::start(params, 8.0);
     // Sloppy taps: well before the first strum and a bit after the last downbeat.
     let run = session.run(&played.audio, &[take(first - 0.8), take(last + 0.2)], 10.0);
     report("record button: 4 bars x4 at 90 BPM", &played, &run);
@@ -147,6 +148,7 @@ fn the_record_button_finds_four_bars_and_plays_on_in_time() {
 
 /// The effects stage runs after the looper: a loop taken with the output turned down plays loud once it is up.
 #[test]
+#[ignore = "slow"]
 fn loops_are_recorded_clean_and_the_effects_apply_afterwards() {
     let player = Player::default();
     let played = player.play();
@@ -173,6 +175,7 @@ fn took(run: &Run) -> Option<(usize, u32, f32, Vec<u32>)> {
 
 /// With the metronome the first part is whole bars of its tempo, though the player drifts a little from it.
 #[test]
+#[ignore = "slow"]
 fn the_metronome_sets_the_tempo_of_the_first_part() {
     let player = Player { bpm: 91.0, repeats: 3, ..Player::default() };
     let played = player.play();
@@ -206,6 +209,7 @@ fn the_metronome_stays_out_of_the_effects() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_second_part_keeps_the_tempo_and_a_song_plays_both() {
     let verse = Player { repeats: 3, ..Player::default() };
     let session = Session::start(Params::default(), 4.0);
@@ -247,6 +251,7 @@ fn a_second_part_keeps_the_tempo_and_a_song_plays_both() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_retake_replaces_the_part_and_keeps_its_name() {
     let session = Session::start(Params::default(), 4.0);
     let verse = Player { repeats: 3, ..Player::default() }.play();
@@ -268,6 +273,7 @@ fn a_retake_replaces_the_part_and_keeps_its_name() {
 
 /// After a retake and after a delete: the loop, its tempo and its name come back and sound as before.
 #[test]
+#[ignore = "slow"]
 fn undo_brings_the_part_from_before_a_retake_and_a_delete_back() {
     let session = Session::start(Params::default(), 4.0);
     let silence = |s: f32| vec![0.0; (s * SR) as usize];
@@ -305,6 +311,7 @@ fn undo_brings_the_part_from_before_a_retake_and_a_delete_back() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn a_part_and_the_song_are_exported_while_the_part_plays() {
     let session = Session::start(Params::default(), 4.0);
     let verse = Player { repeats: 3, ..Player::default() }.play();
@@ -374,6 +381,7 @@ fn an_imported_song_becomes_parts_that_play() {
 
 /// A part may be a whole minute and more, without a repetition in it.
 #[test]
+#[ignore = "slow"]
 fn a_part_longer_than_a_minute_is_recorded_whole() {
     // No bar line but the last where the chords so far come again.
     let progression =
@@ -405,6 +413,7 @@ fn wandering(bars: usize) -> Vec<&'static [f32]> {
 
 /// Longest recording: 10 minutes unless set, and of a longer take only its end.
 #[test]
+#[ignore = "slow"]
 fn a_take_is_as_long_as_the_settings_allow() {
     for (minutes, played_bars, want) in [(None, 100, 100..=100), (Some(1.0), 40, 20..=25)] {
         let player = Player { bpm: 100.0, progression: wandering(played_bars), repeats: 1, ..Player::default() };
@@ -426,6 +435,7 @@ fn a_take_is_as_long_as_the_settings_allow() {
 
 /// A whole song as one loop: it loads, plays, exports and comes back when it is saved.
 #[test]
+#[ignore = "slow"]
 fn an_imported_song_becomes_one_loop_that_is_saved_again() {
     let session = Session::start(Params::default(), 3.0);
     let dir = std::env::temp_dir().join(format!("guitar_pal_whole_{}", std::process::id()));
@@ -463,6 +473,7 @@ fn an_imported_song_becomes_one_loop_that_is_saved_again() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn an_imported_song_plays_beside_a_loop() {
     let session = Session::start(Params::default(), 3.0);
     let dir = std::env::temp_dir().join(format!("guitar_pal_backing_{}", std::process::id()));
@@ -552,7 +563,7 @@ fn the_last_take_is_cut_finely() {
     let player = Player { repeats: 3, ..Player::default() };
     let played = player.play();
     let (first, last) = (played.downbeats[0] as f32 / SR, *played.downbeats.last().unwrap() as f32 / SR);
-    let session = Session::start(Params::default(), 4.0);
+    let session = Session::start(Params::default(), 8.0);
     let cut = |run: &Run| {
         run.events.iter().rev().find_map(|(_, e)| match e {
             LoopStatus::Took { slot, bars, bpm, .. } => Some((*slot, *bars, *bpm)),
@@ -598,6 +609,18 @@ fn the_last_take_is_cut_finely() {
     let kept = session.guitar.fine_cut(0).expect("the take is still kept");
     assert_eq!((kept.start, kept.len, kept.bpm), (after.start, after.len, after.bpm));
 
+    // There is a cut at any time, also while the looper has yet to answer: it does so only in `run`.
+    for (start, end) in [(start + 480, end + 480), (start, end)] {
+        session.guitar.send(&Command::CutTake { slot: 0, start, end }).unwrap();
+        let since = std::time::Instant::now();
+        while since.elapsed().as_millis() < 100 {
+            assert!(session.guitar.fine_cut(0).is_some());
+        }
+        let run = session.run(&[], &[], 0.5);
+        assert!(cut(&run).is_some(), "{:?}", run.events);
+        assert_eq!(session.guitar.fine_cut(0).map(|c| c.start), Some(start));
+    }
+
     // Whole bars can still be chosen, from the bar line the cut has set.
     let bar = after.len / 2;
     let first_bar = session.guitar.trim_range(0).start;
@@ -642,6 +665,7 @@ fn clicks_in(v: &[f32], hz: f32) -> f32 {
 /// A tone is played live from the first sample on, recorded, looped, layered over by the guitar, changed to another
 /// part, stopped, and made faster: at no moment does the sound jump.
 #[test]
+#[ignore = "slow"]
 fn a_steady_tone_never_clicks() {
     const HZ: f32 = 220.0;
     const CLICK: f32 = 0.004;
@@ -695,6 +719,7 @@ fn a_steady_tone_never_clicks() {
 
 /// The parts play faster, the click with them, and back at the recorded tempo they are what was recorded.
 #[test]
+#[ignore = "slow"]
 fn recorded_parts_play_at_another_tempo_and_go_back() {
     let session = Session::start(Params::default(), 4.0);
     let verse = Player { repeats: 3, ..Player::default() }.play();

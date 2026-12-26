@@ -548,6 +548,14 @@ impl Worker {
             return if adjust { self.refuse(slot, "busy") } else { self.miss("busy") };
         }
         let (number, edits) = (loops.places(), loops.slot_edits(slot));
+        // Kept before the looper answers: whoever sees the new loop also finds its cut.
+        let range = TrimRange { start: start_bar, available, suggested: k.choices.first().map(|c| c.bars) };
+        let (take, beats_per_bar) = (k.take.clone(), k.beats_per_bar);
+        let before = loops.keep_take(Some((
+            slot,
+            range,
+            FineCut { take, start, len: frames, bpm, beats_per_bar, free: k.first },
+        )));
         drop(loops);
         let Some(placed) = self.placed(number) else { return self.miss("busy") };
         if !placed && !adjust {
@@ -562,12 +570,10 @@ impl Worker {
         };
         k.edits = edits;
         if !placed {
-            return loops.edit_refused();
+            loops.keep_take(before);
+            return;
         }
         k.grid = grid;
-        let range = TrimRange { start: start_bar, available, suggested: k.choices.first().map(|c| c.bars) };
-        let (take, beats_per_bar) = (k.take.clone(), k.beats_per_bar);
-        loops.keep_take(Some((slot, range, FineCut { take, start, len: frames, bpm, beats_per_bar, free: k.first })));
         drop(loops);
         let (passes, choices) = (k.analysis.passes, k.choices.iter().map(|c| c.bars).collect());
         self.say(LoopStatus::Took { slot, bars: c.bars, bpm, passes, choices, start: start_bar, available });

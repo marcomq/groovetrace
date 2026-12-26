@@ -26,4 +26,4 @@ jobs:
       - uses: ./.github/actions/godot
         with:
           version: ${{ env.GODOT_VERSION }}
-      - run: ./build.sh test
+      - run: ./build.sh test-all

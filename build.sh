@@ -1,5 +1,6 @@
 #!/bin/sh
-# Usage: ./build.sh test | test-ui | test-app | demo | godot | desktop | android | release | install | log | version
+# Usage: ./build.sh test | test-all | test-ui | test-app | demo | godot | desktop | android | release | install | log | version
+# test: the quick tests; test-all: also the slow ones and the whole app. ONLY=fine_cut,trim: parts of test-app.
 # desktop: the app for this computer (macOS arm64, Linux x86_64, Windows x86_64 in Git Bash), packed in build/.
 # android: debug APK in build/; install: also installs it. demo: renders build/demo-*.wav to listen to.
 # release: signed with GODOT_ANDROID_KEYSTORE_RELEASE_PATH / _USER / _PASSWORD. The version comes from
@@ -126,7 +127,9 @@ build_android() {
 }
 
 case "${1:-}" in
-    test) test_ui; test_app; (cd rust && cargo test --workspace) ;;
+    test) test_ui; (cd rust && cargo test --workspace) ;;
+    # Everything but the measurements, which print numbers instead of checking them.
+    test-all) test_ui; test_app; (cd rust && cargo test --workspace -- --include-ignored --skip measure_) ;;
     test-ui) test_ui ;;
     test-app) test_app ;;
     demo) demo ;;
@@ -138,5 +141,5 @@ case "${1:-}" in
     # A standalone call, so `set -e` stops on a failed build instead of installing an old APK.
     install) build_android && adb install -r "$APK" ;;
     log) adb logcat -s guitar_pal godot ;;
-    *) echo "usage: $0 test | test-ui | test-app | demo | godot | desktop | android | release | install | log | version" >&2; exit 1 ;;
+    *) echo "usage: $0 test | test-all | test-ui | test-app | demo | godot | desktop | android | release | install | log | version" >&2; exit 1 ;;
 esac

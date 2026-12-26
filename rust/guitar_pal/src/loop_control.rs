@@ -143,16 +143,14 @@ impl LoopControl {
         self.places
     }
 
-    /// The looper refused the last edit of the slot the kept take is in: it still holds the cut from before.
-    pub(crate) fn edit_refused(&mut self) {
-        if let Some(k) = &mut self.kept_take {
-            k.edits = self.slot_edits[k.slot];
-        }
-    }
-
     /// The whole last take can be trimmed as `range`, or cut anew, until `slot` is edited; `None` once it is gone.
-    pub(crate) fn keep_take(&mut self, kept: Option<(usize, TrimRange, FineCut)>) {
-        self.kept_take = kept.map(|(slot, range, cut)| KeptTake { slot, edits: self.slot_edits[slot], range, cut });
+    /// Returns what was kept before.
+    pub(crate) fn keep_take(
+        &mut self,
+        kept: Option<(usize, TrimRange, FineCut)>,
+    ) -> Option<(usize, TrimRange, FineCut)> {
+        let kept = kept.map(|(slot, range, cut)| KeptTake { slot, edits: self.slot_edits[slot], range, cut });
+        std::mem::replace(&mut self.kept_take, kept).map(|k| (k.slot, k.range, k.cut))
     }
 
     fn kept(&self, slot: usize) -> Option<&KeptTake> {

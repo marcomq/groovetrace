@@ -54,9 +54,11 @@ The looper (`dsp::looper`) always keeps the last minutes in its ring; a tap on *
 ## Build
 
 ```sh
-./build.sh test      # all tests; `cd rust && cargo test -p dsp` for the DSP only (seconds)
+./build.sh test      # the quick tests, for every change; `cd rust && cargo test -p dsp` for the DSP only (seconds)
+./build.sh test-all  # all tests, for changes to looper, recording or audio and before a merge; CI runs these
 ./build.sh test-ui   # the screens only: dialogs fit a phone, buttons work (seconds, needs Godot)
-./build.sh test-app  # the whole app without a window: presses every control and measures the sound (needs Godot)
+./build.sh test-app  # the whole app without a window: presses every control and measures the sound (needs Godot);
+                     # `ONLY=fine_cut,trim` in front runs only these parts
 ./build.sh demo      # renders build/demo-*.wav from synthetic chords, to listen to
 ./build.sh godot     # macOS: builds the extension and starts the app
 ./build.sh desktop   # packs the app for this computer in build/: macOS arm64, Linux or Windows x86_64 (Git Bash)

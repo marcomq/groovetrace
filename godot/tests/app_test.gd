@@ -122,6 +122,12 @@ func _until_done(input: PackedFloat32Array) -> int:
 	return app._loop.playing
 
 
+## Whether the first part has been cut to `bars` since this call. "took" comes last and makes the buttons anew.
+func _cut_to(bars: int) -> Callable:
+	var before := _took
+	return func() -> bool: return _took > before and app._bars(0) == bars and app._loop.playing == 0
+
+
 func _no_parts() -> bool:
 	return app._song.order.is_empty()
 
@@ -464,7 +470,7 @@ func _trim() -> void:
 			other = b
 	if check(other != null, "another length is offered than %d" % suggested_bars):
 		var bars := int(other.text)
-		await press(other, "other length", func() -> bool: return app._bars(0) == bars and app._take == "")
+		await press(other, "other length", _cut_to(bars))
 	for how in ["cancel", "apply", "suggested"]:
 		await press(button(app._choices, "Trim…"), "Trim…", func() -> bool: return _trim_dialog() != null)
 		var dialog := _trim_dialog()
@@ -482,9 +488,9 @@ func _trim() -> void:
 			"apply":
 				await _step(steps[0], 2)
 				await _step(steps[1], 3)
-				await press(dialog.get_ok_button(), "Trim: Apply", func() -> bool: return app._bars(0) == 2)
+				await press(dialog.get_ok_button(), "Trim: Apply", _cut_to(2))
 			"suggested":
-				await press(suggested[0], "Trim: suggested", func() -> bool: return app._bars(0) == suggested_bars)
+				await press(suggested[0], "Trim: suggested", _cut_to(suggested_bars))
 				await until(func() -> bool: return _trim_dialog() == null)
 	await _retake(times(_verse, 3.1))
 
@@ -526,13 +532,14 @@ func _fine_cut() -> void:
 	await press(button(cut, "▶ Play seam"), "▶ Play seam", _is("playing", -1))
 	check(level(await hear(1.5)) > LOUD, "the seam is heard")
 	var want := [cut._start, cut._end]
-	await press(cut.get_ok_button(), "Fine cut: Apply", func() -> bool: return app._bars(0) == 2 and app._loop.playing == 0)
+	await press(cut.get_ok_button(), "Fine cut: Apply", _cut_to(2))
 	var now: Dictionary = guitar.fine_cut(0)
 	check(now.start == want[0] and absi(now.end - want[1]) <= 4, "cut as chosen: %s, not %s" % [now, want])
 	check(absf(app._loop.bpm - 60.0 * RATE * 8 / (want[1] - want[0])) < 0.01, "the tempo follows: %s" % app._loop.bpm)
 
+	var one_bar := _cut_to(1)
 	guitar.trim_take(0, guitar.trim_range(0).x, guitar.trim_range(0).x + 1)
-	check(await until(func() -> bool: return app._bars(0) == 1), "one bar is left")
+	check(await until(one_bar), "one bar is left")
 	cut = await _open_fine_cut()
 	await press(cut.get_cancel_button(), "Fine cut: Cancel", func() -> bool: return _trim_dialog("fine_cut") == null)
 	check(app._bars(0) == 1, "Cancel cuts nothing")

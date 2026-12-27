@@ -9,6 +9,7 @@ var _guitar: Node
 var _slot := -1
 ## The volume the part has.
 var _gain := 1.0
+var _names: HBoxContainer
 var _edit: LineEdit
 var _volume: HSlider
 var _shown_volume: Label
@@ -35,30 +36,30 @@ func setup(guitar: Node) -> void:
 	title = "Part"
 	ok_button_text = "Close"
 	var box := Ui.column(self, 12)
-	var names := GridContainer.new()
-	names.columns = 3
-	box.add_child(names)
+	_names = Ui.row(box, 6)
 	for n in _guitar.part_names():
-		Ui.button(names, n, func() -> void: _name_it(n), Vector2(180, 80))
-	var own := HBoxContainer.new()
-	box.add_child(own)
+		var b := Ui.button(_names, n, func() -> void: _name_it(n))
+		b.toggle_mode = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var own := Ui.row(box)
 	_edit = LineEdit.new()
 	_edit.placeholder_text = "Own name"
 	_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_edit.text_submitted.connect(func(t: String) -> void: _name_it(t))
 	own.add_child(_edit)
-	Ui.button(own, "OK", func() -> void: _name_it(_edit.text))
+	Ui.button(own, "Rename", func() -> void: _name_it(_edit.text))
 	_build_volume(box)
 	_build_tempo(box)
 	var cuts := Ui.row(box)
-	_trim = Ui.button(cuts, "Trim …", func() -> void: _close(trim), Vector2(0, 80))
+	_trim = Ui.button(cuts, "Trim bars …", func() -> void: _close(trim), Vector2(0, 80))
 	_fine_cut = Ui.button(cuts, "Fine cut …", func() -> void: _close(fine_cut), Vector2(0, 80))
 	_no_cuts = Ui.dialog_label(box, "A part with layers can't be cut.", 20)
 	var row := Ui.row(box)
-	var again := Ui.button(row, "↻ Record again", func() -> void: _close(retake), Vector2(0, 80))
+	var again := Ui.button(row, "↻ Retake", func() -> void: _close(retake), Vector2(0, 80))
 	var gone := Ui.button(row, "✕ Delete", func() -> void: _close(delete), Vector2(0, 80))
 	for b in [_trim, _fine_cut, again, gone]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Ui.paint(gone, Ui.ALARM.darkened(0.6), Ui.ALARM)
 	Ui.button(box, "Export as WAV …", func() -> void: _close(export))
 
 
@@ -67,6 +68,8 @@ func open(slot: int, name: String, gain: float, bpm: float, bars: int, layers: i
 	_slot = slot
 	_gain = gain
 	_edit.text = name
+	for b in _names.get_children():
+		b.set_pressed_no_signal(b.text == name)
 	_volume.set_value_no_signal(gain)
 	_show_volume(gain)
 	_bpm = roundi(bpm)

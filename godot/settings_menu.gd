@@ -66,7 +66,10 @@ func setup(settings: Dictionary) -> void:
 	Ui.button(box, "Delete all parts", func() -> void:
 		hide()
 		delete_all.emit(), Vector2(0, 72))
-	Ui.button(box, "Restore defaults", func() -> void: restore_defaults.emit(), Vector2(0, 80))
+	Ui.gap(box)
+	Ui.button(box, "Restore defaults", func() -> void:
+		hide()
+		restore_defaults.emit(), Vector2(0, 72))
 
 
 func open() -> void:
@@ -112,8 +115,7 @@ func refresh() -> void:
 
 
 func _build_mic(parent: Node) -> void:
-	var row := HBoxContainer.new()
-	parent.add_child(row)
+	var row := Ui.row(parent)
 	Ui.row_label(row, "Microphone")
 	_mic = OptionButton.new()
 	_mic.custom_minimum_size.y = Ui.CONTROL_HEIGHT

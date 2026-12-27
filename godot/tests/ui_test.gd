@@ -75,6 +75,7 @@ func _run() -> void:
 	root.size = SCREEN
 	_scripts_load()
 	_dropouts()
+	_delay_watch()
 	await _import_dialog()
 	await _part_menu()
 	await _song_menu()
@@ -116,6 +117,31 @@ func _dropouts() -> void:
 	_check(larger.call(0, 192) == 0, "the platform chooses")
 
 
+func _delay_watch() -> void:
+	var asks := func(watch: RefCounted, ms: float) -> bool:
+		for tenth in 100:
+			watch.update("Headset", ms, 0.1)
+		return watch.moved
+	var measured_at := func(ms: float) -> RefCounted:
+		var watch: RefCounted = preload("res://delay_watch.gd").new()
+		watch.on_measured("Headset", ms, 0.0)
+		return watch
+	var watch: RefCounted = measured_at.call(150.0)
+	_check(asks.call(watch, 210.0), "60 ms more reported: measure again")
+	watch.on_measured("Headset", 210.0, 55.0)
+	_check(not asks.call(watch, 210.0) and asks.call(watch, 150.0), "it was right, and is believed again")
+	watch = measured_at.call(150.0)
+	_check(asks.call(watch, 90.0), "60 ms less reported: measure again")
+	watch.on_measured("Headset", 90.0, -55.0)
+	_check(asks.call(watch, 150.0), "it was right about less, too")
+	watch = measured_at.call(25.0)
+	_check(asks.call(watch, 200.0), "175 ms more reported: measure again")
+	watch.on_measured("Headset", 25.0, 3.0)
+	_check(not asks.call(watch, 200.0), "the delay was the same: the report is not believed again")
+	watch.on_measured("Headset", 25.0, 0.0)
+	_check(not asks.call(watch, 200.0), "nor after another measurement")
+
+
 func _import_dialog() -> void:
 	var dialog: ConfirmationDialog = preload("res://import_dialog.gd").new()
 	dialog.setup(_guitar)
@@ -143,8 +169,8 @@ func _part_menu() -> void:
 	var open := func() -> void: menu.open(2, "Riff", 1.0, 100.4, 4, 0)
 	await _fits("Part", menu, open)
 	await _press(menu, open, "Chorus", menu.name_changed, [2, "Chorus"])
-	await _press(menu, open, "OK", menu.name_changed, [2, "Riff"])
-	await _press(menu, open, "Trim …", menu.trim, [2])
+	await _press(menu, open, "Rename", menu.name_changed, [2, "Riff"])
+	await _press(menu, open, "Trim bars …", menu.trim, [2])
 	await _press(menu, open, "Fine cut …", menu.fine_cut, [2])
 	open.call()
 	_check(menu.title == "Edit Riff" and menu._retime.disabled, "the parts have this tempo already")
@@ -157,7 +183,7 @@ func _part_menu() -> void:
 	await _fits("Part with layers", menu, layered)
 	layered.call()
 	_check(menu._trim.disabled and menu._fine_cut.disabled and menu._no_cuts.visible, "a part with layers can't be cut")
-	await _press(menu, open, "↻ Record again", menu.retake, [2])
+	await _press(menu, open, "↻ Retake", menu.retake, [2])
 	await _press(menu, open, "✕ Delete", menu.delete, [2])
 	await _press(menu, open, "Export as WAV …", menu.export, [2])
 	var volumes := []
@@ -178,7 +204,7 @@ func _song_menu() -> void:
 	menu.setup(song, func(slot: int) -> String: return "Part %d" % slot)
 	root.add_child(menu)
 	var open := func() -> void: menu.open(true)
-	await _fits("Song order", menu, open)
+	await _fits("Arrange", menu, open)
 	await _press(menu, open, "+ Part 3", menu.changed, [])
 	_check(song.entries().back() == [3, 1], "+ Part 3 puts it at the end of the song")
 	menu.free()
@@ -188,7 +214,7 @@ func _songs_menu() -> void:
 	var menu: AcceptDialog = preload("res://songs_menu.gd").new()
 	root.add_child(menu)
 	var open := func() -> void: menu.open("Mine", false, ["Old"])
-	await _fits("Songs", menu, open)
+	await _fits("Library", menu, open)
 	await _press(menu, open, "Save", menu.save_requested, ["Mine"])
 	await _press(menu, open, "Old", menu.open_requested, ["Old"])
 	await _press(menu, open, "✕", menu.delete_requested, ["Old"])
@@ -475,7 +501,7 @@ func _looper_buttons() -> void:
 	await process_frame
 	await process_frame
 	_check(pedal.size.x <= SCREEN.x - 124, "the looper's rows fit the pedal: %s" % pedal.size.x)
-	var top := _button(pedal, "Edit").global_position.y
+	var top := _button(pedal, "Edit Chorus").global_position.y
 	var expected := {
 		"↻ Retake": ["retake", 1], "✕ Delete": ["clear", "Chorus"], "↶ Undo": ["undo"], "↷": ["redo"],
 		"● Record": ["take"], "+ Layer": ["layer"], "■ Stop": ["stop", ""],

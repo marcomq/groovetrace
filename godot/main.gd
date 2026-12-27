@@ -25,6 +25,7 @@ const Parts = preload("res://parts.gd")
 const SLOT_COLORS = Parts.SLOT_COLORS
 ## How long a loop fades out with "Fade out on Stop".
 const FADE_OUT_S := 4.0
+const DELAY_CHANGED := "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
 const STOPPED := "Stopped. ● for a new part, ▶ for the song."
 ## Layers on one part, as in the looper.
 const MAX_LAYERS := 8
@@ -318,9 +319,11 @@ func _check_dropouts(delta: float) -> void:
 func _check_delay(delta: float) -> void:
 	if not _delay_watch.update(_route, guitar.output_latency(), delta):
 		return
+	print("guitar_pal: sound delay %s: the output reports %d ms, %d ms when measured" % [
+		"changed" if _delay_watch.moved else "is back", roundi(guitar.output_latency()), roundi(_delay_watch.reported[_route])])
 	_use_latency()
 	if _delay_watch.moved:
-		_msg.text = "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
+		_msg.text = DELAY_CHANGED
 
 
 func _open_latency() -> void:
@@ -356,8 +359,10 @@ func _measure_latency() -> void:
 
 
 func _on_latency(ms: float) -> void:
+	var reports: float = guitar.output_latency()
+	print("guitar_pal: sound delay measured: %d ms, the output reports %d ms" % [roundi(ms), roundi(reports)])
+	_delay_watch.on_measured(_route, reports, ms - _latency.get(_route, ms))
 	_latency[_route] = ms
-	_delay_watch.on_measured(_route, guitar.output_latency())
 	_save_settings()
 	_use_latency()
 
@@ -366,7 +371,10 @@ func _on_latency(ms: float) -> void:
 func _use_latency() -> void:
 	guitar.set_knob("latency_ms", _latency.get(_route, 0.0))
 	var changed := ", changed since" if _delay_watch.moved else ""
-	_settings_menu.show_delay("%d ms%s" % [roundi(_latency[_route]), changed] if _route in _latency else "not measured")
+	var delay := "%d ms%s" % [roundi(_latency[_route]), changed] if _route in _latency else "not measured"
+	_settings_menu.show_delay(delay)
+	if _msg.text == DELAY_CHANGED and not _delay_watch.moved:
+		_msg.text = "Sound delay: " + delay
 	_measure_button.text = "Sound delay changed: measure again …" if changed else "Measure the sound delay …"
 
 
@@ -418,7 +426,8 @@ func _build_menus() -> void:
 	_settings_menu.mic_chosen.connect(_choose_mic)
 	_settings_menu.about_to_popup.connect(_find_mics)
 	_settings_menu.delete_all.connect(func() -> void: _ask("Delete all parts?", "Delete all", _delete_all))
-	_settings_menu.restore_defaults.connect(_restore_defaults)
+	_settings_menu.restore_defaults.connect(func() -> void:
+		_ask("Restore all settings and effects to their defaults?\nThe parts stay.", "Restore", _restore_defaults))
 	add_child(_settings_menu)
 
 	_songs_menu.save_requested.connect(_save_as)
@@ -553,6 +562,8 @@ func _build_effects(parent: Node) -> void:
 	fold.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	fold.text = "EFFECTS  ▸"
 	fold.custom_minimum_size.y = 56
+	for state in ["normal", "hover", "pressed"]:
+		fold.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		fold.add_theme_color_override(state, Ui.GOLD)
 	fold.pressed.connect(func() -> void:
@@ -562,7 +573,7 @@ func _build_effects(parent: Node) -> void:
 
 
 func _build_looper(parent: Node) -> void:
-	var box := Ui.column(parent, 8)
+	var box := Ui.column(parent, 12)
 
 	var info := Ui.row(box)
 	_mic_button = Ui.button(info, "", _next_mic, Vector2(0, 64))
@@ -582,33 +593,35 @@ func _build_looper(parent: Node) -> void:
 	_parts.selected.connect(_on_part_released)
 	var edit_row := Ui.row(box)
 	_edit_button = Ui.big(edit_row, "Edit", Ui.PEDAL.darkened(0.35), func() -> void:
-		var current: int = _loop.get("playing", -1)
-		if current < 0 and not _song.order.is_empty():
-			current = _song.order.back()
-		if current >= 0:
-			_open_part_menu(current))
+		if _edit_slot() >= 0:
+			_open_part_menu(_edit_slot()))
+	_edit_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_edit_button.size_flags_stretch_ratio = 1.4
 	_retake_button = Ui.big(edit_row, "↻ Retake", Ui.PEDAL.darkened(0.35), func() -> void: _retake(_loop.get("playing", -1)))
 	_delete_button = Ui.big(edit_row, "✕ Delete", Ui.PEDAL.darkened(0.35), func() -> void: _delete(_loop.get("playing", -1)))
 	_undo_button = Ui.big(edit_row, "↶ Undo", Ui.PEDAL.darkened(0.35), func() -> void: guitar.undo())
 	_redo_button = Ui.big(edit_row, "↷", Ui.PEDAL.darkened(0.35), func() -> void: guitar.redo())
 	_redo_button.tooltip_text = "Redo"
+	_redo_button.size_flags_stretch_ratio = 0.5
 	for b in [_edit_button, _retake_button, _delete_button, _undo_button, _redo_button]:
 		b.custom_minimum_size.y = 68
 
+	Ui.gap(box)
 	var main := Ui.row(box)
 	_rec = Ui.big(main, "● Record", Ui.ALARM.darkened(0.2), _record)
 	_rec.add_theme_font_size_override("font_size", 30)
 	_rec.size_flags_stretch_ratio = 1.6
-	_layer_button = Ui.big(main, "+ Layer", Ui.ALARM.darkened(0.2), _layer)
+	_layer_button = Ui.big(main, "+ Layer", Ui.PEDAL.darkened(0.35), _layer)
 	_layer_button.add_theme_font_size_override("font_size", 30)
-	_song_button = Ui.big(main, "▶ Song", Ui.PEDAL.lightened(0.25), _play_or_stop)
+	_song_button = Ui.big(main, "▶ Play song", Ui.PEDAL.lightened(0.25), _play_or_stop)
 	_song_button.add_theme_font_size_override("font_size", 30)
 
+	Ui.gap(box)
 	var song_row := Ui.row(box)
 	_song_label = Ui.label(song_row, "", 20)
 	_song_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	Ui.button(song_row, "Songs", func() -> void: _songs_menu.open(_song.name, _song.order.is_empty(), _library.names()))
-	Ui.button(song_row, "Order ✎", func() -> void: _song_menu.open(_settings.endless))
+	Ui.button(song_row, "Library", func() -> void: _songs_menu.open(_song.name, _song.order.is_empty(), _library.names()))
+	Ui.button(song_row, "Arrange", func() -> void: _song_menu.open(_settings.endless))
 	_show_song()
 
 
@@ -826,6 +839,12 @@ func _on_part_released(i: int, held: float) -> void:
 		guitar.loop_command("play", _name(i))
 
 
+## The part that Edit opens: the one playing, else the one recorded last.
+func _edit_slot() -> int:
+	var playing: int = _loop.get("playing", -1)
+	return playing if playing >= 0 or _song.order.is_empty() else int(_song.order.back())
+
+
 func _open_part_menu(slot: int) -> void:
 	if _is_layering():
 		_msg.text = "Finish the layer first: tap ■ Done."
@@ -901,7 +920,8 @@ func _show_buttons() -> void:
 			Ui.paint(_rec, Ui.ALARM.darkened(0.2))
 	var playing: bool = _loop.get("playing", -1) >= 0
 	var idle := _take == "" and not layering
-	_edit_button.visible = (playing or not _song.order.is_empty()) and idle
+	_edit_button.visible = _edit_slot() >= 0 and idle
+	_edit_button.text = "Edit " + _name(_edit_slot())
 	_undo_button.visible = _loop.get("undo", -1) >= 0 and idle
 	_redo_button.visible = _loop.get("redo", -1) >= 0 and idle
 	for b in [_retake_button, _delete_button]:
@@ -909,10 +929,13 @@ func _show_buttons() -> void:
 	_layer_button.visible = layering or (playing and _take == "")
 	_layer_button.disabled = not layering and _layers(_loop.get("playing", -1)) >= MAX_LAYERS
 	_layer_button.text = "■ Done" if layering else "+ Layer"
-	Ui.paint(_layer_button, Ui.ALARM if layering and _blink < 0.5 else Ui.ALARM.darkened(0.2))
+	if layering:
+		Ui.paint(_layer_button, Ui.ALARM if _blink < 0.5 else Ui.ALARM.darkened(0.2))
+	else:
+		Ui.paint(_layer_button, Ui.PEDAL.darkened(0.35), Ui.ALARM)
 	var sounds := _sounds()
 	_song_button.disabled = not sounds and _song.entries().is_empty()
-	_song_button.text = "■ Stop" if sounds else "▶ Song"
+	_song_button.text = "■ Stop" if sounds else "▶ Play song"
 	Ui.paint(_song_button, Color(0.2, 0.22, 0.22) if sounds else Ui.PEDAL.lightened(0.25))
 
 
@@ -1050,7 +1073,7 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 				"range": "Parts can play between half and double the tempo they were recorded at",
 				"slot": "There is no such part",
 				"cut": "%s can't be cut right now: please try again" % _name(slot),
-				"length": "That take is gone: use Edit, Trim …",
+				"length": "That take is gone: use Edit, Trim bars …",
 				"take": "The part was recorded again meanwhile: open Fine cut anew.",
 				"speaker": "Layers need headphones: the microphone would record the loop again.",
 			}

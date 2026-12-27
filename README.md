@@ -9,7 +9,7 @@ An Android and macOS guitar looper with reverb, echo and a display for notes, ch
 1. Build with the [commands below](#build). Allow microphone access for recording. Start at low volume.
 2. Tap **Record**, play a repeating phrase, then tap **Done**. Listen to the detected loop and choose
    another length if needed. Hold a part, or tap **Edit**, to rename or trim it or to change the tempo. Arrange parts in **Song**.
-3. To get a part or the song onto a computer, export it as a WAV file: hold the part, or open **Songs**.
+3. To get a part or the song onto a computer, export it as a WAV file: hold the part, or open **Library**.
 
 No account or network is required.
 
@@ -112,7 +112,7 @@ Up to eight named parts share a bar grid. The first automatic recording establis
 The time signature is chosen in the settings or in the metronome. A new part always takes the tempo of the parts there are;
 to play them all faster or slower, see [the metronome](#tuner-and-metronome).
 **Done** automatically cuts the take and starts playback. **Edit**, or holding a part, has
-**Trim …** for its first and last bar and **Fine cut …** for any part without layers. **Apply and play** auditions the new
+**Trim bars …** for its first and last bar and **Fine cut …** for any part without layers. **Apply and play** auditions the new
 range, and the suggested cut can be restored. **Fine cut …** moves the start and the end to the millisecond: roughly on the picture of the whole
 take, then closely around one of them, by dragging or in steps. Both snap to where strings were struck unless
 **Snap to strikes** is off, and **▶ Play seam** plays the passage from the end into the start. The first part may get
@@ -121,8 +121,8 @@ Only the latest take is kept whole. An older or loaded part is cut out of the ba
 a moment of silence at its end.
 **Undo** takes back the last deleted part, retake or trim, one step; pressing it again after a retake or
 trim returns the newer version. Without one of these, it takes the newest layer off. It is forgotten when another song is opened or the app is closed.
-Hold a part to set its volume or to export it as WAV; **Songs** exports the whole song in its order.
-In **Songs**, ✕ next to a saved song deletes it for good, after a question; the parts in the looper stay.
+Hold a part to set its volume or to export it as WAV; **Library** exports the whole song in its order.
+In **Library**, ✕ next to a saved song deletes it for good, after a question; the parts in the looper stay.
 **Fade out on Stop** in the settings lets a loop fade away instead of stopping at once.
 A part can be recorded for up to 10 minutes; **Longest recording** in the settings changes that to 1-30 minutes.
 Of a longer take, only the end is kept. The looper keeps the clean stereo input in a ring of that length, 23 MB a
@@ -222,7 +222,7 @@ Tested with simulated key presses, not yet with a real pedal.
 
 ### Import a song
 
-**Songs → Import a song** opens a WAV or MP3 file of up to 12 minutes, finds its beat and its sections and
+**Library → Import a song** opens a WAV or MP3 file of up to 12 minutes, finds its beat and its sections and
 shows them before anything is saved. The names (verse, chorus, bridge, ...) are guesses: ▶ plays a section,
 a tap renames it, renames all that sound like it, or joins it with the next. The song becomes loops, shown
 and used like recorded parts:

@@ -14,7 +14,7 @@ signal import_requested
 
 
 func _init() -> void:
-	title = "Songs"
+	title = "Library"
 	ok_button_text = "Close"
 	var box := Ui.column(self, 14)
 	var row := Ui.row(box)

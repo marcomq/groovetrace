@@ -24,6 +24,11 @@ static func column(parent: Node, separation: int) -> VBoxContainer:
 	return column
 
 
+## Sets off what comes next: twice the parent's separation.
+static func gap(parent: Node) -> void:
+	parent.add_child(Control.new())
+
+
 ## A button in the theme's own look.
 static func button(parent: Node, text: String, on_press: Callable, min_size := Vector2(0, CONTROL_HEIGHT)) -> Button:
 	var b := Button.new()

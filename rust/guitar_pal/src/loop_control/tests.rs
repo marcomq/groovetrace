@@ -159,7 +159,7 @@ fn a_loaded_loop_comes_back_as_an_export() {
     control.load(2, vec![0.25; 2 * frames].into(), 2).unwrap();
     let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
     // The looper has not loaded it yet.
-    control.export(2).unwrap();
+    control.export(2, false).unwrap();
     for _ in 0..10 {
         while let Some(cmd) = audio.next_command() {
             looper.command(cmd, &mut audio);
@@ -180,7 +180,7 @@ fn an_export_ends_at_once_when_the_parts_are_deleted() {
     let control = std::sync::Mutex::new(control);
     let start = std::time::Instant::now();
     std::thread::scope(|s| {
-        let export = s.spawn(|| crate::Guitar::export(&control, 0));
+        let export = s.spawn(|| crate::Guitar::export(&control, 0, false));
         while audio.next_command().is_none() {
             assert!(start.elapsed().as_secs() < 5, "the looper is never asked");
             std::thread::yield_now();
@@ -199,7 +199,7 @@ fn an_export_ends_at_once_when_it_is_refused() {
     let control = std::sync::Mutex::new(control);
     let start = std::time::Instant::now();
     std::thread::scope(|s| {
-        let export = s.spawn(|| crate::Guitar::export(&control, 0));
+        let export = s.spawn(|| crate::Guitar::export(&control, 0, false));
         while !export.is_finished() && start.elapsed().as_secs() < 5 {
             if let Some(cmd) = audio.next_command() {
                 looper.command(cmd, &mut audio);
@@ -219,6 +219,6 @@ fn an_export_ends_at_once_when_the_audio_stops() {
     control.attach(8_000.0, state);
     drop(audio);
     let start = std::time::Instant::now();
-    assert!(crate::Guitar::export(&std::sync::Mutex::new(control), 0).is_err());
+    assert!(crate::Guitar::export(&std::sync::Mutex::new(control), 0, false).is_err());
     assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
 }

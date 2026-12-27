@@ -711,6 +711,84 @@ fn the_last_take_is_cut_finely() {
     assert!(run.events.iter().any(|(_, e)| matches!(e, LoopStatus::Refused { .. })), "{:?}", run.events);
 }
 
+/// A part whose take is gone is cut out of what it still holds, trimmed bars included.
+#[test]
+fn an_older_part_is_cut_finely() {
+    let session = Session::start(Params::default(), 8.0);
+    let mut bpm = 90.0;
+    for (seed, repeats) in [(3, 3), (9, 2)] {
+        let played = Player { seed, bpm, repeats, ..Player::default() }.play();
+        let (a, b) = (played.downbeats[0] as f32 / SR, *played.downbeats.last().unwrap() as f32 / SR);
+        session.run(&played.audio, &[take(a - 0.5), take(b + 0.1)], 1.0);
+        bpm = session.guitar.loop_state().bpm;
+    }
+    let trim = Command::TrimTake { slot: 0, start: 1, end: 3 };
+    session.run(&[], &[Tap { at_s: 0.1, command: trim }], 4.0);
+    assert!(session.guitar.fine_cut(0).is_none());
+
+    session.run(&[], &[Tap { at_s: 0.1, command: Command::OpenCut { slot: 0 } }], 2.0);
+    let now = session.guitar.fine_cut(0).expect("what the part holds");
+    let bar = now.len / 2;
+    assert_eq!((now.start, now.free), (bar, false), "bars 2 and 3");
+    assert!(now.frames() >= 4 * bar && now.strikes().len() >= 12, "{} {:?}", now.frames(), now.strikes());
+
+    // The lengths offered for the take before are gone with it.
+    let run = session.run(&[], &[Tap { at_s: 0.1, command: Command::TakeLength { bars: 4 } }], 0.5);
+    assert!(run.events.iter().any(|(_, e)| matches!(e, LoopStatus::Refused { why, .. } if why == "length")));
+
+    // Earlier than the trim allows, and longer.
+    let (start, end) = (480, 480 + 3 * bar);
+    let command = Command::CutTake { slot: 0, start, end, take: Some(now.take_id()) };
+    let run = session.run(&[], &[Tap { at_s: 0.1, command }], 3.0);
+    let st = session.guitar.loop_state();
+    assert_eq!((st.slot_bars[0], st.playing, st.bpm, st.undo), (3, Some(0), bpm, Some(0)), "{:?}", run.events);
+    let begun = run.events.iter().find(|(_, e)| matches!(e, LoopStatus::Took { .. })).expect("cut").0;
+    let wave = now.wave(start, start + SR as usize, 20);
+    let from = (begun * SR) as usize;
+    let heard: Vec<f32> = run.left()[from..from + SR as usize].chunks(SR as usize / 20).map(peak).collect();
+    println!("   take {wave:.3?}\n   out  {heard:.3?}");
+    assert_eq!(session.guitar.fine_cut(0).map(|c| (c.start, c.len)), Some((start, 3 * bar)));
+
+    session.run(&[], &[Tap { at_s: 0.1, command: Command::Undo }], 1.0);
+    assert_eq!(session.guitar.loop_state().slot_bars[0], 2, "undone");
+    let run = session.run(&[], &[Tap { at_s: 0.1, command: Command::OpenCut { slot: 5 } }], 1.0);
+    assert!(run.events.iter().any(|(_, e)| matches!(e, LoopStatus::Refused { .. })), "{:?}", run.events);
+}
+
+/// The microphone hears the loop from the loudspeaker a little longer than it plays: that is not in the next take.
+/// Over headphones nothing is cut off.
+#[test]
+#[ignore = "slow"]
+fn a_take_begins_after_the_loop_before_it() {
+    const HEARD_S: f32 = 0.1;
+    let mut wrong = Vec::new();
+    for speaker in [true, false] {
+        let session = Session::start(Params::default(), 8.0);
+        let played = Player { repeats: 3, ..Player::default() }.play();
+        let (a, b) = (played.downbeats[0] as f32 / SR, *played.downbeats.last().unwrap() as f32 / SR);
+        let plugged = Tap { at_s: 0.0, command: Command::Headphones { connected: Some(!speaker) } };
+        session.run(&played.audio, &[plugged, take(a - 0.5), take(b + 0.1)], 1.0);
+        assert!(session.guitar.loop_state().playing.is_some());
+
+        let bpm = session.guitar.loop_state().bpm;
+        let mut next = Player { seed: 9, bpm, repeats: 2, ..Player::default() }.play();
+        let (first, last) = (next.downbeats[0] as f32 / SR, *next.downbeats.last().unwrap() as f32 / SR);
+        let tapped = first - 0.6;
+        let echo = &played.audio[played.downbeats[0]..];
+        for (s, e) in next.audio[..((tapped + HEARD_S) * SR) as usize].iter_mut().zip(echo) {
+            *s += e;
+        }
+        session.run(&next.audio, &[take(tapped), take(last + 0.1)], 1.0);
+        let cut = session.guitar.fine_cut(1).expect("the second take");
+        let head = cut.wave(0, (HEARD_S * SR) as usize, 1)[0];
+        println!("   speaker {speaker}: the take begins with {head:.4}");
+        if (head > 0.01) == speaker {
+            wrong.push((speaker, head));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 /// How far each sample is from what the two before it say of a tone of `hz`: next to nothing, but for clicks.
 fn clicks_in(v: &[f32], hz: f32) -> f32 {
     let c = 2.0 * (std::f32::consts::TAU * hz / SR).cos();

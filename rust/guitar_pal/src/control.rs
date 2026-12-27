@@ -107,6 +107,10 @@ pub enum Command {
         start: u32,
         end: u32,
     },
+    /// Makes `Guitar::fine_cut` have the part in `slot`: once its take is gone, what the slot holds stands in for it.
+    OpenCut {
+        slot: usize,
+    },
     /// Cuts the last take, while it is in `slot`, from frame `start` to `end` of it (`Guitar::fine_cut`).
     /// With `take`, a `FineCut::take_id`, only if that is still the last one.
     CutTake {
@@ -262,6 +266,7 @@ fn apply(
         Command::Layer => loops.layer(),
         Command::TakeLength { bars } => loops.job(Job::Choose(bars)),
         Command::TrimTake { slot, start, end } => loops.job(Job::Trim { slot, start, end }),
+        Command::OpenCut { slot } => loops.job(Job::OpenCut(slot)),
         Command::CutTake { slot, start, end, take } => loops.job(Job::Cut { slot, start, end, take }),
         Command::TakeSettings { settings } => loops.job(Job::Settings(settings)),
         Command::Song { parts, endless } => loops.song(&parts, endless),

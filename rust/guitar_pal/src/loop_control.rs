@@ -307,12 +307,12 @@ impl LoopControl {
     }
 
     /// Asks the looper for a copy of `slot`; it comes back through `take_export`.
-    pub fn export(&mut self, slot: usize) -> Result<(), String> {
+    pub fn export(&mut self, slot: usize, whole: bool) -> Result<(), String> {
         if self.attached.is_none() {
             return Err("the looper is not running".into());
         }
         let samples = self.largest.get(slot).copied().unwrap_or(0);
-        self.send(LoopCommand::Export { slot, into: vec![0.0; samples].into() })
+        self.send(LoopCommand::Export { slot, whole, into: vec![0.0; samples].into() })
     }
 
     /// Whether the audio is gone, which would answer an export.

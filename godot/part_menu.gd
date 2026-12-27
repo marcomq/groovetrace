@@ -17,11 +17,14 @@ var _bpm := 0
 var _tempo := Stepper.new()
 var _retime: Button
 var _trim: Button
+var _fine_cut: Button
+var _no_cuts: Label
 
 signal name_changed(slot: int, name: String)
 signal volume(slot: int, gain: float)
 signal tempo_chosen(slot: int, bpm: int)
 signal trim(slot: int)
+signal fine_cut(slot: int)
 signal retake(slot: int)
 signal delete(slot: int)
 signal export(slot: int)
@@ -47,17 +50,20 @@ func setup(guitar: Node) -> void:
 	Ui.button(own, "OK", func() -> void: _name_it(_edit.text))
 	_build_volume(box)
 	_build_tempo(box)
-	_trim = Ui.button(box, "", func() -> void: _close(trim))
+	var cuts := Ui.row(box)
+	_trim = Ui.button(cuts, "Trim …", func() -> void: _close(trim), Vector2(0, 80))
+	_fine_cut = Ui.button(cuts, "Fine cut …", func() -> void: _close(fine_cut), Vector2(0, 80))
+	_no_cuts = Ui.dialog_label(box, "A part with layers can't be cut.", 20)
 	var row := Ui.row(box)
 	var again := Ui.button(row, "↻ Record again", func() -> void: _close(retake), Vector2(0, 80))
 	var gone := Ui.button(row, "✕ Delete", func() -> void: _close(delete), Vector2(0, 80))
-	for b in [again, gone]:
+	for b in [_trim, _fine_cut, again, gone]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	Ui.button(box, "Export as WAV …", func() -> void: _close(export))
 
 
-## `bpm`: the tempo of all parts. `cuts`: there is something to choose with `trim`; one with `layers` can't be cut.
-func open(slot: int, name: String, gain: float, bpm: float, cuts: bool, layers: int) -> void:
+## `bpm`: the tempo of all parts. `bars`: how many `trim` can choose from; a part with `layers` can't be cut.
+func open(slot: int, name: String, gain: float, bpm: float, bars: int, layers: int) -> void:
 	_slot = slot
 	_gain = gain
 	_edit.text = name
@@ -66,8 +72,9 @@ func open(slot: int, name: String, gain: float, bpm: float, cuts: bool, layers: 
 	_bpm = roundi(bpm)
 	_tempo.show_value(_bpm)
 	_show_tempo()
-	_trim.text = "Trim …" if layers == 0 else "Trim: not with layers"
-	_trim.disabled = layers > 0 or not cuts
+	_trim.disabled = layers > 0 or bars < 2
+	_fine_cut.disabled = layers > 0
+	_no_cuts.visible = layers > 0
 	title = "Edit " + name
 	popup_centered_clamped(Vector2i(600, 420), 0.95)
 

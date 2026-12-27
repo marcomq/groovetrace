@@ -165,7 +165,8 @@ impl Guitar {
         self.loop_control().trim_range(slot)
     }
 
-    /// How the part in `slot` is cut out of the last take, for `Command::CutTake`; `None` once that is gone.
+    /// How the part in `slot` is cut out of the last take, for `Command::CutTake`; `None` once that is gone, until
+    /// `Command::OpenCut`.
     pub fn fine_cut(&self, slot: usize) -> Option<FineCut> {
         self.loop_control().fine_cut(slot)
     }
@@ -208,7 +209,7 @@ impl Guitar {
         let names = self.slot_names();
         let (mut audio, mut loops) = (Vec::new(), Vec::new());
         for slot in full {
-            let (pcm, frames, _) = Self::export(&self.loop_control, slot)?;
+            let (pcm, frames, _) = Self::export(&self.loop_control, slot, false)?;
             audio.push((pcm, frames as usize));
             let file = song::file_name(slot, &names[slot]);
             loops.push(SavedLoop { slot, bars: st.slot_bars[slot], file, gain: st.slot_gain[slot] });
@@ -278,7 +279,7 @@ impl Guitar {
                 if bars == 0 {
                     return Err(Error::Song(format!("slot {} is empty", slot + 1)));
                 }
-                let (pcm, frames, revision) = Self::export(&loop_control, slot)?;
+                let (pcm, frames, revision) = Self::export(&loop_control, slot, false)?;
                 let now = state.snapshot();
                 let same_grid = (now.bpm, now.beats_per_bar) == (st.bpm, st.beats_per_bar);
                 if revision != revisions[slot] || now.slot_bars[slot] != bars || !same_grid {
@@ -312,15 +313,20 @@ impl Guitar {
         result
     }
 
-    /// A copy of the loop, its frame count, and the slot revision of the copied audio.
-    pub(crate) fn export(loop_control: &Mutex<LoopControl>, slot: usize) -> Result<(Box<[f32]>, u64, u64)> {
+    /// A copy of the loop, or with `whole` of all bars the slot holds, its frame count, and the slot revision of the
+    /// copied audio.
+    pub(crate) fn export(
+        loop_control: &Mutex<LoopControl>,
+        slot: usize,
+        whole: bool,
+    ) -> Result<(Box<[f32]>, u64, u64)> {
         let _guard = EXPORT.lock().unwrap_or_else(|e| e.into_inner());
         let lock = || loop_control.lock().unwrap_or_else(|e| e.into_inner());
         let generation = {
             let mut loop_control = lock();
             // The answer to one that was given up may still be there.
             while loop_control.take_export().is_some() {}
-            loop_control.export(slot).map_err(Error::Song)?;
+            loop_control.export(slot, whole).map_err(Error::Song)?;
             loop_control.generation()
         };
         let start = Instant::now();

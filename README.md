@@ -111,12 +111,14 @@ After a strum, notes wait 64 ms and chords 256 ms, until their frame holds only 
 Up to eight named parts share a bar grid. The first automatic recording establishes the tempo.
 The time signature is chosen in the settings or in the metronome. A new part always takes the tempo of the parts there are;
 to play them all faster or slower, see [the metronome](#tuner-and-metronome).
-**Done** automatically cuts the take and starts playback. Use **Trim…** to adjust the first and last
-bar of the latest take. **Apply and play** auditions the new range, and the suggested cut can be restored.
-**Fine cut …** in the same dialog moves the start and the end to the millisecond: roughly on the picture of the whole
+**Done** automatically cuts the take and starts playback. **Edit**, or holding a part, has
+**Trim …** for its first and last bar and **Fine cut …** for any part without layers. **Apply and play** auditions the new
+range, and the suggested cut can be restored. **Fine cut …** moves the start and the end to the millisecond: roughly on the picture of the whole
 take, then closely around one of them, by dragging or in steps. Both snap to where strings were struck unless
 **Snap to strikes** is off, and **▶ Play seam** plays the passage from the end into the start. The first part may get
 any length, its tempo follows; for later ones the length stays whole bars and the end follows the start.
+Only the latest take is kept whole. An older or loaded part is cut out of the bars it holds: a start moved later leaves
+a moment of silence at its end.
 **Undo** takes back the last deleted part, retake or trim, one step; pressing it again after a retake or
 trim returns the newer version. Without one of these, it takes the newest layer off. It is forgotten when another song is opened or the app is closed.
 Hold a part to set its volume or to export it as WAV; **Songs** exports the whole song in its order.

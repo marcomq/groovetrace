@@ -211,7 +211,7 @@ fn every_pending_clear_completes_and_its_slot_is_closed_meanwhile() {
     l.command(LoopCommand::Delete { slot: 0 }, &mut c);
     l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Empty }));
-    l.command(LoopCommand::Export { slot: 0, into: buffer() }, &mut c);
+    l.command(LoopCommand::Export { slot: 0, whole: false, into: buffer() }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Empty }));
     l.command(LoopCommand::Play { slot: 1, switch: Switch::NextBar }, &mut c);
     l.command(LoopCommand::Delete { slot: 1 }, &mut c);
@@ -261,8 +261,8 @@ fn an_exported_loop_loads_back_and_plays_the_same() {
     let (mut l, mut c) = looper();
     record(&mut l, &mut c, 0, 2, ramp);
     run(&mut l, &mut c, 100, |_| 0.0);
-    l.command(LoopCommand::Export { slot: 0, into: buffer() }, &mut c);
-    l.command(LoopCommand::Export { slot: 0, into: buffer() }, &mut c);
+    l.command(LoopCommand::Export { slot: 0, whole: false, into: buffer() }, &mut c);
+    l.command(LoopCommand::Export { slot: 0, whole: false, into: buffer() }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Busy }), "{:?}", events(&c));
     run_in(&mut l, &mut c, 4 * BAR, 256, |_| 0.0);
     let (slot, audio, frames) = c.exported.take().unwrap_or_else(|| panic!("{:?}", events(&c)));
@@ -605,7 +605,7 @@ fn layers_come_off_and_go_back_one_by_one_and_an_export_has_them() {
     l.command(LoopCommand::Redo { slot: 0 }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Empty }));
 
-    l.command(LoopCommand::Export { slot: 0, into: buffer() }, &mut c);
+    l.command(LoopCommand::Export { slot: 0, whole: false, into: buffer() }, &mut c);
     let heard = pass(&mut l, &mut c);
     let (_, audio, frames) = c.exported.take().unwrap();
     assert_eq!(frames as usize, BAR + 40);

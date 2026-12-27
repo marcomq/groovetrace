@@ -42,8 +42,8 @@ const CAPTURE_WAIT: Duration = Duration::from_secs(3);
 const CAPTURE_WAIT_PER_S: f32 = 0.05;
 /// While listening, only this much is looked at: it is copied and analysed again every `HEARING_EVERY`.
 const HEARING_S: f32 = 58.0;
-/// A take begins no sooner than this after a click over the loudspeaker, so that it is not in the take.
-const CLICK_HEARD_S: f32 = 0.15;
+/// A take begins no sooner than this after a click or a loop over the loudspeaker, so that it is not in the take.
+const HEARD_S: f32 = 0.15;
 /// With the metronome, repeats are looked for this close to its tempo.
 const CLICK_RANGE: f32 = 1.06;
 /// A loop that starts this close to a click, in beats, was meant for it: the metronome then keeps its place.
@@ -101,6 +101,8 @@ pub(crate) enum Job {
         start: u32,
         end: u32,
     },
+    /// Keeps what this slot holds as if it were the last take, unless that is there.
+    OpenCut(usize),
     /// The last take from one of its frames to another, see `FineCut::plan`.
     Cut {
         slot: usize,
@@ -125,7 +127,8 @@ struct Original {
 struct Kept {
     slot: usize,
     take: Arc<TakeAudio>,
-    from: u64,
+    /// The frame it was played from; `None` for what a slot held: cut anew, that starts at once.
+    from: Option<u64>,
     end: usize,
     analysis: Analysis,
     /// The bars of the take, as it is cut now.
@@ -243,6 +246,11 @@ impl Worker {
                 Ok(Job::Retake(_)) => {}
                 Ok(Job::Choose(bars)) => self.choose(bars),
                 Ok(Job::Trim { slot, start, end }) => self.trim(slot, start, end),
+                Ok(Job::OpenCut(slot)) => {
+                    if let Err(why) = self.open_cut(slot) {
+                        self.refuse(slot, why);
+                    }
+                }
                 Ok(Job::Cut { slot, start, end, take }) => self.cut(slot, start, end, take),
                 Ok(Job::Settings(s)) => self.settings = s,
                 Ok(Job::Retime(bpm)) => {
@@ -285,7 +293,7 @@ impl Worker {
                 self.forget_take();
                 let _ = lock(&self.loops).send(LoopCommand::Listening(true));
                 let generation = lock(&self.loops).generation();
-                let from = st.frame + (click_left_s(&st) * rate) as u64;
+                let from = st.frame + (sound_left_s(&st) * rate) as u64;
                 self.listening = Some(Listening { from, heard_at: Instant::now(), into, generation });
                 self.say(LoopStatus::Listening);
             }
@@ -391,7 +399,7 @@ impl Worker {
         self.kept = Some(Kept {
             slot,
             take: take.clone(),
-            from,
+            from: Some(from),
             end,
             analysis,
             grid,
@@ -434,7 +442,9 @@ impl Worker {
 
     fn choose(&mut self, bars: u32) {
         let Some((rate, _)) = self.state() else { return };
-        let Some(i) = self.kept.as_ref().and_then(|k| k.choices.iter().position(|c| c.bars == bars)) else { return };
+        let Some(i) = self.kept.as_ref().and_then(|k| k.choices.iter().position(|c| c.bars == bars)) else {
+            return self.say(LoopStatus::Refused { slot: None, why: "length".into() });
+        };
         self.place_choice(rate, i, true);
     }
 
@@ -466,6 +476,51 @@ impl Worker {
         let len = bars as usize * bar;
         let start = origin + start as usize * bar;
         self.place(rate, Choice { len, bars, bpm }, k.grid, start, len.min(played.saturating_sub(start)), true);
+    }
+
+    fn open_cut(&mut self, slot: usize) -> Result<(), &'static str> {
+        if self.listening.is_some() || slot >= SLOTS {
+            return Err("cut");
+        }
+        let (generation, edits) = {
+            let loops = lock(&self.loops);
+            if loops.fine_cut(slot).is_some() {
+                return Ok(());
+            }
+            (loops.generation(), loops.slot_edits(slot))
+        };
+        let (pcm, frames, _) = Guitar::export(&self.loops, slot, true).map_err(|_| "cut")?;
+        let (rate, st) = self.state().ok_or("cut")?;
+        let (bpm, beats_per_bar) = (st.bpm, st.beats_per_bar);
+        let bar = BarClock::new(rate, bpm, beats_per_bar).samples_per_bar() as usize;
+        let (start, len) = (st.slot_start[slot] as usize * bar, st.slot_bars[slot] as usize * bar);
+        let end = st.slot_available[slot] as usize * bar;
+        let first = alone(&st, Some(slot));
+        let take = Arc::new(TakeAudio::new(pcm[..2 * frames as usize].to_vec(), rate));
+        let range = TrimRange { start: st.slot_start[slot], available: st.slot_available[slot], suggested: None };
+        let cut = FineCut { take: take.clone(), start, len, bpm, beats_per_bar, free: first };
+        let mut loops = lock(&self.loops);
+        if loops.generation() != generation || loops.slot_edits(slot) != edits {
+            return Err("cut");
+        }
+        loops.keep_take(Some((slot, range, cut)));
+        drop(loops);
+        self.kept = Some(Kept {
+            slot,
+            take: take.clone(),
+            from: None,
+            end,
+            analysis: Analysis { start: 0, end, choices: Vec::new(), passes: 1 },
+            grid: Grid { origin: 0, end, bpm },
+            first,
+            choices: Vec::new(),
+            beats_per_bar,
+            generation,
+            edits,
+            clicks: None,
+        });
+        std::thread::spawn(move || take.find_strikes(&mono(&take.stereo)));
+        Ok(())
     }
 
     /// Cuts the last take from frame `start` to `end`, as far as the other parts allow; not if it is another `take`.
@@ -509,7 +564,7 @@ impl Worker {
         for slot in (0..SLOTS).filter(|&s| st.slot_bars[s] > 0) {
             if self.originals[slot].as_ref().is_none_or(|o| o.revision != revisions[slot]) {
                 self.originals[slot] = None;
-                let (pcm, frames, revision) = Guitar::export(&self.loops, slot).map_err(|_| "busy")?;
+                let (pcm, frames, revision) = Guitar::export(&self.loops, slot, false).map_err(|_| "busy")?;
                 self.originals[slot] =
                     Some(Original { stereo: pcm[..2 * frames as usize].into(), bpm: st.bpm, revision });
             }
@@ -569,7 +624,7 @@ impl Worker {
         let available = grid.end.saturating_sub(grid.origin).div_ceil(bar).min(MAX_BARS as usize) as u32;
         let seam = seam_frames(rate) as usize;
         let mut audio = pass(&k.take.stereo, start, len, frames, seam);
-        let mut anchor = k.from + start as u64;
+        let mut anchor = k.from.map_or(u64::MAX, |from| from + start as u64);
         // At another tempo the loop can't stay with the clicks.
         let clicks = k.clicks.filter(|c| c.clock.samples_per_bar() == bar as u64);
         if let Some((click, late)) = clicks.and_then(|c| c.meant(anchor)) {
@@ -707,10 +762,13 @@ fn mono(stereo: &[f32]) -> Vec<f32> {
     stereo.as_chunks::<2>().0.iter().map(|[l, r]| 0.5 * (l + r)).collect()
 }
 
-/// How long the microphone may still hear the metronome's last click.
-fn click_left_s(st: &LoopSnapshot) -> f32 {
+/// How long the microphone may still hear the loop that stops now, or the metronome's last click.
+fn sound_left_s(st: &LoopSnapshot) -> f32 {
+    if st.speaker && (st.playing.is_some() || st.fading) {
+        return HEARD_S;
+    }
     let since = st.beat_phase * 60.0 / st.bpm;
-    if st.metronome { (CLICK_HEARD_S - since).max(0.0) } else { 0.0 }
+    if st.metronome { (HEARD_S - since).max(0.0) } else { 0.0 }
 }
 
 /// Whether no slot but `into` holds a loop: then the take sets the tempo.

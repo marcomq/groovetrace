@@ -8,8 +8,15 @@ use crate::GuitarNode;
 
 #[godot_api(secondary)]
 impl GuitarNode {
+    /// Makes `fine_cut` have the part in `slot`, soon after; `loop_event` "refused" when it can't.
+    #[func]
+    fn open_fine_cut(&self, slot: i64) {
+        self.send(Command::OpenCut { slot: slot.max(0) as usize });
+    }
+
     /// The last take, while the part in `slot` is cut out of it: its number `take`, `frames`, `rate`, the loop's `start` and `end`, whether
-    /// its length is `free` or whole bars of the other parts. Empty once the take is gone.
+    /// its length is `free` or whole bars of the other parts. Empty once the take is gone, until
+    /// `open_fine_cut`.
     #[func]
     fn fine_cut(&self, slot: i64) -> VarDictionary {
         let Some(c) = self.cut_of(slot) else { return VarDictionary::new() };

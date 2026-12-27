@@ -472,8 +472,12 @@ func _trim() -> void:
 	if check(other != null, "another length is offered than %d" % suggested_bars):
 		var bars := int(other.text)
 		await press(other, "other length", _cut_to(bars))
+		var marked: Array = app._choices.get_children().filter(func(c: Control) -> bool: return c.text.begins_with("✓"))
+		check(marked.size() == 1 and int(marked[0].text) == bars, "the length it has now is marked")
+	check(button(app._choices, "Trim…") == null, "trimming is in Edit only")
 	for how in ["cancel", "apply", "suggested"]:
-		await press(button(app._choices, "Trim…"), "Trim…", func() -> bool: return _trim_dialog() != null)
+		await _open_part(0)
+		await press(button(app._part_menu, "Trim …"), "Trim …", func() -> bool: return _trim_dialog() != null)
 		var dialog := _trim_dialog()
 		if dialog == null:
 			return
@@ -503,9 +507,9 @@ func _trim_dialog(of := "trim_dialog") -> ConfirmationDialog:
 	return null
 
 
-func _open_fine_cut() -> ConfirmationDialog:
-	await press(button(app._choices, "Trim…"), "Trim…", func() -> bool: return _trim_dialog() != null)
-	await press(button(_trim_dialog(), "Fine cut …"), "Fine cut …", func() -> bool: return _trim_dialog("fine_cut") != null)
+func _open_fine_cut(slot := 0) -> ConfirmationDialog:
+	await _open_part(slot)
+	await press(button(app._part_menu, "Fine cut …"), "Fine cut …", func() -> bool: return _trim_dialog("fine_cut") != null)
 	return _trim_dialog("fine_cut")
 
 
@@ -724,6 +728,7 @@ func _edit_cut_and_tempo() -> void:
 		check(await until(_is("playing", 1), 10.0), "the trimmed part plays")
 		await fade_away()
 		check(level(await hear(BAR)) > LOUD, "and sounds")
+	await _fine_cut_of_older_part()
 	check(app._song.order == [0, 1], "the parts are the same: %s" % [app._song.order])
 	var recorded: float = app._loop.bpm
 	for bpm in [roundi(recorded) + 20, roundi(recorded)]:
@@ -735,6 +740,24 @@ func _edit_cut_and_tempo() -> void:
 		await fade_away()
 		check(level(await hear(BAR)) > LOUD, "it plays on at %d BPM" % bpm)
 	check(app._loop.bpm == recorded, "back at the recorded tempo: %s, was %s" % [app._loop.bpm, recorded])
+
+
+## The take of part 1 is gone: it is cut out of the four bars it holds.
+func _fine_cut_of_older_part() -> void:
+	check(app.guitar.fine_cut(1).is_empty(), "its take is gone")
+	app._choices_slot = 0
+	app._choices.show()
+	var cut := await _open_fine_cut(1)
+	check(not app._choices.visible, "no lengths are offered for a take that is gone")
+	if cut == null:
+		return
+	check(cut._whole_bars and cut._end_button.disabled, "beside another part it stays whole bars")
+	await press(button(cut, "+ 10 ms"), "older part: + 10 ms", func() -> bool: return cut._start == 480)
+	var before := _took
+	await press(cut.get_ok_button(), "older part: Apply", func() -> bool: return _took > before and app._loop.playing == 1)
+	check(app._bars(1) == 4 and app.guitar.fine_cut(1).start == 480, "cut 10 ms later: %s" % app.guitar.fine_cut(1))
+	await fade_away()
+	check(level(await hear(BAR)) > LOUD, "and sounds")
 
 
 func _check_wav(path: String, seconds: float) -> void:

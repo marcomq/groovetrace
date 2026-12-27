@@ -62,7 +62,10 @@ var _take := ""
 var _blink := 0.0
 var _msg: Label
 var _choices: HBoxContainer
-var _trim_slot := -1
+## The part `_choices` are for.
+var _choices_slot := -1
+## The part whose fine cut opens as soon as the engine has it, -1 for none.
+var _cut_slot := -1
 ## The tempo all parts get once it is quiet, 0 for none; then `_resume` goes on with what played.
 var _new_bpm := 0
 var _resume := Callable()
@@ -137,6 +140,7 @@ func _process(delta: float) -> void:
 	(_lamp.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = on
 	_loop = guitar.loop_state()
 	_retime_when_quiet()
+	_show_fine_cut()
 	_metronome.refresh(_loop, _settings, _tuner.visible or _latency_dialog.visible, _is_busy() or _sounds(),
 		_route in _latency, delta)
 	_show_dial(mat, delta)
@@ -385,6 +389,7 @@ func _build_menus() -> void:
 		_session_changed())
 	_part_menu.tempo_chosen.connect(_retime)
 	_part_menu.trim.connect(_trim_part)
+	_part_menu.fine_cut.connect(_open_fine_cut)
 	_part_menu.retake.connect(_retake)
 	_part_menu.delete.connect(_delete)
 	_part_menu.export.connect(func(slot: int) -> void: _exporter.export_part(slot, _name(slot)))
@@ -814,7 +819,7 @@ func _open_part_menu(slot: int) -> void:
 	if _is_layering():
 		_msg.text = "Finish the layer first: tap ■ Done."
 		return
-	_part_menu.open(slot, _name(slot), _gain(slot), _loop.bpm, _cuts(guitar.trim_range(slot).y, slot), _layers(slot))
+	_part_menu.open(slot, _name(slot), _gain(slot), _loop.bpm, guitar.trim_range(slot).y, _layers(slot))
 
 
 ## Another tempo for all parts. The engine wants it quiet for that: what plays stops, and goes on afterwards.
@@ -851,9 +856,11 @@ func _trim_part(slot: int) -> void:
 	if _is_busy():
 		_msg.text = "Finish the recording first."
 		return
-	_trim_slot = slot
 	var bars: Vector3i = guitar.trim_range(slot)
-	_open_trim(bars.x, _bars(slot), bars.y, bars.z)
+	var dialog := preload("res://trim_dialog.gd").new()
+	dialog.setup(guitar, slot, _name(slot), bars.x, _bars(slot), bars.y, bars.z)
+	add_child(dialog)
+	dialog.popup_centered_clamped(Vector2i(640, 350), 0.95)
 
 
 ## The microphone, where there is a choice; the measuring, until it is done for these headphones; for the
@@ -899,7 +906,7 @@ func _show_buttons() -> void:
 
 
 func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int, choices: PackedInt32Array,
-		why: String, start: int, available: int) -> void:
+		why: String, _start: int, _available: int) -> void:
 	if kind == "hearing":
 		_take = "listening"
 	else:
@@ -909,6 +916,7 @@ func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int,
 			guitar.backing_stop()
 			_opened = ""
 			_choices.visible = false
+			_cut_slot = -1
 			_msg.text = "Listening: just play.\nTap ■ Done whenever you like."
 		"hearing":
 			var again := ", played %d×" % passes if passes > 1 else ""
@@ -922,8 +930,8 @@ func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int,
 			_session_changed()
 			var again := ", played %d×" % passes if passes > 1 else ""
 			_msg.text = "%s: %d bars, %d BPM%s" % [_name(slot), bars, roundi(bpm), again]
-			_trim_slot = slot
-			_show_choices(choices, start, bars, available)
+			_choices_slot = slot
+			_show_choices(choices, bars)
 			_show_song()
 		"missed":
 			var reasons := {
@@ -935,42 +943,45 @@ func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int,
 			_msg.text = reasons.get(why, why)
 
 
-func _show_choices(choices: PackedInt32Array, start: int, bars: int, available: int) -> void:
+## The lengths the take may have, if it lies between two; it has `bars` now.
+func _show_choices(choices: PackedInt32Array, bars: int) -> void:
 	for c in _choices.get_children():
 		_choices.remove_child(c)
 		c.queue_free()
-	_choices.visible = _cuts(available, _trim_slot)
+	_choices.visible = choices.size() > 1
 	if choices.size() > 1:
+		Ui.row_label(_choices, "Length:")
 		for suggestion in choices:
-			Ui.big(_choices, "%d bars" % suggestion, Ui.GOLD.darkened(0.6),
-				func() -> void: guitar.take_length(suggestion))
-	Ui.big(_choices, "Trim…", Ui.PEDAL.darkened(0.35),
-		func() -> void: _open_trim(start, bars, available, choices[0] if not choices.is_empty() else 0))
+			var length := "%d bar%s" % [suggestion, "" if suggestion == 1 else "s"]
+			var now := suggestion == bars
+			Ui.big(_choices, "✓ " + length if now else length, Ui.PEDAL.lightened(0.25) if now else Ui.GOLD.darkened(0.6),
+				func() -> void:
+					_msg.text = "Cutting to %s …" % length
+					guitar.take_length(suggestion))
 
 
-func _open_trim(start: int, bars: int, available: int, suggested: int) -> void:
-	var slot := _trim_slot
-	var dialog := preload("res://trim_dialog.gd").new()
-	dialog.setup(guitar, slot, _name(slot), start, bars, available, suggested)
-	dialog.fine.connect(func() -> void: _open_fine_cut(slot))
-	add_child(dialog)
-	dialog.popup_centered_clamped(Vector2i(640, 350), 0.95)
-
-
+## Asks for the fine cut of the part; its dialog comes once the engine has the sound for it.
 func _open_fine_cut(slot: int) -> void:
-	var cut: Dictionary = guitar.fine_cut(slot)
+	if _is_busy():
+		_msg.text = "Finish the recording first."
+		return
+	if not guitar.is_running():
+		return
+	if slot != _choices_slot:
+		_choices.hide() # the engine lets go of their take for this one
+	guitar.open_fine_cut(slot)
+	_cut_slot = slot
+
+
+func _show_fine_cut() -> void:
+	var cut: Dictionary = guitar.fine_cut(_cut_slot) if _cut_slot >= 0 else {}
 	if cut.is_empty():
-		_msg.text = "The whole take is gone: only the last one can be cut finely."
 		return
 	var dialog := preload("res://fine_cut.gd").new()
-	dialog.setup(guitar, slot, _name(slot), cut)
+	dialog.setup(guitar, _cut_slot, _name(_cut_slot), cut)
+	_cut_slot = -1
 	add_child(dialog)
 	dialog.popup_centered_clamped(Vector2i(680, 900), 0.95)
-
-
-## Whether the part in `slot` can be cut otherwise: into some of `available` bars, or finely while its take is there.
-func _cuts(available: int, slot: int) -> bool:
-	return available > 1 or not guitar.fine_cut(slot).is_empty()
 
 
 func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
@@ -993,7 +1004,7 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 			if _take == "" and _new_bpm == 0:
 				_msg.text = STOPPED
 		"cleared":
-			if slot == _trim_slot:
+			if slot == _choices_slot:
 				_choices.hide()
 			_song.remove(slot)
 			_session_changed()
@@ -1018,12 +1029,17 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 			_msg.text = "The parts play at %d BPM now" % bars
 			_resume_after_retime()
 		"refused":
+			_cut_slot = -1
+			if why == "length":
+				_choices.hide()
 			var reasons := {
 				"empty": "%s is empty" % _name(slot),
 				"busy": "%s is playing: ■ Stop first" % _name(slot) if slot >= 0 else "Busy right now",
 				"tempo": "The tempo is fixed while there are parts",
 				"range": "Parts can play between half and double the tempo they were recorded at",
 				"slot": "There is no such part",
+				"cut": "%s can't be cut right now: please try again" % _name(slot),
+				"length": "That take is gone: use Edit, Trim …",
 				"take": "The part was recorded again meanwhile: open Fine cut anew.",
 				"speaker": "Layers need headphones: the microphone would record the loop again.",
 			}

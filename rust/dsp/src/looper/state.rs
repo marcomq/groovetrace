@@ -49,6 +49,8 @@ pub struct LoopState {
     pub undo: AtomicI32,
     /// The slot `LoopCommand::Redo` can put a layer back on now.
     pub redo: AtomicI32,
+    /// The microphone hears what plays: no headphones are known.
+    pub speaker: AtomicBool,
     /// A layer is being recorded over the loop that plays.
     pub layering: AtomicBool,
     /// Layers heard on each part.
@@ -86,6 +88,7 @@ pub struct LoopSnapshot {
     pub song_part: Option<usize>,
     pub undo: Option<usize>,
     pub redo: Option<usize>,
+    pub speaker: bool,
     pub layering: bool,
     pub slot_layers: [u32; SLOTS],
     pub strikes: u32,
@@ -122,6 +125,7 @@ impl Default for LoopState {
             song_part: AtomicI32::new(-1),
             undo: AtomicI32::new(-1),
             redo: AtomicI32::new(-1),
+            speaker: AtomicBool::new(true),
             layering: AtomicBool::new(false),
             slot_layers: std::array::from_fn(|_| AtomicU32::new(0)),
             strikes: AtomicU32::new(0),
@@ -158,6 +162,7 @@ impl LoopState {
             song_part: slot(&self.song_part),
             undo: slot(&self.undo),
             redo: slot(&self.redo),
+            speaker: self.speaker.load(Relaxed),
             layering: self.layering.load(Relaxed),
             slot_layers: std::array::from_fn(|i| self.slot_layers[i].load(Relaxed)),
             strikes: self.strikes.load(Relaxed),
@@ -199,6 +204,7 @@ impl Looper {
         st.song_part.store(slot(self.song.as_ref().and_then(|s| s.at)), Relaxed);
         st.undo.store(slot(self.undoable().or(self.top_layer())), Relaxed);
         st.redo.store(slot(self.undone_layer()), Relaxed);
+        st.speaker.store(self.speaker(), Relaxed);
         st.layering.store(self.layering.is_some(), Relaxed);
         for (i, s) in self.slots.iter().enumerate() {
             st.slot_bars[i].store((s.len / bar) as u32, Relaxed);

@@ -133,11 +133,12 @@ impl Looper {
         self.state.places.store(placed, Release);
     }
 
-    pub(super) fn export(&mut self, slot: usize, into: Box<[f32]>, sink: &mut impl Sink) {
+    pub(super) fn export(&mut self, slot: usize, whole: bool, into: Box<[f32]>, sink: &mut impl Sink) {
         let why = match self.slots.get(slot) {
             None => Some(Refusal::Slot),
             Some(s) if s.len == 0 || self.clearing[slot] => Some(Refusal::Empty),
             Some(_) if self.export.is_some() || self.in_use(slot) => Some(Refusal::Busy),
+            Some(s) if whole && s.heard > 0 => Some(Refusal::Busy),
             Some(s) if ((into.len() / 2) as u64) < s.len => Some(Refusal::Slot),
             Some(_) => None,
         };
@@ -146,8 +147,9 @@ impl Looper {
             return sink.exported(slot, into, 0, 0);
         }
         let s = &self.slots[slot];
-        let frames = (s.len + self.seam()).min(s.buffered().saturating_sub(s.start)).min((into.len() / 2) as u64);
-        self.export = Some(Export { slot, into, frames, done: 0 });
+        let (from, most) = if whole { (0, u64::MAX) } else { (s.start, s.len + self.seam()) };
+        let frames = most.min(s.buffered().saturating_sub(from)).min((into.len() / 2) as u64);
+        self.export = Some(Export { slot, from, into, frames, done: 0 });
     }
 
     /// Copies the next piece of the export; hands it over once complete.
@@ -157,7 +159,7 @@ impl Looper {
         let Some(buf) = &s.buffer else { return };
         let n = export_frames(s.heard, block).min(e.frames - e.done);
         let (a, b) = (2 * e.done as usize, 2 * (e.done + n) as usize);
-        let start = 2 * s.start as usize;
+        let start = 2 * e.from as usize;
         e.into[a..b].copy_from_slice(&buf[start + a..start + b]);
         for layer in s.layers[..s.heard].iter().flatten() {
             // The seam is the start of the loop again.

@@ -60,9 +60,11 @@ pub enum LoopCommand {
         slot: usize,
     },
     /// Copies the loop in `slot`, its layers and its seam included, into `into` and hands both to `Sink::exported`.
+    /// `whole`: all bars the slot holds, those trimmed away too; refused with layers.
     /// One at a time; refused while the slot is empty or played over.
     Export {
         slot: usize,
+        whole: bool,
         into: Box<[f32]>,
     },
     /// Puts a loop of `bars` bars at this tempo into `slot`, e.g. from a file: stereo, its seam after it.

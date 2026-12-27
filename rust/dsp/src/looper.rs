@@ -161,6 +161,8 @@ struct Layering {
 /// A loop on its way out: `done` of its `frames` copied into `into`.
 struct Export {
     slot: usize,
+    /// The frame of the slot's buffer it begins at.
+    from: u64,
     into: Box<[f32]>,
     frames: u64,
     done: u64,
@@ -343,7 +345,7 @@ impl Looper {
             LoopCommand::Undo { slot } => self.undo(slot, sink),
             LoopCommand::Layer { slot, buffer } => self.layer(slot, buffer, sink),
             LoopCommand::Redo { slot } => self.redo_layer(slot, sink),
-            LoopCommand::Export { slot, into } => self.export(slot, into, sink),
+            LoopCommand::Export { slot, whole, into } => self.export(slot, whole, into, sink),
             LoopCommand::Load { slot, audio, bars } => self.load(slot, audio, bars, sink),
             LoopCommand::Metronome(on) => self.metronome = on,
             LoopCommand::Listening(on) => self.listening = on,

@@ -139,6 +139,7 @@ func _process(delta: float) -> void:
 	var on := Color(0.35, 1.0, 0.55) if guitar.is_running() else Color(0.2, 0.2, 0.2)
 	(_lamp.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = on
 	_loop = guitar.loop_state()
+	_add_heard_beat()
 	_retime_when_quiet()
 	_show_fine_cut()
 	_metronome.refresh(_loop, _settings, _tuner.visible or _latency_dialog.visible, _is_busy() or _sounds(),
@@ -367,6 +368,16 @@ func _use_latency() -> void:
 	var changed := ", changed since" if _delay_watch.moved else ""
 	_settings_menu.show_delay("%d ms%s" % [roundi(_latency[_route]), changed] if _route in _latency else "not measured")
 	_measure_button.text = "Sound delay changed: measure again …" if changed else "Measure the sound delay …"
+
+
+## `heard_beat` and `heard_phase`: the beat that reaches the ear now. The engine is ahead of it by the sound delay: the
+## measured one, else what the output reports.
+func _add_heard_beat() -> void:
+	var late_ms: float = _latency.get(_route, guitar.output_latency())
+	var at: float = _loop.beat + _loop.beat_phase - late_ms * _loop.click_bpm / 60_000.0
+	at = fposmod(at, maxf(_loop.beats_per_bar, 1.0))
+	_loop.heard_beat = int(at)
+	_loop.heard_phase = fmod(at, 1.0)
 
 
 # --- Building the screen ----------------------------------------------------------------------------------
@@ -1100,7 +1111,7 @@ func _show_dial(mat: ShaderMaterial, delta: float) -> void:
 	mat.set_shader_parameter("tint", _tint)
 	var beat := _dial.pulse
 	if _loop.get("running", false) or _metronome.visible:
-		beat = pow(1.0 - float(_loop.get("beat_phase", 0.0)), 3.0)
+		beat = pow(1.0 - float(_loop.get("heard_phase", 0.0)), 3.0)
 	mat.set_shader_parameter("rim_glow", 1.0 + (2.5 * beat if recording else 0.0))
 
 	var song := []

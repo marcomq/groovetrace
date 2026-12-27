@@ -246,6 +246,7 @@ func _metronome() -> void:
 	await _metronome_on(true)
 	check(await until(_is("bpm", 120.0)), "it starts at the tempo of the settings: %s" % app._loop.bpm)
 	check(level(await hear(BAR)) > LOUD, "it clicks without a part")
+	await _dots_wait_for_the_sound()
 	await _in_time()
 	await press(app._metronome._tap, "Tap", func() -> bool: return app._metronome._taps.size() == 1)
 	var tempo: Stepper = app._metronome._tempo
@@ -269,6 +270,22 @@ func _metronome() -> void:
 	await _metronome_on(false)
 	await _plug(null)
 	await _delete_all()
+
+
+## The dots show the beat heard, not the one the engine is at: by the delay measured, else by the one reported.
+func _dots_wait_for_the_sound() -> void:
+	var behind := func(ms: float) -> bool:
+		var engine: float = app._loop.beat + app._loop.beat_phase
+		var heard: float = app._loop.heard_beat + app._loop.heard_phase
+		var off: float = fposmod(engine - heard, 4.0) * 60_000.0 / app._loop.click_bpm - ms
+		return absf(off) < 10.0
+	guitar.player_latency(250)
+	check(await until(func() -> bool: return behind.call(250.0)), "not measured: the dots are 250 ms late, as reported")
+	app._latency[app._route] = 600.0
+	check(await until(func() -> bool: return behind.call(600.0)), "measured: the dots are 600 ms late, over a beat")
+	app._latency.erase(app._route)
+	guitar.player_latency(0)
+	check(await until(func() -> bool: return guitar.output_latency() == 0.0 and behind.call(0.0)), "no delay: no shift")
 
 
 ## Strikes a little slower than the click are marked in all the colours; steady ones beside the beat are in time.

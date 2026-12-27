@@ -159,7 +159,8 @@ the value by itself, and headphones that report nothing, or something wrong, go 
 **Tuner** finds the string you play (standard tuning, E A D G B E) and shows how many cents it is off; green is
 within 5 cents.
 
-**Metronome** clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots. The time signature goes from 2/4 to 7/4. The first part
+**Metronome** clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots, as late as the sound is heard (the sound delay, or what the
+output reports until that is measured). The time signature goes from 2/4 to 7/4. The first part
 recorded with it takes its tempo and time signature; after that it
 starts at those of the parts. The clicks stay where they are when the part begins to loop, and what you played a little
 late or early stays so; only a part that starts clearly beside a click takes the clicks along. While nothing plays you can still set it to practise; as soon as a part plays or is

@@ -157,7 +157,7 @@ func _draw_dots() -> void:
 	var n := _marks.size()
 	var step := _dots.size.x / maxi(n, 1)
 	for i in n:
-		var now: bool = _clicks and i == _loop.get("beat", -1)
+		var now: bool = _clicks and i == _loop.get("heard_beat", -1)
 		var color := (Ui.GOLD if i == 0 else Ui.CREAM) if now else Color(Ui.CREAM, 0.25)
 		var mark := _marks[i]
 		if mark.a > 0.0:

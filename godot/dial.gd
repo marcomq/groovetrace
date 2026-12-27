@@ -166,8 +166,8 @@ func _draw_beats(box: Rect2) -> void:
 	var per_bar: int = loop.get("beats_per_bar", 0)
 	if not loop.get("running", false) or per_bar <= 0:
 		return
-	var beat: int = loop.get("beat", 0)
-	var phase: float = loop.get("beat_phase", 0.0)
+	var beat: int = loop.get("heard_beat", 0)
+	var phase: float = loop.get("heard_phase", 0.0)
 	var step := 30.0
 	var x0 := box.get_center().x - step * (per_bar - 1) * 0.5
 	var cy := box.position.y + 152.0

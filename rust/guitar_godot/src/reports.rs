@@ -40,9 +40,6 @@ impl GuitarNode {
 
     pub(super) fn emit_loop_status(&mut self, status: LoopStatus) {
         match status {
-            LoopStatus::CountIn { slot } => self.emit_loop("count_in", Some(slot), 0, ""),
-            LoopStatus::Recording { slot } => self.emit_loop("recording", Some(slot), 0, ""),
-            LoopStatus::Recorded { slot, bars } => self.emit_loop("recorded", Some(slot), bars, ""),
             LoopStatus::Playing { slot } => self.emit_loop("playing", Some(slot), 0, ""),
             LoopStatus::Queued { slot } => self.emit_loop("queued", Some(slot), 0, ""),
             LoopStatus::Stopped => self.emit_loop("stopped", None, 0, ""),

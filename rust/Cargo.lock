@@ -352,6 +352,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpal_duplex"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "jni-sys 0.4.1",
+ "libc",
+ "ndk-context",
+ "rtrb",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -420,6 +432,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "dsp"
+version = "0.1.0"
+dependencies = [
+ "assert_no_alloc",
+ "hound",
+ "realfft",
+ "song_parts",
 ]
 
 [[package]]
@@ -570,16 +592,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fx"
-version = "0.1.0"
-dependencies = [
- "assert_no_alloc",
- "hound",
- "realfft",
- "song_parts",
-]
-
-[[package]]
 name = "gdextension-api"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -691,13 +703,11 @@ name = "guitar_pal"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "cpal",
- "fx",
+ "cpal_duplex",
+ "dsp",
  "hound",
- "jni-sys 0.4.1",
  "libc",
  "mq-bridge",
- "ndk-context",
  "rtrb",
  "rubato",
  "serde",

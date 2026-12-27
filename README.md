@@ -2,6 +2,8 @@
 
 An Android and macOS guitar looper with reverb, echo and a display for notes, chords and tempo.
 
+<img src="docs/demo.webp" width="300" alt="Setting the metronome, recording a phrase to the click, which becomes a loop, adding a layer, playing the song and changing the effects">
+
 ## First session
 
 1. Build with the [commands below](#build). Allow microphone access for recording. Start at low volume.
@@ -29,21 +31,36 @@ On the phone, the microphone may reach the loudspeaker for up to two seconds aft
 
 | Component | Responsibility |
 |---|---|
-| `rust/fx` | DSP, analysis, sample clock and loop processing. No device or network access. |
-| `rust/song_parts` | Finds the parts of a song file: a library for the import, and a command line tool that also marks them in Ableton Live Sets. Also holds the chord and onset detection that `fx` uses. |
-| `rust/guitar_pal` | Device audio, recording, song storage, mq-bridge routes. |
+| `rust/dsp` | DSP, analysis, sample clock and loop processing. No device or network access. |
+| `rust/song_parts` | Finds the parts of a song file: a library for the import, and a command line tool that also marks them in Ableton Live Sets. Also holds the chord and onset detection that `dsp` uses. |
+| `rust/cpal_duplex` | Microphone in, sound out, with little delay and without crackles, on top of cpal. Knows nothing of this app, see its [README](rust/cpal_duplex/README.md). |
+| `rust/guitar_pal` | Ties them together: recording, song storage, mq-bridge routes. Start reading at `src/lib.rs`, which lists the modules, and `src/engine.rs`. |
 | `rust/guitar_godot` | Godot extension. Exposes controls and events. |
 | `godot/` | Pedal, part buttons, settings and arrangements, analyzer and dial. |
 
 The audio callbacks run the microphone through the clean stage, looper and effects. Local
 mq-bridge topics carry controls, reports and a separate microphone copy for analysis.
 
+What happens from **Record** to the loop that plays:
+
+```text
+Record ─► guitar_godot ─► [fx.control] Command::Take ─► guitar_pal::record_trigger (own thread)
+                                                          │ copies what was played out of the looper's ring
+                                                          │ dsp::repeat finds tempo, passes and the loop
+                                                          ▼
+          Godot ◄─ [loop.status] ◄─ loop_control ─► dsp::looper (audio thread) plays it on in time
+```
+
+The looper (`dsp::looper`) always keeps the last minutes in its ring; a tap on **Record** only marks a place in it.
+
 ## Build
 
 ```sh
-./build.sh test      # all tests; `cd rust && cargo test -p fx` for the DSP only (seconds)
+./build.sh test      # the quick tests, for every change; `cd rust && cargo test -p dsp` for the DSP only (seconds)
+./build.sh test-all  # all tests, for changes to looper, recording or audio and before a merge; CI runs these
 ./build.sh test-ui   # the screens only: dialogs fit a phone, buttons work (seconds, needs Godot)
-./build.sh test-app  # the whole app without a window: presses every control and measures the sound (needs Godot)
+./build.sh test-app  # the whole app without a window: presses every control and measures the sound (needs Godot);
+                     # `ONLY=fine_cut,trim` in front runs only these parts
 ./build.sh demo      # renders build/demo-*.wav from synthetic chords, to listen to
 ./build.sh godot     # macOS: builds the extension and starts the app
 ./build.sh desktop   # packs the app for this computer in build/: macOS arm64, Linux or Windows x86_64 (Git Bash)
@@ -51,8 +68,8 @@ mq-bridge topics carry controls, reports and a separate microphone copy for anal
 ./build.sh log       # Android logcat of the app
 ```
 
-Own recordings: `cd rust && cargo run --release -p fx --example render -- in.wav out.wav --reverb_mix 0.4 --room 0.7`
-(knobs: `fx::params::KNOBS`).
+Own recordings: `cd rust && cargo run --release -p dsp --example render -- in.wav out.wav --reverb_mix 0.4 --room 0.7`
+(knobs: `dsp::params::KNOBS`).
 
 Needs Godot 4.7, its export templates for `desktop` and `install`, and for Android cargo-ndk and the NDK
 (`ANDROID_NDK_HOME`). Linux also needs `libasound2-dev`.
@@ -92,10 +109,14 @@ After a strum, notes wait 64 ms and chords 256 ms, until their frame holds only 
 ## Looper
 
 Up to eight named parts share a bar grid. The first automatic recording establishes the tempo.
-For manual timing choose a fixed tempo and meter in settings. A new part always takes the tempo of the parts there are;
+The time signature is chosen in the settings or in the metronome. A new part always takes the tempo of the parts there are;
 to play them all faster or slower, see [the metronome](#tuner-and-metronome).
 **Done** automatically cuts the take and starts playback. Use **Trim…** to adjust the first and last
 bar of the latest take. **Apply and play** auditions the new range, and the suggested cut can be restored.
+**Fine cut …** in the same dialog moves the start and the end to the millisecond: roughly on the picture of the whole
+take, then closely around one of them, by dragging or in steps. Both snap to where strings were struck unless
+**Snap to strikes** is off, and **▶ Play seam** plays the passage from the end into the start. The first part may get
+any length, its tempo follows; for later ones the length stays whole bars and the end follows the start.
 **Undo** takes back the last deleted part, retake or trim, one step; pressing it again after a retake or
 trim returns the newer version. Without one of these, it takes the newest layer off. It is forgotten when another song is opened or the app is closed.
 Hold a part to set its volume or to export it as WAV; **Songs** exports the whole song in its order.
@@ -123,39 +144,53 @@ delay if it isn't known; without it, layers from Bluetooth headphones come late.
 Headphones play late; Bluetooth ones by a few hundred ms. **Measure the sound delay** plays five short tones
 while you hold one earphone to the microphone (over the loudspeaker: just keep quiet), and finds how late they arrive (up to 1 s). The app asks for it
 when headphones without a value are connected, and for the loudspeaker while the metronome is on, and keeps the value for each pair of output and microphone;
-**Measure …** in the settings does it again. Tones not heard clearly give no value. Layers and what is recorded
-after a count-in are moved by it.
+**Measure …** in the settings does it again. Tones not heard clearly give no value. Layers and
+what the metronome says of your timing are moved by it. Parts recorded with the metronome are moved by it too, to go on with the clicks; without it,
+they need no delay and play on where they were heard.
+
+Bluetooth changes its delay now and then. The app can't hear that, but the output reports how late it is. When that has
+moved by more than 15 ms since the measuring, the app says so and offers to measure again. It doesn't correct
+the value by itself, and headphones that report nothing, or something wrong, go unnoticed.
 
 ### Tuner and metronome
 
 **Tuner** finds the string you play (standard tuning, E A D G B E) and shows how many cents it is off; green is
 within 5 cents.
 
-**Metronome** clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots. The first part
-recorded with it takes its tempo; after that it
-starts at the tempo of the parts. While nothing plays you can still set it to practise; as soon as a part plays or is
+**Metronome** clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots. The time signature goes from 2/4 to 7/4. The first part
+recorded with it takes its tempo and time signature; after that it
+starts at those of the parts. The clicks stay where they are when the part begins to loop, and what you played a little
+late or early stays so; only a part that starts clearly beside a click takes the clicks along. While nothing plays you can still set it to practise; as soon as a part plays or is
 recorded, it goes back to theirs. **Play the parts at … BPM** takes all parts along to the tempo set, at the same
 pitch, from half to double the tempo they were recorded at; layers become part of their loop, and Undo starts anew. As
 long as the app stays open, going back brings the original recording back. Over the loudspeaker the click is silent while
 the microphone records, so it is never in the recording, and the dots go on. With headphones it stays audible.
 The effects and the volume leave the click as it is.
 
-Play along, and each beat's dot shows whether you are in time: green within 20 ms, yellow-green a little late,
-yellow late (over 45 ms), brown a little early, orange early. What you play between the beats is not judged. This
-needs the sound delay measured once, and over the loudspeaker it pauses while a loop plays.
+Play along, and every strike is a mark that rises through a lane: left of the middle is early, right is late. To be
+always a little late or early is a style, not a mistake: the green band moves to where your strikes gather, and only
+strikes beside it turn yellow (over 20 ms) or orange (over 45 ms). Beats and the eighths between them have a place of
+their own, so a swing is fine too; when you play only offbeats, band and words are about those. Above them stands what it amounts to, e.g. "Steady, laid back: 18 ms behind the beat",
+or that you are slowing down or speeding up against the click. This needs the sound delay measured once, and over the
+loudspeaker it pauses while a loop plays.
 
 ### Microphone
 
 **Microphone** in the settings (⚙) lists the connected microphones. On Android these are the built-in one, the one at
 the back of the phone, USB and headset; on a computer the system's default and every input by name. With more than
-one, **Mic: …** under the title goes on to the next. A headset's microphone is not used unless chosen. On Android,
+one, **Mic: …** above the parts goes on to the next. A headset's microphone is not used unless chosen. On Android,
 Bluetooth microphones are left out, as they come only in call quality.
 
 The same commands go to `fx.control` as JSON, slots by name:
 
 | `kind` | Fields |
 |---|---|
-| `loop` | `action`: `record` (again: end the take), `play`, `clear`, `stop`, `reset`; `slot` (not for `stop`, `reset`) |
+| `take` | none; records, again: finds the loop and plays it |
+| `retake` | `slot` (an index); records that part again |
+| `take_length` | `bars`; another length the last take offered |
+| `trim_take` | `slot` (an index), `start`, `end` in bars |
+| `cut_take` | `slot` (an index), `start`, `end` in frames of the last take; `take` (optional): its number, refused if there is another one by now |
+| `loop` | `action`: `play`, `clear`, `stop`, `reset`; `slot` (not for `stop`, `reset`) |
 | `undo` | none; takes back the last delete, retake or trim, else the newest layer |
 | `redo` | none; puts the layer back |
 | `layer` | none; records over the part that plays, again: done |
@@ -165,9 +200,16 @@ The same commands go to `fx.control` as JSON, slots by name:
 | `part_volume` | `slot`, `gain` (1 = as recorded) |
 | `stop_fade` | `seconds`; 0 stops at once |
 
-`loop.status` reports `count_in`, `recording`, `recorded` (`bars`), `playing`, `queued`, `stopped`,
-`cleared`, `restored` (`bars`) and `layers` (`layers`), all with `slot` (an index into the names), plus `tempo`,
-`retiming`, `retimed` (`bpm`) and `refused` (`why`: empty, busy, tempo, range, slot, speaker). `Guitar::loop_state` gives the bar and the beat for every UI frame.
+`loop.status` reports, by `kind`:
+
+- about one part, with its `slot` (an index into the names): `took`, `playing`, `queued`, `cleared`, `loaded` and
+  `restored` (`bars`), `layers` (`layers`)
+- about a take on its way, without a `slot`: `listening`, `hearing` (`bars`, `passes`, `bpm`), `cutting`, `missed`
+  (`why`: silence, full, busy, reset)
+- about all parts, without a `slot`: `stopped`, `tempo` (`bpm`, `beats_per_bar`), `retiming`, `retimed` (`bpm`)
+- `refused` (`why`: empty, busy, tempo, range, slot, speaker, take), whose `slot` is null when it is not about one part
+
+`Guitar::loop_state` gives the bar and the beat for every UI frame.
 
 ### Pedal
 

@@ -32,6 +32,27 @@ class FakeGuitar extends Node:
 	func take() -> void: calls.append(["take"])
 	func loop_command(command: String, name: String) -> void: calls.append([command, name])
 	func trim_take(slot: int, first: int, last: int) -> void: calls.append(["trim", slot, first, last])
+	## 20 s at 1000 frames a second; a bar is 2 s.
+	var cut := {"take": 7, "frames": 20000, "rate": 1000.0, "start": 2000, "end": 10000, "free": true}
+	func fine_cut(_slot: int) -> Dictionary: return cut
+	func fine_cut_strikes(_slot: int) -> PackedInt32Array: return [2000, 2500, 3010, 9500, 10000]
+	var gone := false
+	## [from, to, points] of the last wave.
+	var waved := []
+	func fine_cut_wave(_slot: int, from: int, to: int, points: int) -> PackedFloat32Array:
+		waved = [from, to, points]
+		var wave := PackedFloat32Array()
+		wave.resize(points)
+		return wave
+	func fine_cut_plan(_slot: int, start: int, end: int) -> Dictionary:
+		var bars := maxi(roundi((end - start) / 2000.0), 1)
+		if gone or (cut.free and end > 20000) or end - start < 1000:
+			return {}
+		return {"start": start, "end": end if cut.free else start + 2000 * bars, "bars": bars, "bpm": 120.0}
+	func cut_take(slot: int, start: int, end: int, take: int) -> void: calls.append(["cut", slot, start, end, take])
+	func play_seam(slot: int, start: int, end: int) -> bool:
+		calls.append(["seam", slot, start, end])
+		return true
 
 
 ## The songs on disk, with an arrangements.cfg that can't be written.
@@ -86,6 +107,13 @@ func _dropouts() -> void:
 	_check(tells.call(func(_s: int) -> bool: return true), "dropouts all the time are too many")
 	_check(not tells.call(func(s: int) -> bool: return s < 3), "those at the start don't count")
 	_check(not tells.call(func(s: int) -> bool: return s % 5 == 0), "nor do single ones")
+	var larger := preload("res://dropouts.gd").larger
+	_check(larger.call(192, 192) == 384, "twice as large next")
+	_check(larger.call(256, 192) == 384, "also when the device made it 256")
+	_check(larger.call(192, 384) == 0, "asked for already, from the next start on")
+	_check(larger.call(128, 384) == 0, "the device takes no more")
+	_check(larger.call(384, 384) == 0 and larger.call(512, 192) == 0, "large enough")
+	_check(larger.call(0, 192) == 0, "the platform chooses")
 
 
 func _import_dialog() -> void:
@@ -112,7 +140,7 @@ func _part_menu() -> void:
 	var menu: AcceptDialog = preload("res://part_menu.gd").new()
 	menu.setup(_guitar)
 	root.add_child(menu)
-	var open := func() -> void: menu.open(2, "Riff", 1.0, 100.4, 8, 0)
+	var open := func() -> void: menu.open(2, "Riff", 1.0, 100.4, true, 0)
 	await _fits("Part", menu, open)
 	await _press(menu, open, "Chorus", menu.name_changed, [2, "Chorus"])
 	await _press(menu, open, "OK", menu.name_changed, [2, "Riff"])
@@ -124,15 +152,15 @@ func _part_menu() -> void:
 	menu.tempo_chosen.connect(func(slot: int, bpm: int) -> void: tempos.append([slot, bpm]))
 	menu._retime.pressed.emit()
 	_check(tempos == [[2, 105]] and not menu.visible, "the tempo chosen: %s" % [tempos])
-	menu.open(2, "Riff", 1.0, 100.4, 8, 1)
+	menu.open(2, "Riff", 1.0, 100.4, true, 1)
 	_check(menu._trim.disabled and menu._trim.text.contains("layers"), "a part with layers can't be trimmed")
 	await _press(menu, open, "↻ Record again", menu.retake, [2])
 	await _press(menu, open, "✕ Delete", menu.delete, [2])
 	await _press(menu, open, "Export as WAV …", menu.export, [2])
 	var volumes := []
 	menu.volume.connect(func(slot: int, gain: float) -> void: volumes.append([slot, gain]))
-	menu.open(2, "Riff", 0.02, 100.4, 1, 0)
-	_check(menu._trim.disabled, "one bar can't be trimmed")
+	menu.open(2, "Riff", 0.02, 100.4, false, 0)
+	_check(menu._trim.disabled, "one bar without its take can't be trimmed")
 	_check(volumes.is_empty(), "opening a part leaves its volume: %s" % [volumes])
 	menu._volume.value = 0.5
 	_check(volumes == [[2, 0.5]], "the slider sets the volume: %s" % [volumes])
@@ -195,13 +223,14 @@ func _other_dialogs() -> void:
 	latency.free()
 
 	var trim: ConfirmationDialog = preload("res://trim_dialog.gd").new()
-	trim.setup(_guitar, 2, "Riff", 0, 4, 8, 4, false)
+	trim.setup(_guitar, 2, "Riff", 0, 4, 8, 4)
 	root.add_child(trim)
 	await _fits("Trim", trim, func() -> void: trim.popup_centered_clamped(Vector2i(640, 350), 0.95))
 	trim.popup_centered_clamped(Vector2i(640, 350), 0.95)
 	_guitar.calls.clear()
 	_button(trim, "Apply and play").pressed.emit()
 	_check(_guitar.calls == [["trim", 2, 0, 4]], "Apply and play trims: %s" % [_guitar.calls])
+	await _fine_cut()
 
 	var tuner: AcceptDialog = preload("res://tuner_dialog.gd").new()
 	tuner.setup(_guitar)
@@ -226,9 +255,124 @@ func _other_dialogs() -> void:
 	for at in [0, 5000, 5600, 6200, 6800]:
 		metronome.tap(at)
 	_check(chosen == [100.0], "four taps 0.6 s apart are 100 BPM: %s" % [chosen])
-	for late in [[0.0, "IN_TIME"], [30.0, "BIT_LATE"], [80.0, "LATE"], [-30.0, "BIT_EARLY"], [-80.0, "EARLY"]]:
-		_check(metronome.color_of(late[0]) == metronome.get(late[1]), "%s ms: %s" % late)
 	metronome.free()
+	_timing_lane()
+
+
+func _fine_cut() -> void:
+	var cut := func(free: bool) -> ConfirmationDialog:
+		_guitar.cut.free = free
+		_guitar.calls.clear()
+		var dialog: ConfirmationDialog = preload("res://fine_cut.gd").new()
+		dialog.setup(_guitar, 2, "Riff", _guitar.cut)
+		root.add_child(dialog)
+		return dialog
+	var fine: ConfirmationDialog = cut.call(true)
+	var open := func() -> void: fine.popup_centered_clamped(Vector2i(680, 900), 0.95)
+	await _fits("Fine cut", fine, open)
+	open.call()
+	await process_frame
+	var x := func(frame: int) -> float: return fine._take.size.x * frame / 20000.0
+	fine._drag_take(x.call(2700), 0.0)
+	_check([fine._start, fine._end, fine._at_end] == [2500, 10000, false], "the start snaps to a strike: %s" % fine._start)
+	fine._drag_take(x.call(9300), 0.0)
+	_check([fine._start, fine._end, fine._at_end] == [2500, 9500, true], "the end is nearer: %s" % fine._end)
+	_button(fine, "+ 10 ms").pressed.emit()
+	_check(fine._end == 9510, "10 ms later: %s" % fine._end)
+	fine._drag_close(0.0, 0.1 * fine._close.size.x)
+	_check(fine._end == 9450, "the sound pulled to the right: the end is earlier: %s" % fine._end)
+	_button(fine, "Start").pressed.emit()
+	fine._snap.button_pressed = false
+	fine._drag_take(x.call(2700), 0.0)
+	_check(absi(fine._start - 2700) < 40, "without snapping it is where the finger is: %s" % fine._start)
+	fine._move_to(9400)
+	_check(absi(fine._start - 2700) < 40, "a loop too short is not taken: %s" % fine._start)
+	_button(fine, "▶ Play seam").pressed.emit()
+	_button(fine, "Apply and play").pressed.emit()
+	_check(_guitar.calls == [["seam", 2, fine._start, 9450], ["cut", 2, fine._start, 9450, 7]], "%s" % [_guitar.calls])
+
+	fine = cut.call(false)
+	fine._move_to(2510)
+	_check([fine._start, fine._end] == [2510, 10510], "whole bars: the end comes along: %s %s" % [fine._start, fine._end])
+	_check(_button(fine, "End").disabled, "nor is the end moved alone")
+	fine._move_to(-5)
+	_check(fine._start == 2510, "nothing before the take: %s" % fine._start)
+	var ok: Button = fine.get_ok_button()
+	fine._move_to(13000)
+	_check(fine._end == 21000 and not ok.disabled, "whole bars may end after the take: %s" % fine._end)
+	_guitar.gone = true
+	fine._show()
+	_check(ok.disabled, "the take is gone")
+	_guitar.gone = false
+	fine._show()
+	_check(not ok.disabled, "a cut that can be played can be applied")
+	fine.canceled.emit()
+
+	fine = cut.call(true)
+	fine.popup_centered_clamped(Vector2i(680, 900), 0.95)
+	for at in [[100, 0, 400], [10000, 9700, 10300], [19900, 19600, 20000]]:
+		fine._start = at[0]
+		_guitar.waved = []
+		fine._close.queue_redraw()
+		await process_frame
+		await process_frame
+		var points := int(fine._close.size.x * (at[2] - at[1]) / 600.0)
+		_check(_guitar.waved == [at[1], at[2], points], "the sound around %d keeps its scale: %s" % [at[0], _guitar.waved])
+	fine.canceled.emit()
+
+
+## Strikes as players play them, at 120 BPM.
+func _timing_lane() -> void:
+	var played := func(strikes: Array, offbeats := []) -> Control:
+		var lane: Control = preload("res://timing_lane.gd").new()
+		for i in strikes.size():
+			lane.strike(strikes[i], false, 500.0)
+			if i < offbeats.size():
+				lane.strike(offbeats[i], true, 500.0)
+		return lane
+	var scatter := [4, -9, 6, 12, -5, -12, 8, -3, 10, -7, 2, -11]
+	for case in [
+		[scatter, "Steady, on the beat"],
+		[scatter.map(func(ms: int) -> int: return ms + 30), "Steady, laid back: 3# ms behind the beat"],
+		[scatter.map(func(ms: int) -> int: return ms - 30), "Steady, pushing: #"],
+		[scatter.map(func(ms: int) -> int: return ms * 5), "Uneven, "],
+		[range(12).map(func(i: int) -> int: return scatter[i] + 6 * i), "Slowing down"],
+		[range(12).map(func(i: int) -> int: return scatter[i] - 6 * i), "Speeding up"],
+		[[0, 0, 0], "Play to the click"],
+	]:
+		var lane: Control = played.call(case[0])
+		_check(lane.verdict().begins_with(case[1].get_slice("#", 0)), "%s: %s" % [case[1], lane.verdict()])
+		lane.free()
+	var lane: Control = played.call(scatter.map(func(ms: int) -> int: return ms + 30),
+		scatter.map(func(ms: int) -> int: return ms + 70))
+	_check(lane.strike(33.0, false, 500.0) == lane.IN_TIME, "late as always is in time")
+	_check(lane.strike(0.0, false, 500.0) == lane.BESIDE, "on the beat is early for this player")
+	_check(lane.strike(-60.0, false, 500.0) == lane.FAR, "far beside")
+	_check(lane.strike(75.0, true, 500.0) == lane.IN_TIME, "the eighths swing as they did")
+	_check(lane.strike(115.0, true, 500.0).a < 0.5, "between the eighths nothing is judged")
+	lane.free()
+	lane = preload("res://timing_lane.gd").new()
+	for ms in scatter:
+		lane.strike(ms + 30.0, true, 500.0)
+	_check(lane.verdict().begins_with("Steady, laid back") and lane.verdict().ends_with("behind the offbeat"),
+		"only offbeats: " + lane.verdict())
+	lane.clear()
+	for i in lane.ENOUGH:
+		_check(lane.verdict() == lane.WAITING, "too few offbeats: %d" % i)
+		lane.strike(30.0, true, 500.0)
+	_check(lane.verdict() == "Steady, laid back: 30 ms behind the offbeat", "enough offbeats: " + lane.verdict())
+	lane.free()
+	lane = preload("res://timing_lane.gd").new()
+	for k in 60:
+		var eighths := roundi(k * 510.0 / 250.0)
+		lane.strike(k * 510.0 - eighths * 250.0, eighths % 2 == 1, 500.0)
+		_check(k % 50 < 12 or lane.verdict().begins_with("Slowing down") or lane._shown().size() < 8,
+			"always slower, strike %d: %s" % [k, lane.verdict()])
+	lane.advance(4.0, 0.1)
+	_check(lane._marks.is_empty(), "marks go after four bars")
+	lane.advance(0.0, 7.0)
+	_check(lane.verdict() == lane.WAITING, "after a pause it starts anew")
+	lane.free()
 
 
 func _one_key_at_a_time(settings: AcceptDialog) -> void:

@@ -1,21 +1,21 @@
-//! What happens to every block of microphone, whatever drives it: the clean `fx::Chain::front`, the looper (it
-//! records that clean signal and adds the loops), `fx::Chain::back` with the effects on both, and on top the
+//! What happens to every block of microphone, whatever drives it: the clean `dsp::Chain::front`, the looper (it
+//! records that clean signal and adds the loops), `dsp::Chain::back` with the effects on both, and on top the
 //! metronome and a finished song to play along with. The display gets pairs in mono: the microphone as the front left it, so the
-//! flower follows the playing even when it isn't heard, and the result. The cpal output callback (`duplex.rs`)
+//! flower follows the playing even when it isn't heard, and the result. The output callback of `cpal_duplex`
 //! and the emulated device (`memory.rs`) both run it, so a test on the emulator runs the same code as the phone.
 
 use std::sync::Arc;
 
-use fx::backing::Backing;
-use fx::looper::{LoopState, Looper};
-use fx::{Chain, Params};
+use dsp::backing::Backing;
+use dsp::looper::{LoopState, Looper};
+use dsp::{Chain, Params};
 
-use crate::backing::BackingAudio;
-use crate::latency::LatencyAudio;
-use crate::looper::LoopAudio;
+use crate::backing_control::BackingAudio;
+use crate::latency_control::LatencyAudio;
+use crate::loop_control::LoopAudio;
 
 /// The largest block `run` takes at once.
-pub const MAX_FRAMES: usize = 4096;
+pub use cpal_duplex::MAX_FRAMES;
 
 pub struct Process {
     chain: Chain,

@@ -1,7 +1,7 @@
 # Roadmap
 
 Guitar Pal today is an effect, a listener and a looper. The effect has reverb and echo. The
-listener detects notes, chords and the beat (`fx::listen`, published on `music.events`). The looper has named
+listener detects notes, chords and the beat (`dsp::listen`, published on `music.events`). The looper has named
 loops on a bar grid. The goal is a companion on the phone:
 - a guess at the next chord;
 - slips noticed and fixed in the next pass;
@@ -10,7 +10,7 @@ loops on a bar grid. The goal is a companion on the phone:
 
 These rules hold throughout:
 - The code stays MIT OR Apache-2.0.
-- Pure logic goes in `rust/fx` and can be tested without devices, threads or mq-bridge.
+- Pure logic goes in `rust/dsp` and can be tested without devices, threads or mq-bridge.
 - Adapters (topics, threads) go in `rust/guitar_pal`.
 - Every new kind of event is JSON on an mq-bridge topic, like `music.events`.
 
@@ -29,8 +29,6 @@ Removed on 2026-12-23, by decision and not to be brought back without a new one:
 Collected on 2026-12-23. Nothing here is scheduled or decided yet.
 
 Simpler code:
-- Two ways to record: the normal one, and "count-in, then whole bars" with its own logic. Remove the second one if
-  nobody uses it (to be decided first).
 - Split `godot/main.gd`, which runs the whole main screen in almost 900 lines.
 - Three counters track "changed since" (`Desk::generation`, `slot_edits`, `slot_revision`): check whether one is enough.
 - Edit, Retake and Delete exist twice, as buttons and in the menu on a long press.
@@ -49,6 +47,8 @@ Limits of layers:
 
 To check on real hardware:
 - Layers with a real guitar and headphones, and the measured delay over Bluetooth.
+- Whether the phone's Bluetooth output reports its delay, and how it moves (`Stats::output_latency`).
+- The latency of the phone from microphone to headphones, against `Duplex::latency_ms`.
 - A real foot pedal.
 - The microphone switch on the phone: headphones on and off, then unplugged while a loop plays.
 
@@ -56,7 +56,7 @@ To check on real hardware:
 
 | Phase | Content | Value | Effort |
 |---|---|---|---|
-| 1 ✓ | Bar grid (`fx::clock`), looper with named loops (`fx::looper`), called up by button, timeline in the UI | high | medium |
+| 1 ✓ | Bar grid (`dsp::clock`), looper with named loops (`dsp::looper`), called up by button, timeline in the UI | high | medium |
 | 4 | DAW and accompaniment (below) | medium | medium |
 | 5 | Harmony model (Chordonomicon) and song form (below) | medium-high | medium-high |
 | 6 | Slips (below) | medium | medium |
@@ -80,7 +80,7 @@ The training pipeline lives in `training/` and uses Python with uv.
 
 Data preparation:
 - a parser and a key estimate;
-- key-relative tokens on the vocabulary of `fx::chord::Quality`.
+- key-relative tokens on the vocabulary of `song_parts::chord::Quality`.
 
 Models:
 - baselines: Markov chains of order 1-3, and music-theory rules;

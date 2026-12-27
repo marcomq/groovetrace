@@ -5,7 +5,7 @@ const Ui = preload("res://ui.gd")
 const KeyButton = preload("res://key_button.gd")
 const Pedal = preload("res://pedal.gd")
 const Stepper = preload("res://stepper.gd")
-const METERS := [2, 3, 4, 5, 6, 7]
+const METERS := preload("res://settings.gd").METERS
 ## The app's settings, only read here; `changed` asks to set one.
 var _settings: Dictionary
 var _controls := {}
@@ -57,8 +57,7 @@ func setup(settings: Dictionary) -> void:
 	_controls.max_bpm.value_changed.connect(func(v: int) -> void:
 		_controls.min_bpm.value = mini(_controls.min_bpm.value, v))
 
-	_check(box, "fallback", "Fallback: count-in, then whole bars")
-	_number(box, "Metronome, count-in", "bpm", 40, 240)
+	_number(box, "Metronome", "bpm", 40, 240)
 	_number(box, "Longest recording", "take_minutes", 1, 30, "%d min")
 	Ui.label(box, "Uses 23 MB of memory per minute. Of a longer take, only the end is kept.", 20)
 

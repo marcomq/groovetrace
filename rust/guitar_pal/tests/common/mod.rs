@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use guitar_pal::audio::{self, AudioOptions};
-use guitar_pal::looper::{LoopAction, LoopStatus};
+use guitar_pal::loop_control::{LoopAction, LoopStatus};
 use guitar_pal::{Command, Guitar, Params};
 use mq_bridge::get_or_create_channel;
 use mq_bridge::models::MemoryConfig;

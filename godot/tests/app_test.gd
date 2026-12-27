@@ -4,7 +4,7 @@ extends "res://tests/app_driver.gd"
 ## check early without failing the program.
 
 const Settings = preload("res://settings.gd")
-const Metronome = preload("res://metronome.gd")
+const TimingLane = preload("res://timing_lane.gd")
 const Stepper = preload("res://stepper.gd")
 const G := [98.0, 146.8, 196.0, 246.9]
 const D := [146.8, 220.0, 293.7, 370.0]
@@ -36,8 +36,8 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	await _start()
-	var parts: Array[Callable] = [_live_guitar, _faders, _tuner, _metronome, _first_part, _trim, _delete_undo_retake, _layers, _names,
-			_next_part, _part_menu, _edit_cut_and_tempo, _order, _songs, _import, _playing_settings, _pedal, _restart, _take_settings,
+	var parts: Array[Callable] = [_live_guitar, _faders, _tuner, _metronome, _first_part, _trim, _fine_cut, _delete_undo_retake, _layers,
+			_names, _next_part, _part_menu, _edit_cut_and_tempo, _order, _songs, _import, _playing_settings, _pedal, _restart, _take_settings,
 			_latency, _mics, _defaults]
 	var names := parts.map(func(part: Callable) -> String: return part.get_method().trim_prefix("_"))
 	var only := Array(OS.get_environment("ONLY").split(",", false)).map(
@@ -122,6 +122,12 @@ func _until_done(input: PackedFloat32Array) -> int:
 	return app._loop.playing
 
 
+## Whether the first part has been cut to `bars` since this call. "took" comes last and makes the buttons anew.
+func _cut_to(bars: int) -> Callable:
+	var before := _took
+	return func() -> bool: return _took > before and app._bars(0) == bars and app._loop.playing == 0
+
+
 func _no_parts() -> bool:
 	return app._song.order.is_empty()
 
@@ -155,8 +161,9 @@ func _fader(knob: String, value: float) -> void:
 	await slide(app._effects._faders[knob], knob, value)
 
 
-## Opened, all effects are on the screen, and a finger beside the faders doesn't scroll them away.
+## With the metronome above them they are too much for one screen. Opened, all effects are in view, and a finger beside the faders doesn't scroll them away.
 func _effects_in_view() -> void:
+	await _metronome_on(true)
 	await _effects_close()
 	app._pedal_scroll.scroll_vertical = 0
 	await _effects_open()
@@ -173,6 +180,8 @@ func _effects_in_view() -> void:
 	await frames(2)
 	await _swipe(app._msg.get_global_rect().get_center(), Vector2(0, -150))
 	check(page.scroll_vertical > 0, "elsewhere a swipe scrolls the page")
+	await _metronome_on(false)
+	await fade_away()
 
 
 func _swipe(from: Vector2, by: Vector2) -> void:
@@ -243,6 +252,12 @@ func _metronome() -> void:
 	await press(tempo._plus, "hold +", func() -> bool: return tempo.value > 122, 1.0)
 	await _step(tempo, 120)
 	check(await until(_is("bpm", 120.0)), "− and + set the tempo: %s" % app._loop.bpm)
+	var meter: OptionButton = app._metronome._meter
+	for beats in [3, 4]:
+		await press(meter, "Time signature", _shown(meter.get_popup()))
+		await _choose(meter.get_popup(), "%d/4" % beats)
+		check(await until(_is("beats_per_bar", beats)), "%d/4: %s" % [beats, app._loop.beats_per_bar])
+		check(app._settings.beats_per_bar == beats and meter.text == "%d/4" % beats, "it is kept and shown: " + meter.text)
 	await _plug(false)
 	await press(app._rec, "● Record", func() -> bool: return app._take == "listening")
 	await hear(0.5)
@@ -250,36 +265,64 @@ func _metronome() -> void:
 	check(app._metronome._tap.disabled, "the tempo stays while recording")
 	await _until_done(times(_verse, 2.1))
 	check(absf(app._loop.bpm - 120.0) < 0.01, "the part has the metronome's tempo: %s" % app._loop.bpm)
+	check(app._metronome._meter.disabled, "the time signature is that of the part")
 	await _metronome_on(false)
 	await _plug(null)
 	await _delete_all()
 
 
-## Strikes that come a little later against each beat than the one before: the dots go through all the colours.
+## Strikes a little slower than the click are marked in all the colours; steady ones beside the beat are in time.
 func _in_time() -> void:
 	check(await until(func() -> bool: return app._measure_button.visible), "it asks to measure over the speaker too")
-	var strikes := PackedFloat32Array()
-	strikes.resize(60 * RATE / 2)
-	for k in 55:
-		for i in 1000:
-			strikes[int(k * 0.51 * RATE) + i] = 0.4 * exp(-i / 200.0) * sin(TAU * 3000.0 * i / RATE)
+	var strikes := _strikes(0.51, 55)
+	var lane: Control = app._metronome._lane
 	for known in [false, true]:
 		if known:
 			app._latency[app._route] = 0.0
 		var before: int = app._loop.strikes
 		var seen := {}
+		var said := {}
 		guitar.player_play(strikes)
 		await until(func() -> bool:
-			var ms: float = app._loop.strike_ms
-			var mark: Color = app._metronome._marks[app._loop.strike_beat]
-			if app._loop.strikes != before and mark.a > 0.9:
-				seen[Color(mark, 1.0)] = ms
-				check(Color(mark, 1.0) == Metronome.color_of(ms), "%.0f ms beside the beat: %s" % [ms, mark])
-			return seen.size() == 5 or app._loop.strikes >= before + (50 if known else 10), 20.0)
+			for mark in lane._marks:
+				seen[mark[1]] = mark[0]
+			said[lane.verdict().get_slice(":", 0)] = true
+			return app._loop.strikes >= before + (45 if known else 10), 20.0)
 		check(app._loop.strikes > before, "it hears the strikes")
-		check(seen.size() == (5 if known else 0), "delay known: %s, colours: %s" % [known, seen])
+		check(lane.visible == known and seen.has(TimingLane.FAR) == known, "delay known: %s, colours: %s" % [known, seen])
+		check(not known or said.has("Slowing down against the click"), "slower than the click: %s" % [said.keys()])
 		guitar.player_play(PackedFloat32Array([0.0]))
+	await _laid_back()
+	await _metronome_on(false)
+	check(lane.verdict() == TimingLane.WAITING and lane._marks.is_empty(), "hidden, it forgets the strikes")
+	await _metronome_on(true)
 	app._latency.erase(app._route)
+
+
+func _strikes(every: float, count: int) -> PackedFloat32Array:
+	var sound := PackedFloat32Array()
+	sound.resize(int(count * every * RATE) + RATE)
+	for k in count:
+		for i in 1000:
+			sound[int(k * every * RATE) + i] = 0.4 * exp(-i / 200.0) * sin(TAU * 3000.0 * i / RATE)
+	return sound
+
+
+## A strike 30 ms after each beat.
+func _laid_back() -> void:
+	var before: int = app._loop.strikes
+	guitar.player_play(_strikes(0.5, 39))
+	await until(func() -> bool: return app._loop.strikes >= before + 3)
+	var late: float = app._loop.strike_ms + (250.0 if app._loop.strike_offbeat else 0.0)
+	guitar.set_knob("latency_ms", fposmod(late - 30.0, 500.0))
+	before = app._loop.strikes
+	await until(func() -> bool: return app._loop.strikes >= before + 25, 10.0)
+	var lane: Control = app._metronome._lane
+	var said: String = lane.verdict()
+	check(said.begins_with("Steady, laid back") and absi(said.to_int() - 30) < 5, "30 ms late: " + said)
+	check(lane._marks.back()[1] == TimingLane.IN_TIME, "always as late is in time")
+	guitar.player_play(PackedFloat32Array([0.0]))
+	guitar.set_knob("latency_ms", 0.0)
 
 
 func _live_guitar() -> void:
@@ -415,6 +458,7 @@ func _first_part() -> void:
 	await press(app._song_button, "▶ Song", _is("playing", 0))
 	await fade_away()
 	check(level(await hear(2.0)) > LOUD, "▶ Song sounds")
+	check(not app._msg.text.contains("Stopped"), "while the song plays: " + app._msg.text)
 
 
 ## Ended between two bar lines, a take can be the shorter or the longer length.
@@ -427,7 +471,7 @@ func _trim() -> void:
 			other = b
 	if check(other != null, "another length is offered than %d" % suggested_bars):
 		var bars := int(other.text)
-		await press(other, "other length", func() -> bool: return app._bars(0) == bars and app._take == "")
+		await press(other, "other length", _cut_to(bars))
 	for how in ["cancel", "apply", "suggested"]:
 		await press(button(app._choices, "Trim…"), "Trim…", func() -> bool: return _trim_dialog() != null)
 		var dialog := _trim_dialog()
@@ -445,18 +489,82 @@ func _trim() -> void:
 			"apply":
 				await _step(steps[0], 2)
 				await _step(steps[1], 3)
-				await press(dialog.get_ok_button(), "Trim: Apply", func() -> bool: return app._bars(0) == 2)
+				await press(dialog.get_ok_button(), "Trim: Apply", _cut_to(2))
 			"suggested":
-				await press(suggested[0], "Trim: suggested", func() -> bool: return app._bars(0) == suggested_bars)
+				await press(suggested[0], "Trim: suggested", _cut_to(suggested_bars))
 				await until(func() -> bool: return _trim_dialog() == null)
 	await _retake(times(_verse, 3.1))
 
 
-func _trim_dialog() -> ConfirmationDialog:
+func _trim_dialog(of := "trim_dialog") -> ConfirmationDialog:
 	for child in app.get_children():
-		if child.get_script() == preload("res://trim_dialog.gd") and not child.is_queued_for_deletion():
+		if child.get_script() == load("res://%s.gd" % of) and not child.is_queued_for_deletion():
 			return child
 	return null
+
+
+func _open_fine_cut() -> ConfirmationDialog:
+	await press(button(app._choices, "Trim…"), "Trim…", func() -> bool: return _trim_dialog() != null)
+	await press(button(_trim_dialog(), "Fine cut …"), "Fine cut …", func() -> bool: return _trim_dialog("fine_cut") != null)
+	return _trim_dialog("fine_cut")
+
+
+## Start and end by finger and by button; what the picture says is what plays then.
+func _fine_cut() -> void:
+	var cut := await _open_fine_cut()
+	var length: int = cut._end - cut._start
+	check(await until(func() -> bool: return cut._strikes.size() > 40), "it finds the strikes: %d" % cut._strikes.size())
+	await press(cut._end_button, "End", func() -> bool: return cut._at_end)
+	await press(button(cut, "− 10 ms"), "− 10 ms", func() -> bool: return cut._end - cut._start == length - 480)
+	await press(cut._start_button, "Start", func() -> bool: return not cut._at_end)
+	await press(button(cut, "+ 10 ms"), "+ 10 ms", func() -> bool: return cut._end - cut._start == length - 960)
+	var place := func(at: int) -> Vector2: return Vector2(float(at) / cut._frames, 0.5)
+	var beat := RATE / 2
+	await _touch(cut._take, place.call(cut._start + 4 * beat + 3000), 0.0)
+	check(cut._start in cut._strikes, "the finger snaps to a strike")
+	await _touch(cut._take, place.call(cut._end - 4 * beat + 3000), 0.0)
+	check(cut._at_end and cut._end in cut._strikes, "the end is taken when it is nearer")
+	check(absi(cut._end - cut._start - 8 * beat) < 480, "2 of 4 bars: %d" % (cut._end - cut._start))
+	await press(cut._snap, "Snap to strikes", func() -> bool: return not cut._snap.button_pressed)
+	var before: int = cut._end
+	await _drag(cut._close, Vector2(0.5, 0.5), Vector2(0.4, 0.5))
+	check(absi(cut._end - before - int(0.06 * RATE)) < 500, "the sound pulled left by 60 ms: %d" % (cut._end - before))
+	await hear(1.0)
+	await press(button(cut, "▶ Play seam"), "▶ Play seam", _is("playing", -1))
+	check(level(await hear(1.5)) > LOUD, "the seam is heard")
+	var want := [cut._start, cut._end]
+	await press(cut.get_ok_button(), "Fine cut: Apply", _cut_to(2))
+	var now: Dictionary = guitar.fine_cut(0)
+	check(now.start == want[0] and absi(now.end - want[1]) <= 4, "cut as chosen: %s, not %s" % [now, want])
+	check(absf(app._loop.bpm - 60.0 * RATE * 8 / (want[1] - want[0])) < 0.01, "the tempo follows: %s" % app._loop.bpm)
+
+	var one_bar := _cut_to(1)
+	guitar.trim_take(0, guitar.trim_range(0).x, guitar.trim_range(0).x + 1)
+	check(await until(one_bar), "one bar is left")
+	cut = await _open_fine_cut()
+	await press(cut.get_cancel_button(), "Fine cut: Cancel", func() -> bool: return _trim_dialog("fine_cut") == null)
+	check(app._bars(0) == 1, "Cancel cuts nothing")
+	await _retake(times(_verse, 3.1))
+
+
+## Over `c`, both places as parts of its size.
+func _drag(c: Control, from: Vector2, to: Vector2) -> void:
+	var last := _place(c, from)
+	for step in 12:
+		var event: InputEventMouse
+		if step == 0 or step == 11:
+			event = InputEventMouseButton.new()
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = step == 0
+		else:
+			event = InputEventMouseMotion.new()
+			event.relative = _place(c, from.lerp(to, step / 10.0)) - last
+		last = _place(c, from.lerp(to, mini(step, 10) / 10.0))
+		event.button_mask = 0 if step == 11 else MOUSE_BUTTON_MASK_LEFT
+		event.position = last
+		event.global_position = last
+		root.push_input(event, true)
+		await process_frame
 
 
 func _delete_undo_retake() -> void:
@@ -860,6 +968,7 @@ func _playing_settings() -> void:
 	await _metronome_on(true)
 	check(level(await hear(BAR)) > LOUD, "the click is heard while a part plays")
 	check(app._metronome._tap.disabled, "the parts set the tempo now")
+	_fits_with_all_parts()
 	await press(app._song_button, "■ Stop", func() -> bool: return not app._loop.running and not app._sounds())
 	var tempo: Stepper = app._metronome._tempo
 	var of_parts: float = app._loop.bpm
@@ -887,6 +996,17 @@ func _playing_settings() -> void:
 	await press(app._song_button, "■ Stop again", func() -> bool: return not app._sounds(), 0.0, 0.2)
 	await _switch("fade_out", false)
 	await _settings_close()
+
+
+## With the metronome open and all 8 parts there is nothing to scroll.
+func _fits_with_all_parts() -> void:
+	var buttons: Array = app._parts._part_buttons
+	var there := buttons.filter(func(b: Button) -> bool: return b.visible).size()
+	var missing: float = (buttons.size() - there) / 2 * (buttons[0].size.y + 8.0)
+	var need: float = app._pedal_body.get_combined_minimum_size().y + missing
+	var room: float = 1280.0 - 2 * app.PEDAL_PAD - app.PEDAL_MARGIN - 40
+	check(need <= room, "all of it fits on the screen: %d of %d" % [need, room])
+	print("height with 8 parts and metronome: %d of %d" % [need, room])
 
 
 ## All parts at another tempo, and back at the one they were recorded at.
@@ -1119,21 +1239,19 @@ func _measured_before_a_restart() -> void:
 	guitar.player_echo(0.0, 0.0)
 
 
-## Measured by the tones, kept for the devices, and used: the count-in records whole bars, cut that much later.
+## Measured by the tones, kept for the devices, and used: a take plays on that much earlier.
 func _latency() -> void:
 	await _alone()
-	await _number("bpm", 100)
-	await _switch("fallback", true)
 	await _settings_close()
 	await _plug(null)
 	await frames(20)
 	check(not app._measure_button.visible, "without headphones it doesn't ask to measure")
 	await _plug(true)
 	check(await until(func() -> bool: return app._measure_button.visible), "with headphones it asks to measure")
-	var before := await _place_of_take()
 	await press(app._measure_button, "Measure the sound delay", _shown(app._latency_dialog))
 	await _measure("Measure, unheard", "not heard clearly")
 	check(app._latency.is_empty() and guitar.get_knob("latency_ms") == 0.0, "no guess: %s" % app._latency)
+	guitar.player_latency(150)
 	for ms in [800.0, 200.0]:
 		guitar.player_echo(3.0 if ms == 200.0 else 0.2, ms)
 		await _measure("Measure %d ms" % ms, "Delay: %d ms" % ms)
@@ -1152,39 +1270,55 @@ func _latency() -> void:
 	await _close_latency()
 	check(not app._measure_button.visible, "once measured it doesn't ask again")
 	var saved := {}
-	Settings.restore({}, {}, saved)
+	Settings.restore({}, {}, saved, {})
 	check(str(saved) == str(app._latency) and saved.size() == 1, "it is saved: %s" % saved)
-	var moved := fposmod(before - await _place_of_take(), 600.0)
-	check(absf(moved - 200.0) < 15.0, "the take is cut 200 ms later: %d ms" % moved)
-	await _switch("fallback", false)
+	var moved := await _strikes_moved_by_delay()
+	check(absf(moved - 200.0) < 15.0, "strikes count 200 ms earlier: %d ms" % moved)
+	await _settings_open()
 	check(app._settings_menu._delay.text.contains("200 ms"), app._settings_menu._delay.text)
+	await _settings_close()
+	await _changed_delay()
+	await _settings_open()
 	await press(button(app._settings_menu, "Measure …"), "Measure again", _shown(app._latency_dialog))
 	await _measured_before_a_restart()
 	await _close_latency()
 
 
-## Where in its beat, in ms, a take of one pulse on every beat plays them, against when they were played.
-func _place_of_take() -> float:
-	var beat := int(0.6 * RATE)
-	var pulses := PackedFloat32Array()
-	pulses.resize(beat * 7)
-	for k in 7:
-		for i in 200:
-			pulses[k * beat + i] = 0.4 * sin(i * 0.3)
-	await fade_away()
-	await press(app._rec, "● counts in", _is("counting_in", true))
-	check(await until(func() -> bool: return guitar.player_loudness() > LOUD), "the count-in clicks")
-	check(await until(func() -> bool: return app._loop.recording >= 0), "then it records")
-	check(is_equal_approx(app._loop.bpm, 100.0), "in the fallback tempo: %.0f" % app._loop.bpm)
-	var played := guitar.player_play(pulses) as int
-	await until(guitar.player_done, 60.0)
-	await press(app._rec, "■ Done", func() -> bool: return app._bars(0) > 0 and app._loop.recording < 0, 0.0, 15.0)
-	await fade_away()
-	var sound := await hear(4.8)
-	var at := posmod(heard_from + loudest(sound) - played, beat) * 1000.0 / RATE
+## A headset that says it is later than when it was measured is to be measured again, until it is back.
+func _changed_delay() -> void:
+	var asks := func() -> bool: return app._measure_button.visible
+	guitar.player_latency(155)
+	check(not await until(asks, 8.0), "5 ms more are nothing to ask for")
+	guitar.player_latency(210)
+	check(await until(asks, 15.0), "60 ms more: it asks to measure again")
+	check("changed" in app._measure_button.text and "changed" in app._msg.text, app._measure_button.text)
+	await _settings_open()
+	check(app._settings_menu._delay.text.contains("changed since"), app._settings_menu._delay.text)
+	await _settings_close()
+	guitar.player_latency(150)
+	check(await until(func() -> bool: return not asks.call(), 15.0), "back as it was, it doesn't ask")
+	guitar.player_latency(0)
+	check(await until(func() -> bool: return guitar.output_latency() == 0.0), "it reports nothing any more")
+
+
+## How much earlier in the beat the metronome takes strikes for the measured delay than without one, in ms.
+func _strikes_moved_by_delay() -> float:
 	await _alone()
 	await _settings_close()
-	return at
+	await _metronome_on(true)
+	check(await until(func() -> bool: return app._loop.bpm > 0.0), "the metronome runs")
+	var beat := 60.0 / float(app._loop.bpm)
+	guitar.player_play(_strikes(beat, 30))
+	var measured: float = guitar.get_knob("latency_ms")
+	var places := []
+	for ms in [0.0, measured]:
+		guitar.set_knob("latency_ms", ms)
+		var before: int = app._loop.strikes
+		await until(func() -> bool: return app._loop.strikes >= before + 4)
+		places.append(app._loop.strike_ms + (beat * 500.0 if app._loop.strike_offbeat else 0.0))
+	guitar.player_play(PackedFloat32Array([0.0]))
+	await _metronome_on(false)
+	return fposmod(places[0] - places[1], beat * 1000.0)
 
 
 ## The button goes round the connected microphones; the parts stay, and each microphone has its own latency.

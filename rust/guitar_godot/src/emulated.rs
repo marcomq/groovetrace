@@ -36,6 +36,8 @@ struct Room {
     echo: (f32, u64),
     /// The left channel's last second, up to frame `got`.
     recent: VecDeque<f32>,
+    /// The output latency the device reports.
+    latency_ms: u32,
     /// The peak of the output, dying away within half a second.
     loudness: f32,
 }
@@ -69,7 +71,7 @@ impl Player {
                 let due = (last.elapsed().as_secs_f32() * room.speed * RATE) as u64;
                 last = Instant::now();
                 if let Some(block) = room.next_block(due) {
-                    let _ = mic.sender.try_send(vec![memory::pcm(&block)]);
+                    let _ = mic.sender.try_send(vec![room.message(&block)]);
                 }
                 for message in out.drain_messages() {
                     room.hear(&memory::samples(&message));
@@ -108,6 +110,12 @@ impl Room {
         self.played = end;
         self.fed += n as u64;
         Some(block)
+    }
+
+    fn message(&self, block: &[f32]) -> CanonicalMessage {
+        let mut message = memory::pcm(block);
+        message.metadata.insert(memory::LATENCY, self.latency_ms.to_string());
+        message
     }
 
     fn hear(&mut self, stereo: &[f32]) {
@@ -177,6 +185,12 @@ impl GuitarNode {
     #[func]
     fn player_echo(&self, gain: f64, ms: f64) {
         self.with_room(|room| room.echo = (gain as f32, (ms / 1000.0 * RATE as f64) as u64));
+    }
+
+    /// From now on the output reports to be `ms` late; 0: it reports nothing.
+    #[func]
+    fn player_latency(&self, ms: i64) {
+        self.with_room(|room| room.latency_ms = ms.max(0) as u32);
     }
 
     /// The audio started again: what was underway is lost.

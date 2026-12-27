@@ -200,7 +200,7 @@ mod tests {
             bpm: 97.5,
             beats_per_bar: 3,
             rate: 8_000,
-            names: crate::looper::DEFAULT_NAMES.map(String::from).to_vec(),
+            names: crate::loop_control::DEFAULT_NAMES.map(String::from).to_vec(),
             loops: vec![SavedLoop { slot: 1, bars: 2, file: file_name(1, "Verse"), gain: 0.5 }],
         };
         let pcm: Vec<f32> = (0..200).map(|i| i as f32 / 200.0).collect();

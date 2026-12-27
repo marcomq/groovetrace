@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -26,4 +26,4 @@ jobs:
       - uses: ./.github/actions/godot
         with:
           version: ${{ env.GODOT_VERSION }}
-      - run: ./build.sh test
+      - run: ./build.sh test-all

@@ -1,7 +1,11 @@
 #!/bin/sh
-# Usage: ./build.sh test | test-ui | test-app | demo | godot | desktop | android | release | install | log | version
+# Usage: ./build.sh test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | install | log | version
+# test: the quick tests; test-all: also the slow ones and the whole app. ONLY=fine_cut,trim: parts of test-app.
 # desktop: the app for this computer (macOS arm64, Linux x86_64, Windows x86_64 in Git Bash), packed in build/.
 # android: debug APK in build/; install: also installs it. demo: renders build/demo-*.wav to listen to.
+# demo-video: plays the loops in the folder STEMS on the app, in a window, and films it: build/demo-song.mp4 and
+# build/demo-metronome.mp4, seen from the front, and build/demo-social.mp4, 35 s with a moving camera. VIDEOS=song:
+# only that one. Needs uv.
 # release: signed with GODOT_ANDROID_KEYSTORE_RELEASE_PATH / _USER / _PASSWORD. The version comes from
 # rust/Cargo.toml; bump it, then tag the release as v<version>. version/code is major*10000 + minor*100 + patch,
 # so minor and patch must stay below 100.
@@ -86,10 +90,31 @@ godot_test() {
 
 demo() {
     mkdir -p build
-    render() { (cd rust && cargo run -q --release -p fx --example render -- "$@"); }
+    render() { (cd rust && cargo run -q --release -p dsp --example render -- "$@"); }
     render ../build/demo-dry.wav --reverb_mix 0
     render ../build/demo-hall.wav --reverb_mix 0.4 --room 0.8 --decay_s 2.5
     render ../build/demo-room-echo.wav --reverb_mix 0.25 --room 0.3 --decay_s 1.0 --echo_mix 0.35 --echo_ms 420
+}
+
+demo_video() {
+    [ -d "${STEMS:-}" ] || { echo "STEMS: the folder with verse.wav, verse-bass.wav, verse-melody.wav, chorus.wav, chorus-melody.wav" >&2; exit 1; }
+    film=$(mktemp -d)
+    build_lib emulated
+    status=0
+    for video in ${VIDEOS:-song metronome social}; do
+        mkdir "$film/$video"
+        VIDEO="$video" OUT="$film/$video" "$GODOT" --path godot --script res://tests/demo_video.gd || status=$?
+    done
+    # The app must not keep the emulated devices.
+    build_lib
+    [ "$status" -eq 0 ] || { echo "demo_video failed, its frames are in $film" >&2; exit 1; }
+    mkdir -p build
+    for video in ${VIDEOS:-song metronome social}; do
+        camera=
+        [ "$video" != social ] || camera=camera
+        uv run --script godot/tests/demo_video.py "$film/$video" "build/demo-$video.mp4" $camera
+    done
+    echo "the frames are in $film"
 }
 
 version() {
@@ -125,18 +150,31 @@ build_android() {
     (cd godot && "$GODOT" --headless --import && "$GODOT" --headless "--${EXPORT:-export-debug}" Android)
 }
 
+# Godot stops the adb server after an export; a phone on Wi-Fi is back a moment after the next start.
+install_apk() {
+    tries=20
+    until adb get-state > /dev/null 2>&1 || [ "$tries" -eq 0 ]; do
+        tries=$((tries - 1))
+        sleep 0.5
+    done
+    adb install -r "$APK"
+}
+
 case "${1:-}" in
-    test) test_ui; test_app; (cd rust && cargo test --workspace) ;;
+    test) test_ui; (cd rust && cargo test --workspace) ;;
+    # Everything but the measurements, which print numbers instead of checking them.
+    test-all) test_ui; test_app; (cd rust && cargo test --workspace -- --include-ignored --skip measure_) ;;
     test-ui) test_ui ;;
     test-app) test_app ;;
     demo) demo ;;
+    demo-video) demo_video ;;
     godot) run_godot ;;
     desktop) build_desktop ;;
     android) build_android ;;
     release) EXPORT=export-release build_android ;;
     version) version ;;
     # A standalone call, so `set -e` stops on a failed build instead of installing an old APK.
-    install) build_android && adb install -r "$APK" ;;
+    install) build_android && install_apk ;;
     log) adb logcat -s guitar_pal godot ;;
-    *) echo "usage: $0 test | test-ui | test-app | demo | godot | desktop | android | release | install | log | version" >&2; exit 1 ;;
+    *) echo "usage: $0 test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | install | log | version" >&2; exit 1 ;;
 esac

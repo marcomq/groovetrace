@@ -1,4 +1,4 @@
-//! Loops as WAV files for other programs. They are played by the same `fx::Looper` and `fx::Chain` as on stage,
+//! Loops as WAV files for other programs. They are played by the same `dsp::Looper` and `dsp::Chain` as on stage,
 //! only faster and without a microphone, so a file sounds like the app.
 //!
 //! ```text
@@ -9,9 +9,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use fx::looper::{LoopCommand, LoopEvent, Looper, SONG_PARTS, Sink, Switch};
-use fx::params::KNOBS;
-use fx::{Chain, Params};
+use dsp::looper::{LoopCommand, LoopEvent, Looper, SONG_PARTS, Sink, Switch};
+use dsp::params::KNOBS;
+use dsp::{Chain, Params};
 use hound::{SampleFormat, WavSpec, WavWriter};
 
 use crate::song::wav;
@@ -132,7 +132,7 @@ impl Recording {
     }
 
     fn bar_frames(&self) -> usize {
-        fx::clock::BarClock::new(self.rate as f32, self.bpm, self.beats_per_bar).samples_per_bar() as usize
+        dsp::clock::BarClock::new(self.rate as f32, self.bpm, self.beats_per_bar).samples_per_bar() as usize
     }
 
     fn frames(&self, slot: usize) -> Result<usize> {

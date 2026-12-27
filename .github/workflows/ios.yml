@@ -1,0 +1,37 @@
+name: iOS tests
+
+# By hand: the quick Rust tests in the iOS simulator, with the emulated audio device. There is no iOS app yet, so
+# neither the screens nor the real microphone are tested.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Start the simulator
+        run: |
+          id=$(xcrun simctl list devices available --json |
+            jq -r '[.devices[][] | select(.name | startswith("iPhone"))] | last | .udid // empty')
+          [ -n "$id" ] || { echo "::error::no iPhone simulator on this runner"; exit 1; }
+          xcrun simctl bootstatus "$id" -b
+          echo "CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER=xcrun simctl spawn $id" >> "$GITHUB_ENV"
+
+      - name: Tests
+        working-directory: rust
+        run: cargo test --target aarch64-apple-ios-sim -p cpal_duplex -p dsp -p song_parts -p guitar_pal --tests

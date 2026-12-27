@@ -1,9 +1,13 @@
 extends VBoxContainer
-## The metronome: its tempo, Tap, and the beats as dots, coloured by how well the guitar meets them. Without parts it sets the tempo of the first one;
-## with parts it starts at theirs and goes back to it when one plays, or takes them along to its own. The looper itself keeps the click out of what the microphone records.
+## The metronome: its tempo, Tap, the time signature, the beats as dots, and how the guitar sits on them
+## (`timing_lane.gd`). Without parts it sets the tempo and the time signature of the first one; with parts it starts at
+## their tempo and goes back to it when one plays, or takes them along to its own. The looper itself keeps the click
+## out of what the microphone records.
 
 const Ui = preload("res://ui.gd")
 const Stepper = preload("res://stepper.gd")
+const TimingLane = preload("res://timing_lane.gd")
+const METERS := preload("res://settings.gd").METERS
 const SLOWEST := 40
 const FASTEST := 240
 ## Parts may have any tempo the engine knows.
@@ -15,18 +19,13 @@ const TAPS := 8
 ## Between two tries to hand over the tempo, so that a held button doesn't fill the queue.
 const SEND_S := 0.1
 const DOT := 20.0
-## Up to so many ms beside the beat is in time; from `FAR_MS` on it is clearly beside it.
-const NEAR_MS := 20.0
-const FAR_MS := 45.0
-const IN_TIME := Color(0.2, 0.9, 0.3)
-const BIT_LATE := Color(0.72, 0.9, 0.2)
-const LATE := Color(1.0, 0.9, 0.1)
-const BIT_EARLY := Color(0.72, 0.45, 0.16)
-const EARLY := Color(1.0, 0.5, 0.0)
+const ROW_HEIGHT := 72.0
 var _tempo := Stepper.new()
 var _tap: Button
+var _meter := OptionButton.new()
 var _take_along: Button
 var _dots := Control.new()
+var _lane := TimingLane.new()
 var _taps: Array[int] = []
 var _guitar: Node
 var _loop := {}
@@ -36,15 +35,18 @@ var _send_in := 0.0
 var _own := 0
 var _alone := true
 var _strikes := 0
+## The tempo the lane's strikes were played at.
+var _judged_bpm := 0.0
 ## For each beat of the bar the colour of its last strike, fading out within a bar.
 var _marks: Array[Color] = []
 
 signal tempo_chosen(bpm: float)
+signal meter_chosen(beats_per_bar: int)
 
 
 func setup(guitar: Node, bpm: float) -> void:
 	_guitar = guitar
-	add_theme_constant_override("separation", 12)
+	add_theme_constant_override("separation", 8)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	add_child(row)
@@ -58,12 +60,25 @@ func setup(guitar: Node, bpm: float) -> void:
 			_own = v)
 	row.add_child(_tempo)
 	_tap = Ui.big(row, "Tap", Ui.PEDAL.darkened(0.35), func() -> void: pass)
-	_tap.custom_minimum_size.y = Stepper.BUTTON_SIZE.y
+	for b in [_tempo._minus, _tempo._plus, _tap]:
+		b.custom_minimum_size.y = ROW_HEIGHT
 	_tap.button_down.connect(func() -> void: tap(Time.get_ticks_msec()))
+	var bar := Ui.row(self)
+	for m in METERS:
+		_meter.add_item("%d/4" % m)
+	_meter.custom_minimum_size = Vector2(110, 2.0 * DOT + 16.0)
+	_meter.tooltip_text = "Time signature"
+	_meter.item_selected.connect(func(i: int) -> void: meter_chosen.emit(METERS[i]))
+	bar.add_child(_meter)
+	_take_along = Ui.big(bar, "", Ui.PEDAL.darkened(0.35), func() -> void: _guitar.retime(_tempo.value))
+	_take_along.custom_minimum_size = _meter.custom_minimum_size
+	_take_along.size_flags_horizontal = Control.SIZE_FILL
+	_take_along.add_theme_font_size_override("font_size", 20)
 	_dots.custom_minimum_size.y = 2.0 * DOT + 8.0
+	_dots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_dots.draw.connect(_draw_dots)
-	add_child(_dots)
-	_take_along = Ui.big(self, "", Ui.PEDAL.darkened(0.35), func() -> void: _guitar.retime(_tempo.value))
+	bar.add_child(_dots)
+	add_child(_lane)
 	hide()
 
 
@@ -82,15 +97,6 @@ func tap(now: int) -> void:
 		_tempo.value = roundi(60000.0 * (_taps.size() - 1) / (_taps[-1] - _taps[0]))
 
 
-## Early or late in `ms`, as a colour.
-static func color_of(ms: float) -> Color:
-	if absf(ms) <= NEAR_MS:
-		return IN_TIME
-	if absf(ms) <= FAR_MS:
-		return BIT_LATE if ms > 0.0 else BIT_EARLY
-	return LATE if ms > 0.0 else EARLY
-
-
 ## `quiet`: something else needs the microphone or the speaker. `busy`: the tempo has to stay. `judges`: the delay
 ## is known, without which nobody can say whether a strike is in time.
 func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, judges: bool, delta: float) -> void:
@@ -106,8 +112,12 @@ func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, ju
 	if _alone or not _tempo.enabled:
 		_own = 0
 	if not visible:
+		_lane.clear()
 		return
 	_tap.disabled = not _tempo.enabled
+	_meter.visible = _alone
+	_meter.disabled = not _tempo.enabled or not _alone
+	_meter.select(METERS.find(settings.beats_per_bar if _alone else int(loop.beats_per_bar)))
 	var bpm: float = settings.bpm if _alone else float(_own) if _own > 0 else loop.click_bpm
 	_tempo.show_value(roundi(bpm))
 	_take_along.visible = not _alone
@@ -127,12 +137,20 @@ func _mark(judges: bool, delta: float) -> void:
 	if _marks.size() != n:
 		_marks.resize(n)
 		_marks.fill(Color.TRANSPARENT)
+	var bars: float = delta * _loop.click_bpm / (60.0 * n)
 	for i in n:
-		_marks[i].a = maxf(_marks[i].a - delta * _loop.click_bpm / (60.0 * n), 0.0)
+		_marks[i].a = maxf(_marks[i].a - bars, 0.0)
+	_lane.visible = judges
+	if not judges or _loop.click_bpm != _judged_bpm:
+		_judged_bpm = _loop.click_bpm
+		_lane.clear()
+	_lane.advance(bars, delta)
 	if _loop.strikes != _strikes:
 		_strikes = _loop.strikes
-		if judges and _loop.strike_beat < n:
-			_marks[_loop.strike_beat] = color_of(_loop.strike_ms)
+		if judges:
+			var color := _lane.strike(_loop.strike_ms, _loop.strike_offbeat, 60_000.0 / _loop.click_bpm)
+			if not _loop.strike_offbeat and _loop.strike_beat < n:
+				_marks[_loop.strike_beat] = Color(color, 1.0)
 
 
 func _draw_dots() -> void:

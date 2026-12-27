@@ -5,6 +5,7 @@
 
 #[cfg(feature = "emulated")]
 mod emulated;
+mod fine_cut;
 mod import;
 mod reports;
 
@@ -13,7 +14,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use godot::classes::{INode, Node};
 use godot::prelude::*;
 use guitar_pal::audio::{ANDROID_MICS, AudioOptions, mic_sources};
-use guitar_pal::looper::PART_NAMES;
+use guitar_pal::loop_control::PART_NAMES;
 use guitar_pal::{Command, Export, Guitar, KNOBS, LoopAction, TakeSettings};
 
 struct GuitarExtension;
@@ -99,7 +100,7 @@ impl GuitarNode {
     /// No beat any more: nothing struck for 4 s.
     #[signal]
     fn beat_off();
-    /// The looper: count_in, recording, recorded (with `bars`), playing, queued, stopped, cleared, restored
+    /// The looper: playing, queued, loaded (with `bars`), stopped, cleared, restored
     /// (by `undo`, with `bars`), retiming, retimed (BPM as `bars`) or refused (with `why`: empty, busy, tempo, slot, range); `slot` is an index into `slot_names`, -1 for none.
     #[signal]
     fn loop_event(kind: GString, slot: i64, bars: i64, why: GString);
@@ -279,7 +280,7 @@ impl GuitarNode {
         })
     }
 
-    /// quantize, repeats, beats_per_bar, min_bpm, max_bpm, fallback, bpm, take_minutes; missing keys keep their default.
+    /// quantize, repeats, beats_per_bar, min_bpm, max_bpm, take_minutes; missing keys keep their default.
     #[func]
     fn take_settings(&mut self, s: VarDictionary) {
         let d = TakeSettings::default();
@@ -290,8 +291,6 @@ impl GuitarNode {
             beats_per_bar: get("beats_per_bar").map_or(d.beats_per_bar, |v| v.to::<i64>().clamp(1, 16) as u32),
             min_bpm: get("min_bpm").map_or(d.min_bpm, |v| v.to::<f64>() as f32),
             max_bpm: get("max_bpm").map_or(d.max_bpm, |v| v.to::<f64>() as f32),
-            fallback: get("fallback").map_or(d.fallback, |v| v.to::<bool>()),
-            bpm: get("bpm").map_or(d.bpm, |v| v.to::<f64>() as f32),
             take_minutes: get("take_minutes").map_or(d.take_minutes, |v| v.to::<f64>() as f32),
         };
         self.send(Command::TakeSettings { settings });
@@ -353,16 +352,23 @@ impl GuitarNode {
         self.guitar.as_ref().map_or(0, |g| g.output_breaks() as i64)
     }
 
-    /// The frames per audio callback asked for; 0 where the platform chooses: on desktop, and over Bluetooth.
+    /// How late the output says it is, in ms; 0 while it says nothing.
+    #[func]
+    fn output_latency(&self) -> f64 {
+        self.guitar.as_ref().map_or(0.0, |g| f64::from(g.output_latency_ms()))
+    }
+
+    /// The frames per audio callback asked for; 0 where the platform chooses: on Linux and Windows, and over
+    /// Bluetooth on Android.
     #[func]
     fn buffer_frames(&self) -> i64 {
         self.guitar.as_ref().and_then(|g| g.info().buffer_frames).unwrap_or(0).into()
     }
 
-    /// Frames per audio callback on Android, from the next `start` on.
+    /// Frames per audio callback where the app chooses them, from the next `start` on.
     #[func]
     fn set_buffer_frames(&mut self, frames: i64) {
-        if cfg!(target_os = "android") {
+        if self.options.buffer_frames.is_some() {
             self.options.buffer_frames = Some(frames.clamp(96, 960) as u32);
         }
     }
@@ -390,10 +396,11 @@ impl GuitarNode {
         self.guitar.as_ref().map(|g| g.slot_names().iter().map(GString::from).collect()).unwrap_or_default()
     }
 
-    /// running, counting_in, recording / playing / queued / undo / redo (slot or -1), fading (a loop on its way
+    /// running, playing / queued / undo / redo (slot or -1), fading (a loop on its way
     /// out), layering, bar, bars, beat, beat_phase, bpm, beats_per_bar, metronome, song_part (or -1), slot_bars
     /// (bars per slot, 0 = empty), slot_gain (volume per slot), slot_layers (layers heard per slot),
-    /// strikes on a beat of the metronome so far, strike_beat and strike_ms (after the beat; below 0 before) of the last.
+    /// strikes to the metronome so far; the last one is strike_ms after (below 0: before) its strike_beat, or the eighth
+    /// after that beat if strike_offbeat.
     #[func]
     fn loop_state(&self) -> VarDictionary {
         let st = self.guitar.as_ref().map(Guitar::loop_state).unwrap_or_default();
@@ -403,8 +410,6 @@ impl GuitarNode {
         let slot_layers: PackedInt32Array = st.slot_layers.iter().map(|&n| n as i32).collect();
         vdict! {
             "running" => st.running,
-            "counting_in" => st.counting_in,
-            "recording" => slot(st.recording),
             "playing" => slot(st.playing),
             "fading" => st.fading,
             "queued" => slot(st.queued),
@@ -425,6 +430,7 @@ impl GuitarNode {
             "slot_layers" => &slot_layers,
             "strikes" => st.strikes as i64,
             "strike_beat" => st.strike_beat as i64,
+            "strike_offbeat" => st.strike_offbeat,
             "strike_ms" => st.strike_ms as f64,
         }
     }

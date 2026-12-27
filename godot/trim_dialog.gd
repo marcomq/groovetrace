@@ -1,14 +1,16 @@
 extends ConfirmationDialog
-## Which bars of a take the loop keeps. Made for one use: it frees itself when it is closed.
+## Which bars of a take the loop keeps. Made for one use: it frees itself when it is closed. `fine` asks for the
+## fine cut instead.
 
 const Ui = preload("res://ui.gd")
 const Stepper = preload("res://stepper.gd")
 
+signal fine
 
-## The part in `slot` has `bars` bars from bar `start` of the `available` ones; `grid`: recorded by count-in.
+
+## The part in `slot` has `bars` bars from bar `start` of the `available` ones.
 ## `suggested`: the length the app found, 0 when the take is gone and only the part itself is left.
-func setup(guitar: Node, slot: int, name: String, start: int, bars: int, available: int, suggested: int,
-		grid: bool) -> void:
+func setup(guitar: Node, slot: int, name: String, start: int, bars: int, available: int, suggested: int) -> void:
 	title = "Trim " + name
 	ok_button_text = "Apply and play"
 	var box := Ui.column(self, 14)
@@ -24,11 +26,14 @@ func setup(guitar: Node, slot: int, name: String, start: int, bars: int, availab
 	Ui.big(box, text, Ui.PEDAL.darkened(0.35), func() -> void:
 		if suggested == 0:
 			guitar.trim_take(slot, 0, available)
-		elif grid:
-			guitar.trim_take(slot, 0, suggested)
 		else:
 			guitar.take_length(suggested)
 		queue_free())
+	if not guitar.fine_cut(slot).is_empty():
+		Ui.big(box, "Fine cut …", Ui.PEDAL.darkened(0.35), func() -> void:
+			hide()
+			fine.emit()
+			queue_free())
 	confirmed.connect(func() -> void:
 		guitar.trim_take(slot, first.value - 1, last.value)
 		queue_free())

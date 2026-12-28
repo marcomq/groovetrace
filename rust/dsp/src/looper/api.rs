@@ -1,6 +1,9 @@
 //! What goes into the looper and what comes out of it.
 
-use super::{SLOTS, SONG_PARTS};
+use super::{LAYERS, SLOTS, SONG_PARTS};
+
+/// The layers over one loop, the oldest first and none left out between them.
+pub type Layers = [Option<Box<[f32]>>; LAYERS];
 
 /// When a queued slot takes over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +62,7 @@ pub enum LoopCommand {
     Redo {
         slot: usize,
     },
-    /// Copies the loop in `slot`, its layers and its seam included, into `into` and hands both to `Sink::exported`.
+    /// Copies the loop in `slot` with its seam, and after it each layer, into `into` and hands them to `Sink::exported`.
     /// `whole`: all bars the slot holds, those trimmed away too; refused with layers.
     /// One at a time; refused while the slot is empty or played over.
     Export {
@@ -74,8 +77,34 @@ pub enum LoopCommand {
         audio: Box<[f32]>,
         bars: u32,
     },
+    /// Puts `layers`, each exactly as long as the loop, over the one just loaded into `slot`; `muted` as in
+    /// `LoopSnapshot::slot_muted`.
+    Stack {
+        slot: usize,
+        layers: Layers,
+        muted: u16,
+    },
+    /// Silences a track of `slot`: 0 is the loop, 1 its first layer.
+    Mute {
+        slot: usize,
+        track: usize,
+        on: bool,
+    },
+    /// Only the tracks with this on are heard, muted or not.
+    Solo {
+        slot: usize,
+        track: usize,
+        on: bool,
+    },
     /// Clicks on every beat: of the loops, or without one, of the tempo set.
     Metronome(bool),
+    /// The metronome joins who is playing already, before the first part: its beat 0 is what the microphone heard at
+    /// frame `heard`.
+    Join {
+        bpm: f32,
+        beats_per_bar: u32,
+        heard: u64,
+    },
     /// What is played now becomes a take (`Capture`): over a loudspeaker, the metronome is silent meanwhile.
     Listening(bool),
     /// Another buffer for the microphone's history, from `history_buffer`: it bounds the length of a take. What the
@@ -103,14 +132,18 @@ pub enum LoopCommand {
         anchor: u64,
         adjust: bool,
     },
-    /// All loops at another tempo, as long as before in bars: `audio` holds each one again, with its seam, made from
-    /// the loop at `revisions` (`LoopState::slot_revision`). Only while nothing sounds and no take runs; refused if a
+    /// All loops at another tempo or pitch, as long as before in bars: `audio` holds each one again, with its seam, and
+    /// `layers` what is over it, made from the loop at `revisions` (`LoopState::slot_revision`). Only while nothing sounds and no take runs; refused if a
     /// loop changed since. Nothing from before can be undone afterwards.
     Retime {
         bpm: f32,
+        semitones: i32,
         audio: [Option<Box<[f32]>>; SLOTS],
+        layers: [Layers; SLOTS],
         revisions: [u64; SLOTS],
     },
+    /// The loops about to be loaded were already moved by so many semitones, for `LoopSnapshot::semitones`.
+    Semitones(i32),
     /// Plays `parts[..len]`, (slot, times) each, from the end of the loop playing now; after the last, again
     /// from `parts[again]`. Any other `Play`, `Stop` or `Place` ends it.
     Song {
@@ -182,14 +215,52 @@ pub enum LoopEvent {
     },
 }
 
+/// A loop copied out by `LoopCommand::Export`.
+#[derive(Debug)]
+pub struct Exported {
+    pub slot: usize,
+    audio: Box<[f32]>,
+    /// Of the loop with its seam; 0: the export was refused.
+    pub frames: u64,
+    /// Of each layer.
+    len: u64,
+    layers: usize,
+    pub revision: u64,
+}
+
+impl Exported {
+    pub(super) fn new(slot: usize, audio: Box<[f32]>, frames: u64, len: u64, layers: usize, revision: u64) -> Self {
+        Self { slot, audio, frames, len, layers, revision }
+    }
+
+    /// The loop, stereo, with its seam.
+    pub fn audio(&self) -> &[f32] {
+        &self.audio[..2 * self.frames as usize]
+    }
+
+    /// The layers over it, stereo, without a seam: they go round.
+    pub fn layers(&self) -> impl Iterator<Item = &[f32]> {
+        let (start, len) = (2 * self.frames as usize, 2 * self.len as usize);
+        (0..self.layers).map(move |i| &self.audio[start + i * len..start + (i + 1) * len])
+    }
+
+    /// All samples held, layers included.
+    pub fn samples(&self) -> usize {
+        2 * (self.frames as usize + self.layers * self.len as usize)
+    }
+
+    pub fn into_buffer(self) -> Box<[f32]> {
+        self.audio
+    }
+}
+
 /// Where the looper's reports and spent buffers go: rings to other threads, in the app.
 pub trait Sink {
     fn event(&mut self, e: LoopEvent);
     fn free(&mut self, buffer: Box<[f32]>);
-    /// The first `frames` of `audio` hold the loop of `slot`, from `LoopCommand::Export`; 0: it was refused.
-    fn exported(&mut self, slot: usize, audio: Box<[f32]>, frames: u64, revision: u64) {
-        let _ = (slot, frames, revision);
-        self.free(audio);
+    /// From `LoopCommand::Export`.
+    fn exported(&mut self, copy: Exported) {
+        self.free(copy.into_buffer());
     }
     /// `audio` holds the microphone's history from frame `from` on, from `LoopCommand::Capture`.
     fn captured(&mut self, from: u64, audio: Box<[f32]>) {

@@ -55,6 +55,11 @@ pub struct LoopState {
     pub layering: AtomicBool,
     /// Layers heard on each part.
     pub slot_layers: [AtomicU32; SLOTS],
+    /// Which tracks of each part are muted, and which are soloed: bit 0 is the loop, bit 1 its first layer.
+    pub slot_muted: [AtomicU32; SLOTS],
+    pub slot_solo: [AtomicU32; SLOTS],
+    /// How far the parts are from the pitch they were played at.
+    pub semitones: AtomicI32,
     /// Strikes to the metronome so far. The last one is `strike_ms` after (before: below 0) its beat, or the eighth that
     /// follows that beat, whichever is nearest.
     pub strikes: AtomicU32,
@@ -91,6 +96,9 @@ pub struct LoopSnapshot {
     pub speaker: bool,
     pub layering: bool,
     pub slot_layers: [u32; SLOTS],
+    pub slot_muted: [u32; SLOTS],
+    pub slot_solo: [u32; SLOTS],
+    pub semitones: i32,
     pub strikes: u32,
     pub strike_beat: u32,
     pub strike_offbeat: bool,
@@ -128,6 +136,9 @@ impl Default for LoopState {
             speaker: AtomicBool::new(true),
             layering: AtomicBool::new(false),
             slot_layers: std::array::from_fn(|_| AtomicU32::new(0)),
+            slot_muted: std::array::from_fn(|_| AtomicU32::new(0)),
+            slot_solo: std::array::from_fn(|_| AtomicU32::new(0)),
+            semitones: AtomicI32::new(0),
             strikes: AtomicU32::new(0),
             strike_beat: AtomicU32::new(0),
             strike_offbeat: AtomicBool::new(false),
@@ -165,6 +176,9 @@ impl LoopState {
             speaker: self.speaker.load(Relaxed),
             layering: self.layering.load(Relaxed),
             slot_layers: std::array::from_fn(|i| self.slot_layers[i].load(Relaxed)),
+            slot_muted: std::array::from_fn(|i| self.slot_muted[i].load(Relaxed)),
+            slot_solo: std::array::from_fn(|i| self.slot_solo[i].load(Relaxed)),
+            semitones: self.semitones.load(Relaxed),
             strikes: self.strikes.load(Relaxed),
             strike_beat: self.strike_beat.load(Relaxed),
             strike_offbeat: self.strike_offbeat.load(Relaxed),
@@ -201,6 +215,7 @@ impl Looper {
         st.grid.store(self.origin.or(self.grid).map_or(-1, |g| g as i64), Relaxed);
         st.offset.store(self.offset, Relaxed);
         st.frame.store(self.now, Relaxed);
+        st.semitones.store(self.semitones, Relaxed);
         st.song_part.store(slot(self.song.as_ref().and_then(|s| s.at)), Relaxed);
         st.undo.store(slot(self.undoable().or(self.top_layer())), Relaxed);
         st.redo.store(slot(self.undone_layer()), Relaxed);
@@ -212,6 +227,9 @@ impl Looper {
             st.slot_start[i].store((s.start / bar) as u32, Relaxed);
             st.slot_gain[i].set(self.gains[i].set);
             st.slot_layers[i].store(s.heard as u32, Relaxed);
+            let shown = if s.heard > 0 { s.tracks() } else { 0 };
+            st.slot_muted[i].store((s.muted & shown).into(), Relaxed);
+            st.slot_solo[i].store((s.solo & shown).into(), Relaxed);
         }
     }
 }

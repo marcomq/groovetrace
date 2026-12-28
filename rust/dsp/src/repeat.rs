@@ -164,7 +164,7 @@ impl Default for Search {
 }
 
 /// The first hop with a strum: its flux is a good part of the loudest, and it stands out of the noise floor.
-fn first_strum(f: &Features) -> Option<usize> {
+pub(crate) fn first_strum(f: &Features) -> Option<usize> {
     let loudest = f.flux.iter().copied().fold(0.0, f32::max);
     if loudest <= 0.0 {
         return None;

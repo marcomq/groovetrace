@@ -17,15 +17,17 @@ mod tests;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use dsp::clock::BarClock;
 use dsp::looper::{
-    DEFAULT_TAKE_S, LoopCommand, LoopState, MAX_FADE_S, SLOTS, SONG_PARTS, Switch, history_buffer, layer_buffer,
+    DEFAULT_TAKE_S, Exported, LAYERS, LoopCommand, LoopState, MAX_FADE_S, SLOTS, SONG_PARTS, Switch, history_buffer,
+    layer_buffer,
 };
 
 use crate::fine_cut::FineCut;
 use crate::record_trigger::{Job, alone};
 
 pub(crate) use ends::Reporter;
-pub use ends::{Exported, LoopAudio, LoopReports};
+pub use ends::{LoopAudio, LoopReports};
 use names::same;
 pub use names::{DEFAULT_NAMES, PART_NAMES, Slots};
 pub use status::{LoopAction, LoopStatus};
@@ -74,9 +76,13 @@ pub struct LoopControl {
     /// Samples of the largest loop sent to each slot since the last reset: an export of it fits in as many, also
     /// while the looper still has edits before it to do.
     largest: [usize; SLOTS],
+    /// The most layers each slot can have had since then.
+    stacked: [usize; SLOTS],
     /// `LoopCommand::Place`s sent, for `LoopState::places`.
     places: u64,
     kept_take: Option<KeptTake>,
+    /// The tempo each part was recorded at, and the revision of its slot this is true for; else it is the tempo now.
+    recorded: [Option<(u64, f32)>; SLOTS],
     /// The name each slot's loop had before it was deleted or replaced, for `undo`: another part may take the
     /// name meanwhile.
     deleted: [Option<String>; SLOTS],
@@ -104,8 +110,10 @@ impl LoopControl {
             generation: 0,
             slot_edits: [0; SLOTS],
             largest: [0; SLOTS],
+            stacked: [0; SLOTS],
             places: 0,
             kept_take: None,
+            recorded: [None; SLOTS],
             deleted: Default::default(),
             replacing: Default::default(),
         };
@@ -175,6 +183,29 @@ impl LoopControl {
             let st = state.snapshot();
             TrimRange { start: st.slot_start[slot], available: st.slot_available[slot], suggested: None }
         })
+    }
+
+    pub(crate) fn set_recorded(&mut self, recorded: [Option<(u64, f32)>; SLOTS]) {
+        self.recorded = recorded;
+    }
+
+    /// The slowest and fastest whole BPM that all parts can play at: from half to double what each was recorded at.
+    pub fn tempo_range(&self) -> (u32, u32) {
+        let (mut slowest, mut fastest) = (BarClock::MIN_BPM, BarClock::MAX_BPM);
+        let Some((_, state)) = &self.attached else { return (slowest as u32, fastest as u32) };
+        let st = state.snapshot();
+        for slot in (0..SLOTS).filter(|&s| st.slot_bars[s] > 0) {
+            let revision = state.slot_revision[slot].load(Ordering::Relaxed);
+            let bpm = self.recorded[slot].filter(|r| r.0 == revision).map_or(st.bpm, |r| r.1);
+            (slowest, fastest) = (slowest.max(bpm / 2.0), fastest.min(bpm * 2.0));
+        }
+        // Rounded, the tempo now may lie just outside.
+        let now = st.bpm.round() as u32;
+        if alone(&st, None) {
+            (slowest as u32, fastest as u32)
+        } else {
+            (now.min(slowest.ceil() as u32), now.max(fastest as u32))
+        }
     }
 
     pub(crate) fn set_jobs(&mut self, jobs: std::sync::mpsc::Sender<Job>) {
@@ -311,7 +342,7 @@ impl LoopControl {
         if self.attached.is_none() {
             return Err("the looper is not running".into());
         }
-        let samples = self.largest.get(slot).copied().unwrap_or(0);
+        let samples = self.largest.get(slot).map_or(0, |loop_samples| loop_samples * (1 + self.stacked[slot]));
         self.send(LoopCommand::Export { slot, whole, into: vec![0.0; samples].into() })
     }
 
@@ -327,6 +358,15 @@ impl LoopControl {
     /// Puts `bars` bars of stereo audio at the looper's tempo into `slot`.
     pub fn load(&mut self, slot: usize, audio: Box<[f32]>, bars: u32) -> Result<(), String> {
         self.send(LoopCommand::Load { slot, audio, bars })
+    }
+
+    /// Puts `layers` over the loop just loaded into `slot`; `muted` as in `LoopSnapshot::slot_muted`.
+    pub fn stack(&mut self, slot: usize, layers: Vec<Box<[f32]>>, muted: u16) -> Result<(), String> {
+        if layers.len() > LAYERS {
+            return Err(format!("a part has at most {LAYERS} layers"));
+        }
+        let mut layers = layers.into_iter();
+        self.send(LoopCommand::Stack { slot, layers: std::array::from_fn(|_| layers.next()), muted })
     }
 
     /// Names every slot at once; `false`, and nothing changed, for an empty name or one used twice.
@@ -377,17 +417,23 @@ impl LoopControl {
             | LoopCommand::Trim { slot, .. } => Some(*slot),
             _ => None,
         };
-        let mut largest = self.largest;
+        let (mut largest, mut stacked) = (self.largest, self.stacked);
         match &cmd {
             LoopCommand::Load { slot, audio, .. } | LoopCommand::Place { slot, audio, .. } if *slot < SLOTS => {
                 largest[*slot] = largest[*slot].max(audio.len());
+            }
+            LoopCommand::Layer { slot, buffer } if *slot < SLOTS && !buffer.is_empty() => {
+                stacked[*slot] = LAYERS.min(stacked[*slot] + 1);
+            }
+            LoopCommand::Stack { slot, layers, .. } if *slot < SLOTS => {
+                stacked[*slot] = stacked[*slot].max(layers.iter().flatten().count());
             }
             LoopCommand::Retime { audio, .. } => {
                 for (most, audio) in largest.iter_mut().zip(audio) {
                     *most = (*most).max(audio.as_ref().map_or(0, |a| a.len()));
                 }
             }
-            LoopCommand::Reset => largest = [0; SLOTS],
+            LoopCommand::Reset => (largest, stacked) = Default::default(),
             _ => {}
         }
         let place = matches!(cmd, LoopCommand::Place { .. });
@@ -398,7 +444,7 @@ impl LoopControl {
             self.settle_name(slot);
         }
         self.commands.push(cmd).map_err(|_| "the looper's queue is full".to_string())?;
-        self.largest = largest;
+        (self.largest, self.stacked) = (largest, stacked);
         self.places += u64::from(place);
         if reset {
             self.generation += 1;

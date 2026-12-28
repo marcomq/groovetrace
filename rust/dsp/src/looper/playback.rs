@@ -17,6 +17,7 @@ impl Looper {
         }
         let Some(_) = self.origin else {
             self.start_transport();
+            self.settle_levels(slot);
             self.voice = Some(Voice { slot, start: self.now, entered: self.now });
             return sink.event(LoopEvent::Playing { slot });
         };
@@ -90,6 +91,7 @@ impl Looper {
     /// `slot` plays as if it had begun at `start`: a past one enters it mid-way.
     pub(super) fn switch_to(&mut self, slot: usize, start: u64, sink: &mut impl Sink) {
         self.fade_out();
+        self.settle_levels(slot);
         self.voice = Some(Voice { slot, start, entered: self.now });
         sink.event(LoopEvent::Playing { slot });
     }
@@ -139,15 +141,27 @@ impl Looper {
         }
     }
 
+    /// A slot that was silent begins with the tracks as they were muted meanwhile.
+    fn settle_levels(&mut self, slot: usize) {
+        if !self.fades(slot) {
+            let audible = self.slots[slot].audible();
+            self.levels[slot].iter_mut().enumerate().for_each(|(t, level)| level.reset(f32::from(audible >> t & 1)));
+        }
+    }
+
     pub(super) fn voice_frame(&mut self, v: Voice, entry: u64, seam: u64) -> (f32, f32) {
-        let (a, b) = Self::frame_of(&self.slots, v, self.now, entry, seam);
+        let s = &self.slots[v.slot];
+        let (audible, mut levels) = (s.audible(), [0.0; TRACKS]);
+        for (t, (now, level)) in self.levels[v.slot].iter_mut().zip(&mut levels).enumerate().take(1 + s.heard) {
+            *level = now.next(f32::from(audible >> t & 1));
+        }
+        let (a, b) = Self::frame_of(s, &levels, v, self.now, entry, seam);
         let gain = &mut self.gains[v.slot];
         let g = gain.now.next(gain.set);
         (a * g, b * g)
     }
 
-    fn frame_of(slots: &[Slot; SLOTS], v: Voice, now: u64, entry: u64, seam: u64) -> (f32, f32) {
-        let s = &slots[v.slot];
+    fn frame_of(s: &Slot, levels: &[f32; TRACKS], v: Voice, now: u64, entry: u64, seam: u64) -> (f32, f32) {
         let Some(buf) = &s.buffer else { return (0.0, 0.0) };
         if s.len == 0 || now < v.start {
             return (0.0, 0.0);
@@ -157,11 +171,11 @@ impl Looper {
         let at = |f: u64| {
             let f = f + s.start;
             let k = 2 * f as usize;
-            if k + 1 < buf.len() { (buf[k], buf[k + 1]) } else { (0.0, 0.0) }
+            if k + 1 < buf.len() { (buf[k] * levels[0], buf[k + 1] * levels[0]) } else { (0.0, 0.0) }
         };
         let k = 2 * i as usize;
-        let layers = s.layers[..s.heard].iter().flatten();
-        let (la, lb) = layers.fold((0.0, 0.0), |(a, b), l| (a + l[k], b + l[k + 1]));
+        let layers = s.layers[..s.heard].iter().flatten().zip(&levels[1..]);
+        let (la, lb) = layers.fold((0.0, 0.0), |(a, b), (l, g)| (a + l[k] * g, b + l[k + 1] * g));
         let (a, b) = at(i);
         let g = ((now - v.entered.min(now)) as f32 / entry as f32).min(1.0);
         if pass > 0 && i < seam && s.buffered() >= s.start + s.len + seam {

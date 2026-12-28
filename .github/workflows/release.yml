@@ -96,12 +96,12 @@ jobs:
           GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           ./build.sh release
-          mv build/guitar_pal.apk "build/guitar_pal-${{ needs.check.outputs.version }}-android-arm64.apk"
+          mv build/groovetrace.apk "build/groovetrace-${{ needs.check.outputs.version }}-android-arm64.apk"
 
       - uses: actions/upload-artifact@v7
         with:
           name: android-arm64
-          path: build/guitar_pal-*.apk
+          path: build/groovetrace-*.apk
           if-no-files-found: error
 
   desktop:
@@ -143,13 +143,13 @@ jobs:
       - name: Build
         run: |
           ./build.sh desktop
-          mv "build/guitar_pal-${{ matrix.name }}.${{ matrix.ext }}" \
-            "build/guitar_pal-${{ needs.check.outputs.version }}-${{ matrix.name }}.${{ matrix.ext }}"
+          mv "build/groovetrace-${{ matrix.name }}.${{ matrix.ext }}" \
+            "build/groovetrace-${{ needs.check.outputs.version }}-${{ matrix.name }}.${{ matrix.ext }}"
 
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
-          path: build/guitar_pal-*.${{ matrix.ext }}
+          path: build/groovetrace-*.${{ matrix.ext }}
           if-no-files-found: error
 
   # Does the extension build for iOS? There is no app yet; a red job here doesn't hold up the release.

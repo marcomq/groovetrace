@@ -1,4 +1,4 @@
-//! Guitar Pal: a guitar effect for the phone, microphone in, loudspeaker or headphones out.
+//! GrooveTrace: a guitar effect for the phone, microphone in, loudspeaker or headphones out.
 //!
 //! ```text
 //! engine           Guitar::start: audio, control routes and the threads beside them   ← start reading here
@@ -8,6 +8,7 @@
 //! mic_analysis     the listening thread: dry microphone → 16 kHz chunks on [audio.mic]
 //! loop_control     the looper's control side: slot names, buffers, reports on [loop.status]
 //! record_trigger   the record button: listen, find the loop (dsp::repeat), cut it, play it on in time
+//! originals        the parts as recorded, for another tempo or pitch; on disk when they are long
 //! fine_cut         start and end of the last take, to the millisecond
 //! latency_control  measures how late the microphone hears the output
 //! song             songs on disk: a folder with song.json and one WAV per loop
@@ -33,6 +34,7 @@ mod latency_control;
 pub mod loop_control;
 mod mic_analysis;
 pub mod music;
+mod originals;
 mod platform;
 mod record_trigger;
 pub mod song;

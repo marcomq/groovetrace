@@ -9,7 +9,7 @@ struct Collect {
     events: Vec<(u64, LoopEvent)>,
     freed: usize,
     now: u64,
-    exported: Option<(usize, Box<[f32]>, u64)>,
+    exported: Option<Exported>,
     captured: Option<(u64, Box<[f32]>)>,
 }
 
@@ -20,8 +20,8 @@ impl Sink for Collect {
     fn free(&mut self, _: Box<[f32]>) {
         self.freed += 1;
     }
-    fn exported(&mut self, slot: usize, audio: Box<[f32]>, frames: u64, _revision: u64) {
-        self.exported = Some((slot, audio, frames));
+    fn exported(&mut self, copy: Exported) {
+        self.exported = Some(copy);
     }
     fn captured(&mut self, from: u64, audio: Box<[f32]>) {
         self.captured = Some((from, audio));
@@ -265,15 +265,15 @@ fn an_exported_loop_loads_back_and_plays_the_same() {
     l.command(LoopCommand::Export { slot: 0, whole: false, into: buffer() }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Busy }), "{:?}", events(&c));
     run_in(&mut l, &mut c, 4 * BAR, 256, |_| 0.0);
-    let (slot, audio, frames) = c.exported.take().unwrap_or_else(|| panic!("{:?}", events(&c)));
+    let copy = c.exported.take().unwrap_or_else(|| panic!("{:?}", events(&c)));
+    let (audio, frames) = (copy.audio(), copy.frames);
     let seam = (SEAM_S * RATE) as u64;
-    assert_eq!((slot, frames), (0, 2 * BAR as u64 + seam));
+    assert_eq!((copy.slot, frames), (0, 2 * BAR as u64 + seam));
     let original = l.slots[0].buffer.as_ref().unwrap()[..2 * frames as usize].to_vec();
-    assert_eq!(&audio[..2 * frames as usize], &original[..]);
+    assert_eq!(audio, &original[..]);
 
     l.command(LoopCommand::Reset, &mut c);
-    let audio: Box<[f32]> = audio[..2 * frames as usize].into();
-    l.command(LoopCommand::Load { slot: 3, audio, bars: 2 }, &mut c);
+    l.command(LoopCommand::Load { slot: 3, audio: audio.into(), bars: 2 }, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Loaded { slot: 3, bars: 2 }));
     l.command(LoopCommand::Play { slot: 3, switch: Switch::NextBar }, &mut c);
     let out = run(&mut l, &mut c, 2 * BAR, |_| 0.0);
@@ -508,6 +508,25 @@ fn undo_is_not_offered_when_the_old_tempo_no_longer_fits() {
     assert_eq!(c.freed, 1);
 }
 
+/// At the same tempo too: the part from before is at another pitch than the new one.
+#[test]
+fn undo_is_not_offered_when_the_old_pitch_no_longer_fits() {
+    let (mut l, mut c) = looper();
+    l.command(place(0, 1, BAR, 0.25, 120.0, 0, false), &mut c);
+    l.command(LoopCommand::Semitones(3), &mut c);
+    l.command(LoopCommand::Delete { slot: 0 }, &mut c);
+    run(&mut l, &mut c, 100, |_| 0.0);
+    assert_eq!(l.state().snapshot().undo, Some(0));
+    let now = l.now;
+    l.command(place(1, 1, BAR, 0.5, 120.0, now, false), &mut c);
+    run(&mut l, &mut c, 100, |_| 0.0);
+    l.command(LoopCommand::Undo { slot: 0 }, &mut c);
+    assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Tempo }));
+    run(&mut l, &mut c, 1, |_| 0.0);
+    let st = l.state().snapshot();
+    assert_eq!((st.semitones, st.slot_bars[0], st.undo), (0, 0, None));
+}
+
 #[test]
 fn a_new_part_and_a_reset_forget_the_deleted_one() {
     let (mut l, mut c) = looper();
@@ -584,7 +603,7 @@ fn play_over(l: &mut Looper, c: &mut Collect, level: f32) {
 }
 
 #[test]
-fn layers_come_off_and_go_back_one_by_one_and_an_export_has_them() {
+fn layers_come_off_and_go_back_one_by_one_and_an_export_has_each() {
     let (mut l, mut c) = silent_bar();
     play_over(&mut l, &mut c, 0.5);
     play_over(&mut l, &mut c, 0.25);
@@ -607,12 +626,13 @@ fn layers_come_off_and_go_back_one_by_one_and_an_export_has_them() {
 
     l.command(LoopCommand::Export { slot: 0, whole: false, into: buffer() }, &mut c);
     let heard = pass(&mut l, &mut c);
-    let (_, audio, frames) = c.exported.take().unwrap();
-    assert_eq!(frames as usize, BAR + 40);
+    let copy = c.exported.take().unwrap();
+    let layers: Vec<&[f32]> = copy.layers().collect();
+    assert_eq!((copy.frames as usize, layers.len()), (BAR + 40, 2));
+    assert_eq!((layers[0][BAR], layers[1][BAR], layers[1].len()), (0.5, 0.25, 2 * BAR));
     for k in 0..BAR {
-        assert_eq!(audio[2 * k], heard[k], "frame {k}");
+        assert_eq!(copy.audio()[2 * k] + layers[0][2 * k] + layers[1][2 * k], heard[k], "frame {k}");
     }
-    assert_eq!(audio[2 * BAR..2 * (BAR + 40)], audio[..2 * 40], "the seam goes on as the loop begins");
 
     // A new layer takes the place of the one taken off.
     l.command(LoopCommand::Undo { slot: 0 }, &mut c);
@@ -620,6 +640,80 @@ fn layers_come_off_and_go_back_one_by_one_and_an_export_has_them() {
     play_over(&mut l, &mut c, 0.125);
     assert_eq!((middle(&mut l, &mut c), l.state().snapshot().redo), (0.625, None));
     assert_eq!(c.freed, freed + 2);
+}
+
+/// A part of one bar at 0.125 with layers of 0.25 and 0.5 over it, loaded into slot 0.
+fn stacked(muted: u16) -> (Looper, Collect) {
+    let (mut l, mut c) = looper();
+    l.command(LoopCommand::Load { slot: 0, audio: vec![0.125; 2 * (BAR + 40)].into(), bars: 1 }, &mut c);
+    l.command(LoopCommand::Stack { slot: 0, layers: over(&[0.25, 0.5], BAR), muted }, &mut c);
+    l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
+    run(&mut l, &mut c, 1, |_| 0.0);
+    (l, c)
+}
+
+fn over(levels: &[f32], frames: usize) -> Layers {
+    std::array::from_fn(|i| levels.get(i).map(|&v| vec![v; 2 * frames].into()))
+}
+
+#[test]
+fn muted_and_soloed_tracks_leave_and_return_without_a_jump() {
+    let (mut l, mut c) = stacked(0b010);
+    let (mute, solo) =
+        (|track, on| LoopCommand::Mute { slot: 0, track, on }, |track, on| LoopCommand::Solo { slot: 0, track, on });
+    let start = run_in(&mut l, &mut c, 1000, 64, |_| 0.0);
+    assert_eq!(start[900], 0.625, "saved muted, it is not even heard at first");
+    let steps = [
+        (mute(1, false), 0.875),
+        (mute(0, true), 0.75),
+        (solo(0, true), 0.125),
+        (solo(2, true), 0.625),
+        (solo(0, false), 0.5),
+        (solo(2, false), 0.75),
+        (mute(0, false), 0.875),
+    ];
+    let mut before = start[999];
+    for (i, (cmd, level)) in steps.into_iter().enumerate() {
+        l.command(cmd, &mut c);
+        let out = run_in(&mut l, &mut c, 2000, 64, |_| 0.0);
+        for &v in &out {
+            assert!((v - before).abs() < 0.02, "step {i}: from {before} to {v}");
+            before = v;
+        }
+        assert!((before - level).abs() < 1e-3, "step {i}: {before} instead of {level}");
+    }
+    l.command(mute(2, true), &mut c);
+    l.command(mute(3, true), &mut c);
+    assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: Some(0), why: Refusal::Slot }));
+    run(&mut l, &mut c, 1, |_| 0.0);
+    let st = l.state().snapshot();
+    assert_eq!((st.slot_layers[0], st.slot_muted[0], st.slot_solo[0]), (2, 0b100, 0));
+}
+
+#[test]
+fn a_new_layer_is_heard_at_once_and_a_loop_left_alone_is_never_muted() {
+    let (mut l, mut c) = stacked(0b101);
+    l.command(LoopCommand::Solo { slot: 0, track: 1, on: true }, &mut c);
+    play_over(&mut l, &mut c, 0.0625);
+    assert!((pass(&mut l, &mut c)[BAR / 2] - 0.3125).abs() < 1e-3, "layer 1 and the new one");
+    for _ in 0..3 {
+        l.command(LoopCommand::Undo { slot: 0 }, &mut c);
+    }
+    assert!((pass(&mut l, &mut c)[BAR / 2] - 0.125).abs() < 1e-3);
+    assert_eq!(l.state().snapshot().slot_muted[0], 0);
+}
+
+#[test]
+fn layers_that_do_not_fit_their_loop_are_handed_back() {
+    let (mut l, mut c) = stacked(0);
+    let refused = LoopEvent::Refused { slot: Some(0), why: Refusal::Slot };
+    l.command(LoopCommand::Stack { slot: 0, layers: over(&[0.1], BAR), muted: 0 }, &mut c);
+    assert_eq!((events(&c).last(), c.freed), (Some(&refused), 1), "it has layers already");
+    l.command(LoopCommand::Stop, &mut c);
+    run_in(&mut l, &mut c, 1000, 64, |_| 0.0);
+    l.command(LoopCommand::Load { slot: 1, audio: vec![0.1; 2 * (BAR + 40)].into(), bars: 1 }, &mut c);
+    l.command(LoopCommand::Stack { slot: 1, layers: over(&[0.1, 0.1], BAR - 1), muted: 0 }, &mut c);
+    assert_eq!(c.freed, 3, "too short");
 }
 
 #[test]
@@ -664,7 +758,7 @@ fn a_part_is_not_recorded_over_while_its_layer_still_comes_in() {
 #[test]
 fn an_export_of_30_minutes_with_all_layers_takes_no_longer_with_large_callbacks() {
     for block in [48, 96, 240, 480, 512, 1024, 4096] {
-        let calls = (30 * 60 * 48_000_u64).div_ceil(transfer::export_frames(LAYERS, block));
+        let calls = (TRACKS as u64 * 30 * 60 * 48_000).div_ceil(transfer::export_frames(block));
         let seconds = calls as f32 * block as f32 / 48_000.0;
         assert!(seconds < 60.0, "callbacks of {block} frames: {seconds} s");
     }
@@ -772,6 +866,45 @@ fn the_metronome_clicks_without_a_loop_and_follows_the_tempo() {
     assert!(run_in(&mut l, &mut c, BAR, 256, |_| 0.0).iter().all(|&v| v == 0.0));
 }
 
+/// Beat 0 was heard 40 frames late, by the sound delay.
+#[test]
+fn the_metronome_joins_the_player_and_keeps_the_first_beat() {
+    let (mut l, mut c) = looper();
+    let beat = BAR / 4;
+    l.set_offset_ms(40_000.0 / RATE);
+    l.command(LoopCommand::Listening(true), &mut c);
+    run_in(&mut l, &mut c, BAR + beat / 2, 256, |_| 0.0);
+    l.command(LoopCommand::Join { bpm: 120.0, beats_per_bar: 4, heard: 140 }, &mut c);
+    let out = run_in(&mut l, &mut c, BAR, 256, |_| 0.0);
+    assert_eq!(clicks(&out), [beat / 2 + 100, 3 * beat / 2 + 100, 5 * beat / 2 + 100, 7 * beat / 2 + 100]);
+    assert_eq!(l.state().snapshot().grid, Some(100));
+
+    l.command(LoopCommand::Tempo { bpm: 120.0, beats_per_bar: 3 }, &mut c);
+    run_in(&mut l, &mut c, 256, 256, |_| 0.0);
+    let st = l.state().snapshot();
+    assert_eq!((st.grid, st.beats_per_bar), (Some(100), 3), "also during the take, and from the same beat on");
+
+    l.set_headphones(Some(false));
+    run_in(&mut l, &mut c, beat, 256, |_| 0.0);
+    assert!(clicks(&run_in(&mut l, &mut c, BAR, 256, |_| 0.0)).is_empty(), "over a loudspeaker not in the take");
+    l.command(LoopCommand::Listening(false), &mut c);
+    assert!(!clicks(&run_in(&mut l, &mut c, BAR, 256, |_| 0.0)).is_empty(), "without a take it sounds");
+}
+
+#[test]
+fn a_corrected_tempo_does_not_click_twice() {
+    let (mut l, mut c) = looper();
+    let beat = BAR / 4;
+    run_in(&mut l, &mut c, 4 * beat - 10, 1, |_| 0.0);
+    l.command(LoopCommand::Join { bpm: 120.0, beats_per_bar: 4, heard: 0 }, &mut c);
+    let first = run_in(&mut l, &mut c, 20, 1, |_| 0.0);
+    assert_eq!(l.state().snapshot().beat, 0);
+    l.command(LoopCommand::Join { bpm: 118.0, beats_per_bar: 4, heard: 0 }, &mut c);
+    let next = run_in(&mut l, &mut c, 3 * beat / 2, 1, |_| 0.0);
+    assert!(first.iter().any(|v| *v != 0.0));
+    assert_eq!(clicks(&next[beat / 2..]).len(), 1);
+}
+
 /// At 120 BPM a beat is 500 ms, an eighth 250: every strike belongs to the nearest one.
 #[test]
 fn strikes_are_judged_against_the_nearest_eighth() {
@@ -850,6 +983,8 @@ fn retime(l: &Looper, bpm: f32, levels: [Option<f32>; SLOTS]) -> LoopCommand {
     let bars = state.snapshot().slot_bars;
     LoopCommand::Retime {
         bpm,
+        semitones: 0,
+        layers: Default::default(),
         audio: std::array::from_fn(|s| levels[s].map(|v| vec![v; 2 * (bars[s] as usize * bar + 40)].into())),
         revisions: std::array::from_fn(|s| state.slot_revision[s].load(Relaxed)),
     }
@@ -939,12 +1074,24 @@ fn another_tempo_is_refused_while_the_last_of_a_layer_arrives() {
     assert!(l.layering.is_some() && l.fading.is_none(), "only the layer is still under way");
     let parts = std::array::from_fn(|s| BOTH[s].filter(|_| s == 0));
     let cmd = retime(&l, 150.0, parts);
+    let freed = c.freed;
     l.command(cmd, &mut c);
+    assert_eq!(c.freed, freed + 1);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: None, why: Refusal::Busy }));
     run_in(&mut l, &mut c, 2_000, 64, |_| 0.0);
-    let cmd = retime(&l, 150.0, parts);
+    let without = retime(&l, 150.0, parts);
+    l.command(without, &mut c);
+    assert_eq!(events(&c).last(), Some(&LoopEvent::Refused { slot: None, why: Refusal::Busy }), "a layer is missing");
+    let mut cmd = retime(&l, 150.0, parts);
+    if let LoopCommand::Retime { layers, semitones, .. } = &mut cmd {
+        (layers[0], *semitones) = (over(&[0.25], BAR * 4 / 5), 3);
+    }
     l.command(cmd, &mut c);
     assert_eq!(events(&c).last(), Some(&LoopEvent::Retimed { bpm: 150.0 }));
+    l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
+    assert_eq!(run_in(&mut l, &mut c, 1000, 64, |_| 0.0)[900], 0.25);
+    let st = l.state().snapshot();
+    assert_eq!((st.slot_layers[0], st.semitones), (1, 3));
 }
 
 #[test]

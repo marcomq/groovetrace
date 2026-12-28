@@ -1,6 +1,6 @@
 # Notices
 
-Guitar Pal, Copyright (c) 2026 Marco Mengelkoch, is licensed under MIT OR Apache-2.0 (see `LICENSE-MIT`,
+GrooveTrace, Copyright (c) 2026 Marco Mengelkoch, is licensed under MIT OR Apache-2.0 (see `LICENSE-MIT`,
 `LICENSE-APACHE`).
 
 ## Origin of reused code

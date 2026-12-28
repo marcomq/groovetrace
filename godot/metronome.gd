@@ -2,7 +2,8 @@ extends VBoxContainer
 ## The metronome: its tempo, Tap, the time signature, the beats as dots, and how the guitar sits on them
 ## (`timing_lane.gd`). Without parts it sets the tempo and the time signature of the first one; with parts it starts at
 ## their tempo and goes back to it when one plays, or takes them along to its own. The looper itself keeps the click
-## out of what the microphone records.
+## out of what the microphone records. "Auto", which it starts with, is silent while the engine guesses
+## the tempo and the time signature of what is played, and corrects itself: once they hold, the click joins in.
 
 const Ui = preload("res://ui.gd")
 const Stepper = preload("res://stepper.gd")
@@ -10,7 +11,7 @@ const TimingLane = preload("res://timing_lane.gd")
 const METERS := preload("res://settings.gd").METERS
 const SLOWEST := 40
 const FASTEST := 240
-## Parts may have any tempo the engine knows.
+## Beside the parts the click may have any tempo the engine knows.
 const PARTS_SLOWEST := 30
 const PARTS_FASTEST := 300
 ## A pause this long starts the tapping anew.
@@ -20,8 +21,22 @@ const TAPS := 8
 const SEND_S := 0.1
 const DOT := 20.0
 const ROW_HEIGHT := 72.0
+enum Auto { OFF, LISTENING }
+## A guess is forgotten after so long without a new one; what was heard stays to be read as long as `HEARD_S`.
+const FORGET_S := 15.0
+const HEARD_S := 5.0
 var _tempo := Stepper.new()
 var _tap: Button
+var _auto_button: Button
+var _auto := Auto.OFF
+## The button is on, until the tempo or the time signature is set by hand.
+var _by_ear := true
+## Since the metronome was opened, Auto found the tempo.
+var _found := false
+var _auto_s := 0.0
+## What was heard, as long as it is to be read.
+var _heard := ""
+var _heard_s := 0.0
 var _meter := OptionButton.new()
 var _take_along: Button
 var _dots := Control.new()
@@ -42,25 +57,28 @@ var _marks: Array[Color] = []
 
 signal tempo_chosen(bpm: float)
 signal meter_chosen(beats_per_bar: int)
+signal parts_tempo_chosen(bpm: int)
 
 
 func setup(guitar: Node, bpm: float) -> void:
 	_guitar = guitar
 	add_theme_constant_override("separation", 8)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 6)
 	add_child(row)
 	_tempo.setup("%d BPM", SLOWEST, FASTEST, roundi(bpm))
 	_tempo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tempo.size_flags_stretch_ratio = 3.0
 	_tempo.value_changed.connect(func(v: int) -> void:
 		if _alone:
+			_by_hand()
 			tempo_chosen.emit(float(v))
 		else:
 			_own = v)
 	row.add_child(_tempo)
 	_tap = Ui.big(row, "Tap", Ui.PEDAL.darkened(0.35), func() -> void: pass)
-	for b in [_tempo._minus, _tempo._plus, _tap]:
+	_auto_button = Ui.big(row, "Auto", Ui.PEDAL.darkened(0.35), _toggle_auto)
+	for b in [_tempo._minus, _tempo._plus, _tap, _auto_button]:
 		b.custom_minimum_size.y = ROW_HEIGHT
 	_tap.button_down.connect(func() -> void: tap(Time.get_ticks_msec()))
 	var bar := Ui.row(self)
@@ -68,9 +86,13 @@ func setup(guitar: Node, bpm: float) -> void:
 		_meter.add_item("%d/4" % m)
 	_meter.custom_minimum_size = Vector2(110, 2.0 * DOT + 16.0)
 	_meter.tooltip_text = "Time signature"
-	_meter.item_selected.connect(func(i: int) -> void: meter_chosen.emit(METERS[i]))
+	_meter.item_selected.connect(func(i: int) -> void:
+		if _found:
+			print("guitar_pal: metronome %d/4 set by hand" % METERS[i])
+		_by_hand()
+		meter_chosen.emit(METERS[i]))
 	bar.add_child(_meter)
-	_take_along = Ui.big(bar, "", Ui.PEDAL.darkened(0.35), func() -> void: _guitar.retime(_tempo.value))
+	_take_along = Ui.big(bar, "", Ui.PEDAL.darkened(0.35), func() -> void: parts_tempo_chosen.emit(_tempo.value))
 	_take_along.custom_minimum_size = _meter.custom_minimum_size
 	_take_along.size_flags_horizontal = Control.SIZE_FILL
 	_take_along.add_theme_font_size_override("font_size", 20)
@@ -85,6 +107,58 @@ func setup(guitar: Node, bpm: float) -> void:
 ## The audio started anew, without a click.
 func on_started() -> void:
 	_clicks = false
+	_auto = Auto.OFF
+
+
+func _toggle_auto() -> void:
+	if _auto == Auto.LISTENING:
+		_by_hand()
+	else:
+		_listen()
+
+
+func _listen() -> void:
+	_by_ear = true
+	_found = false
+	_auto = Auto.LISTENING
+	_auto_s = 0.0
+	_heard = ""
+	_clicks = false
+	_guitar.metronome(false)
+	_guitar.auto_metronome(true)
+
+
+func _by_hand() -> void:
+	_by_ear = false
+	_end_auto()
+
+
+## The tempo stays as it is; who still waited for one gets the click at the tempo shown.
+func _end_auto() -> void:
+	_heard = ""
+	if _auto != Auto.OFF:
+		_auto = Auto.OFF
+		_guitar.auto_metronome(false)
+
+
+## What the engine hears: a guess, or with `done` what its click joined in with.
+func on_groove(bpm: float, beats_per_bar: int, done: bool) -> void:
+	if _auto == Auto.OFF:
+		return
+	var says := tr("Sounds like %d BPM, %d/4: keep playing") % [roundi(bpm), beats_per_bar]
+	if done:
+		says = tr("Heard %d BPM, %d/4? Tap %d/4 to change it") % [roundi(bpm), beats_per_bar, beats_per_bar]
+	if says != _heard or done:
+		print("guitar_pal: metronome heard %.1f BPM, %d/4%s" % [bpm, beats_per_bar, ", done" if done else ""])
+	if done:
+		_auto = Auto.OFF
+		_found = true
+		_clicks = true
+	_auto_s = 0.0
+	_heard = says
+	_heard_s = HEARD_S
+	tempo_chosen.emit(bpm)
+	meter_chosen.emit(beats_per_bar)
 
 
 ## One tap at `now` ms: from the second on, the tempo is their mean.
@@ -94,6 +168,8 @@ func tap(now: int) -> void:
 	_taps.append(now)
 	_taps = _taps.slice(-TAPS)
 	if _taps.size() > 1 and _taps[-1] > _taps[0]:
+		if _alone:
+			_by_hand()
 		_tempo.value = roundi(60000.0 * (_taps.size() - 1) / (_taps[-1] - _taps[0]))
 
 
@@ -101,11 +177,17 @@ func tap(now: int) -> void:
 ## is known, without which nobody can say whether a strike is in time.
 func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, judges: bool, delta: float) -> void:
 	_loop = loop
-	var clicks := visible and not quiet
+	_alone = Array(loop.get("slot_bars", [])).max() == 0
+	if _auto != Auto.OFF and (not visible or quiet or not _alone):
+		_end_auto()
+	if not visible or not _alone:
+		_found = false
+	elif _by_ear and not _found and not quiet and _auto == Auto.OFF and not loop.running:
+		_listen()
+	var clicks := visible and not quiet and _auto != Auto.LISTENING
 	if clicks != _clicks:
 		_clicks = clicks
 		_guitar.metronome(clicks)
-	_alone = Array(loop.get("slot_bars", [])).max() == 0
 	_tempo.min_value = SLOWEST if _alone else PARTS_SLOWEST
 	_tempo.max_value = FASTEST if _alone else PARTS_FASTEST
 	_tempo.enabled = not busy and not loop.running
@@ -115,21 +197,55 @@ func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, ju
 		_lane.clear()
 		return
 	_tap.disabled = not _tempo.enabled
+	_auto_button.disabled = not _alone or loop.running
 	_meter.visible = _alone
-	_meter.disabled = not _tempo.enabled or not _alone
+	# What Auto guessed can be put right during the take, too.
+	var guessed := _alone and _found and _heard != ""
+	_meter.disabled = not (_tempo.enabled or guessed) or not _alone
 	_meter.select(METERS.find(settings.beats_per_bar if _alone else int(loop.beats_per_bar)))
 	var bpm: float = settings.bpm if _alone else float(_own) if _own > 0 else loop.click_bpm
 	_tempo.show_value(roundi(bpm))
+	_show_auto(delta)
 	_take_along.visible = not _alone
-	_take_along.text = "Play the parts at %d BPM" % _tempo.value
-	_take_along.disabled = not _tempo.enabled or _tempo.value == roundi(loop.bpm)
+	if not _alone:
+		var can: Vector2i = _guitar.tempo_range()
+		var fits := _tempo.value >= can.x and _tempo.value <= can.y
+		_take_along.text = tr("Play the parts at %d BPM") % _tempo.value if fits \
+			else tr("Parts: %d to %d BPM") % [can.x, can.y]
+		_take_along.disabled = not fits or not _tempo.enabled or _tempo.value == roundi(loop.bpm)
 	_send_in -= delta
-	if _tempo.enabled and _send_in <= 0.0 \
+	if (_tempo.enabled or _meter_changed(settings)) and _auto == Auto.OFF and _send_in <= 0.0 \
 			and (absf(loop.click_bpm - bpm) > 0.01 or (_alone and loop.beats_per_bar != settings.beats_per_bar)):
 		_send_in = SEND_S
 		_guitar.tempo(bpm, settings.beats_per_bar)
 	_mark(judges and clicks, delta)
 	_dots.queue_redraw()
+
+
+## Only the time signature is another one: that may change during a take.
+func _meter_changed(settings: Dictionary) -> bool:
+	return _alone and not _loop.running and absf(_loop.click_bpm - settings.bpm) <= 0.01
+
+
+func _show_auto(delta: float) -> void:
+	var waits := _auto == Auto.LISTENING
+	Ui.paint(_auto_button, Ui.GOLD.darkened(0.4) if _by_ear and _alone else Ui.PEDAL.darkened(0.35))
+	_dots.modulate.a = 0.3 if waits else 1.0
+	_lane.says = _heard
+	if waits:
+		_auto_s += delta
+		if _auto_s >= FORGET_S:
+			_heard = ""
+		if _heard != "":
+			_tempo._show()
+			return
+		_tempo._label.text = "… BPM"
+		_lane.says = tr("Auto: just play, the click joins in")
+		return
+	_tempo._show()
+	_heard_s -= delta
+	if _heard_s <= 0.0:
+		_heard = ""
 
 
 func _mark(judges: bool, delta: float) -> void:
@@ -140,7 +256,7 @@ func _mark(judges: bool, delta: float) -> void:
 	var bars: float = delta * _loop.click_bpm / (60.0 * n)
 	for i in n:
 		_marks[i].a = maxf(_marks[i].a - bars, 0.0)
-	_lane.visible = judges
+	_lane.visible = judges or _lane.says != ""
 	if not judges or _loop.click_bpm != _judged_bpm:
 		_judged_bpm = _loop.click_bpm
 		_lane.clear()

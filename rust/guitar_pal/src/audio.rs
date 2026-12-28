@@ -4,6 +4,7 @@
 pub mod memory;
 mod process;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use cpal_duplex::{Duplex, Options};
@@ -29,12 +30,20 @@ pub struct AudioOptions {
     pub mic_source: String,
     /// No devices: the microphone comes from the memory topic `audio::IN`, the output goes to `audio::OUT`.
     pub emulated: bool,
+    /// Where long recordings are put away while the app runs.
+    pub temp_dir: PathBuf,
 }
 
 impl Default for AudioOptions {
     fn default() -> Self {
         let Options { sample_rate, buffer_frames, .. } = Options::default();
-        Self { sample_rate, buffer_frames, mic_source: cpal_duplex::BUILTIN.into(), emulated: false }
+        Self {
+            sample_rate,
+            buffer_frames,
+            mic_source: cpal_duplex::BUILTIN.into(),
+            emulated: false,
+            temp_dir: std::env::temp_dir(),
+        }
     }
 }
 

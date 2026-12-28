@@ -84,9 +84,10 @@ func _refresh() -> void:
 	var sections: Array = _song.sections
 	var length := Ui.clock(_song.seconds)
 	if _song.bpm > 0.0:
-		_found.text = "%s, %d BPM. The names are guesses: tap a section to change it." % [length, roundi(_song.bpm)]
+		_found.text = tr("%s, %d BPM. The names are guesses: tap a section to change it.") \
+			% [length, roundi(_song.bpm)]
 	else:
-		_found.text = "%s. No beat was found: it can only become a single loop." % length
+		_found.text = tr("%s. No beat was found: it can only become a single loop.") % length
 	for c in _list.get_children():
 		c.queue_free()
 	var names := []
@@ -96,7 +97,7 @@ func _refresh() -> void:
 			names.append(s.name)
 		var row := Ui.row(_list, 8)
 		var color: Color = Parts.SLOT_COLORS[names.find(s.name) % Parts.SLOT_COLORS.size()]
-		var bars := "%d bars" % s.bars if s.bars > 0 else ""
+		var bars := tr("%d bars") % s.bars if s.bars > 0 else ""
 		var b := Ui.big(row, "%s   %s   %s" % [Ui.clock(s.start), s.name, bars], color.darkened(0.45),
 			func() -> void: _open_menu(k))
 		b.custom_minimum_size.y = 68
@@ -104,7 +105,7 @@ func _refresh() -> void:
 		Ui.button(row, "▶", func() -> void: _listen(k), Vector2(84, 68))
 	var problem: String = _guitar.import_parts_problem()
 	_parts_button.disabled = problem != ""
-	_problem.text = "Not as parts: " + problem if problem != "" else ""
+	_problem.text = tr("Not as parts: %s") % problem if problem != "" else ""
 	_problem.visible = problem != ""
 
 
@@ -122,7 +123,7 @@ func _open_menu(k: int) -> void:
 		_menu.add_item(NAMES[i], i)
 	if alike > 1:
 		_menu.add_separator()
-		_menu.add_check_item("Rename all %d that sound like it" % alike, ALIKE)
+		_menu.add_check_item(tr("Rename all %d that sound like it") % alike, ALIKE)
 		_menu.set_item_checked(_menu.get_item_index(ALIKE), true)
 	if k + 1 < _song.sections.size():
 		_menu.add_separator()

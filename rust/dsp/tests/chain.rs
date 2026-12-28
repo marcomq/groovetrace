@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use common::{CHORDS, SR, guitar, rms, strum};
-use dsp::looper::{LoopCommand, LoopEvent, Looper, Sink};
+use dsp::looper::{Exported, LoopCommand, LoopEvent, Looper, Sink};
 use dsp::{Chain, Params};
 
 #[global_allocator]
@@ -157,7 +157,7 @@ struct Nobody;
 impl Sink for Nobody {
     fn event(&mut self, _: LoopEvent) {}
     fn free(&mut self, _: Box<[f32]>) {}
-    fn exported(&mut self, _: usize, _: Box<[f32]>, _: u64, _: u64) {}
+    fn exported(&mut self, _: Exported) {}
     fn captured(&mut self, _: u64, _: Box<[f32]>) {}
 }
 

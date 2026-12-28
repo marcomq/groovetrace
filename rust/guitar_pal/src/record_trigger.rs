@@ -11,10 +11,14 @@
 //!   [loop.status] ◄── Listening, Hearing (live, every 2 s), Cutting, Took, Missed
 //! ```
 //!
+//! `Command::AutoMetronome` looks at the same history, before or during the first take: once `dsp::groove` knows the
+//! tempo, the metronome joins in where the player is.
+//!
 //! Nothing starts or stops recording: the looper always writes the microphone to its history, and a take is cut out
 //! of it afterwards. The last one is kept (`Kept`), to be cut otherwise: another length, other bars, or finely.
 
 use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -22,21 +26,27 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use dsp::clock::BarClock;
-use dsp::looper::{DEFAULT_TAKE_S, LoopCommand, LoopSnapshot, MAX_BARS, MAX_TAKE_S, SLOTS, seam_frames};
+use dsp::groove::{Settling, groove};
+use dsp::looper::{DEFAULT_TAKE_S, Layers, LoopCommand, LoopSnapshot, MAX_BARS, MAX_TAKE_S, SLOTS, seam_frames};
 use dsp::repeat::{self, Analysis, Choice, POST_ROLL_S, Search};
-use dsp::stretch::stretch;
+use dsp::stretch::replay;
 use mq_bridge::Publisher;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::Guitar;
 use crate::fine_cut::{Cut, FineCut, TakeAudio};
 use crate::loop_control::{LoopControl, LoopStatus, TrimRange};
+use crate::originals::Tracks;
 
 /// A length within this many bars of a whole bar count is that bar count.
 const SNAP_BARS: f32 = 0.15;
 const HEARING_EVERY: Duration = Duration::from_secs(2);
 /// Live detection begins once this much is played: two passes of the shortest loop.
 const HEARING_FROM_S: f32 = 3.0;
+/// How often the player is looked at until the metronome has joined, and how much of the playing.
+const FOLLOW_EVERY: Duration = Duration::from_millis(500);
+const FOLLOW_FROM_S: f32 = 1.5;
+const FOLLOW_S: f32 = 12.0;
 /// How long a capture may take to come back, and more per second of it: the history is copied 300 times as fast as it plays.
 const CAPTURE_WAIT: Duration = Duration::from_secs(3);
 const CAPTURE_WAIT_PER_S: f32 = 0.05;
@@ -48,8 +58,10 @@ const HEARD_S: f32 = 0.15;
 const CLICK_RANGE: f32 = 1.06;
 /// A loop that starts this close to a click, in beats, was meant for it: the metronome then keeps its place.
 const ON_THE_CLICK: f64 = 0.15;
-/// `Job::Retime` keeps originals of up to this much together: 70 MB at 48 kHz.
+/// `Job::Retime` keeps originals of up to this much together in memory, 70 MB at 48 kHz, and the others on disk.
 const ORIGINALS_S: f32 = 180.0;
+/// An octave either way.
+const MAX_SEMITONES: i32 = 12;
 /// The looper takes the new loops in with its next callback.
 const RETIME_WAIT: Duration = Duration::from_secs(1);
 const PLACE_WAIT: Duration = Duration::from_secs(1);
@@ -111,14 +123,21 @@ pub(crate) enum Job {
         take: Option<u64>,
     },
     Settings(TakeSettings),
-    /// All parts at this tempo.
-    Retime(f32),
+    /// `Command::AutoMetronome`.
+    Follow(bool),
+    /// All parts at this tempo and so far from the pitch they were played at.
+    Retime {
+        bpm: f32,
+        semitones: i32,
+    },
 }
 
 /// A loop as it was recorded, for the next `Job::Retime`: stretched only once, it sounds best.
 struct Original {
-    stereo: Box<[f32]>,
+    /// The loop with its seam, and each layer with its own beginning after it, as it goes round.
+    tracks: Tracks,
     bpm: f32,
+    semitones: i32,
     /// Of the loop made from it: with another one, the slot holds something else by now.
     revision: u64,
 }
@@ -190,13 +209,21 @@ struct Listening {
     generation: u64,
 }
 
+/// Looking for the player's tempo in what was played since the frame `from`.
+#[derive(Clone, Copy)]
+struct Following {
+    from: u64,
+    looked_at: Instant,
+    settling: Settling,
+}
+
 pub(crate) struct RecordTrigger {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl RecordTrigger {
-    pub fn start(loops: Arc<Mutex<LoopControl>>, status: Publisher) -> Self {
+    pub fn start(loops: Arc<Mutex<LoopControl>>, status: Publisher, temp_dir: PathBuf) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
         lock(&loops).set_jobs(tx);
         let stop = Arc::new(AtomicBool::new(false));
@@ -206,8 +233,10 @@ impl RecordTrigger {
             status,
             settings: TakeSettings::default(),
             listening: None,
+            following: None,
             kept: None,
             originals: Default::default(),
+            temp_dir,
         };
         let thread =
             std::thread::Builder::new().name("guitar-take".into()).spawn(move || worker.run(rx, &stopped)).ok();
@@ -233,8 +262,10 @@ struct Worker {
     status: Publisher,
     settings: TakeSettings,
     listening: Option<Listening>,
+    following: Option<Following>,
     kept: Option<Kept>,
     originals: [Option<Original>; SLOTS],
+    temp_dir: PathBuf,
 }
 
 impl Worker {
@@ -253,8 +284,15 @@ impl Worker {
                 }
                 Ok(Job::Cut { slot, start, end, take }) => self.cut(slot, start, end, take),
                 Ok(Job::Settings(s)) => self.settings = s,
-                Ok(Job::Retime(bpm)) => {
-                    if let Err(why) = self.retime(bpm) {
+                Ok(Job::Follow(on)) => {
+                    self.following = self.state().filter(|_| on).map(|(rate, st)| Following {
+                        from: self.listening.map_or(0, |l| l.from).max(st.frame + (sound_left_s(&st) * rate) as u64),
+                        looked_at: Instant::now(),
+                        settling: Settling::default(),
+                    })
+                }
+                Ok(Job::Retime { bpm, semitones }) => {
+                    if let Err(why) = self.retime(bpm, semitones) {
                         self.say(LoopStatus::Refused { slot: None, why: why.into() });
                     }
                     self.fit_originals();
@@ -264,6 +302,7 @@ impl Worker {
             }
             self.fit_history();
             self.hear();
+            self.follow();
         }
     }
 
@@ -295,6 +334,9 @@ impl Worker {
                 let generation = lock(&self.loops).generation();
                 let from = st.frame + (sound_left_s(&st) * rate) as u64;
                 self.listening = Some(Listening { from, heard_at: Instant::now(), into, generation });
+                if let Some(f) = self.following.as_mut() {
+                    (f.from, f.settling) = (from, Settling::default());
+                }
                 self.say(LoopStatus::Listening);
             }
             Some(Listening { from, into, generation, .. }) => {
@@ -325,6 +367,39 @@ impl Worker {
             let c = a.best();
             self.say(LoopStatus::Hearing { bars: c.bars, passes: a.passes, bpm: c.bpm });
         }
+    }
+
+    /// Guesses the tempo and the meter while the first bars are played; the metronome joins once they hold.
+    fn follow(&mut self) {
+        let Some(f) = self.following.filter(|f| f.looked_at.elapsed() >= FOLLOW_EVERY) else { return };
+        let Some((rate, st)) = self.state() else { return };
+        if st.playing.is_some() || !alone(&st, None) {
+            return self.following = None;
+        }
+        let mut f = Following { looked_at: Instant::now(), ..f };
+        self.following = Some(f);
+        let played = st.frame.saturating_sub(f.from) as f32 / rate;
+        if played < FOLLOW_FROM_S {
+            return;
+        }
+        let Some(stereo) = self.capture(rate, f.from, st.frame) else { return };
+        let s = &self.settings;
+        let found = groove(&mono(&stereo), rate, s.min_bpm, s.max_bpm);
+        let settled = f.settling.look(found, played, rate);
+        if let Some(g) = settled {
+            let heard = f.from + g.start as u64;
+            let join = LoopCommand::Join { bpm: g.bpm, beats_per_bar: g.beats_per_bar, heard };
+            if lock(&self.loops).send(join).is_err() {
+                return;
+            }
+        } else if found.is_none() && played > FOLLOW_S {
+            f.from = st.frame - (FOLLOW_S / 2.0 * rate) as u64;
+            f.settling = Settling::default();
+        }
+        if let Some(g) = settled.or(found) {
+            self.say(LoopStatus::Groove { bpm: g.bpm, beats_per_bar: g.beats_per_bar, done: settled.is_some() });
+        }
+        self.following = settled.is_none().then_some(f);
     }
 
     /// The first loop is in the meter of the settings, later ones in that of the parts there are. With the
@@ -489,14 +564,14 @@ impl Worker {
             }
             (loops.generation(), loops.slot_edits(slot))
         };
-        let (pcm, frames, _) = Guitar::export(&self.loops, slot, true).map_err(|_| "cut")?;
+        let copy = Guitar::export(&self.loops, slot, true).map_err(|_| "cut")?;
         let (rate, st) = self.state().ok_or("cut")?;
         let (bpm, beats_per_bar) = (st.bpm, st.beats_per_bar);
         let bar = BarClock::new(rate, bpm, beats_per_bar).samples_per_bar() as usize;
         let (start, len) = (st.slot_start[slot] as usize * bar, st.slot_bars[slot] as usize * bar);
         let end = st.slot_available[slot] as usize * bar;
         let first = alone(&st, Some(slot));
-        let take = Arc::new(TakeAudio::new(pcm[..2 * frames as usize].to_vec(), rate));
+        let take = Arc::new(TakeAudio::new(copy.audio().to_vec(), rate));
         let range = TrimRange { start: st.slot_start[slot], available: st.slot_available[slot], suggested: None };
         let cut = FineCut { take: take.clone(), start, len, bpm, beats_per_bar, free: first };
         let mut loops = lock(&self.loops);
@@ -544,29 +619,41 @@ impl Worker {
         self.place(rate, Choice { len, bars, bpm }, grid, start, len, true);
     }
 
-    fn retime(&mut self, bpm: f32) -> Result<(), &'static str> {
+    fn retime(&mut self, bpm: f32, semitones: i32) -> Result<(), &'static str> {
         let (rate, state) = lock(&self.loops).attached().ok_or("busy")?;
         let revisions = std::array::from_fn(|s| state.slot_revision[s].load(Ordering::Relaxed));
         let st = state.snapshot();
         if self.listening.is_some() || st.running || st.fading {
             return Err("busy");
         }
-        // The UI knows whole numbers: the one of a recorded tempo is that tempo.
-        let mut recorded = (0..SLOTS).filter_map(|s| self.originals[s].as_ref().filter(|o| o.revision == revisions[s]));
-        let bpm = recorded.find(|o| o.bpm.round() == bpm).map_or(bpm, |o| o.bpm);
+        if !(-MAX_SEMITONES..=MAX_SEMITONES).contains(&semitones) {
+            return Err("range");
+        }
+        // The UI knows whole numbers: the one of the tempo now or of a recorded one is that tempo.
+        let recorded = (0..SLOTS).filter_map(|s| self.originals[s].as_ref().filter(|o| o.revision == revisions[s]));
+        let known = std::iter::once(st.bpm).chain(recorded.map(|o| o.bpm)).find(|known| known.round() == bpm);
+        let bpm = known.unwrap_or(bpm);
         let clock = BarClock::new(rate, bpm, st.beats_per_bar);
-        if alone(&st, None) || clock.bpm == st.bpm {
+        if alone(&st, None) || (clock.bpm, semitones) == (st.bpm, st.semitones) {
             return Ok(());
         }
         self.say(LoopStatus::Retiming);
         let seam = seam_frames(rate) as usize;
         let mut audio: [Option<Box<[f32]>>; SLOTS] = Default::default();
+        let mut layers: [Layers; SLOTS] = Default::default();
         for slot in (0..SLOTS).filter(|&s| st.slot_bars[s] > 0) {
             if self.originals[slot].as_ref().is_none_or(|o| o.revision != revisions[slot]) {
                 self.originals[slot] = None;
-                let (pcm, frames, revision) = Guitar::export(&self.loops, slot, false).map_err(|_| "busy")?;
-                self.originals[slot] =
-                    Some(Original { stereo: pcm[..2 * frames as usize].into(), bpm: st.bpm, revision });
+                let copy = Guitar::export(&self.loops, slot, false).map_err(|_| "busy")?;
+                let round = |layer: &[f32]| [layer, &layer[..2 * seam]].concat().into_boxed_slice();
+                self.originals[slot] = Some(Original {
+                    tracks: Tracks::Memory(
+                        std::iter::once(copy.audio().into()).chain(copy.layers().map(round)).collect(),
+                    ),
+                    bpm: st.bpm,
+                    semitones: st.semitones,
+                    revision: copy.revision,
+                });
             }
             let Some(o) = &self.originals[slot] else { return Err("busy") };
             if !(0.5..=2.0).contains(&(clock.bpm / o.bpm)) {
@@ -574,9 +661,22 @@ impl Worker {
             }
             let frames = |c: BarClock| (st.slot_bars[slot] as u64 * c.samples_per_bar()) as usize;
             let recorded = frames(BarClock { bpm: o.bpm, ..clock });
-            audio[slot] = Some(stretch(&o.stereo, recorded, frames(clock), seam, rate).into());
+            for i in 0..o.tracks.len() {
+                let track = o.tracks.get(i).map_err(|e| {
+                    eprintln!("guitar_pal: the original of slot {slot}: {e}");
+                    "original"
+                })?;
+                let mut track = replay(&track, recorded, frames(clock), seam, semitones - o.semitones, rate);
+                if i == 0 {
+                    audio[slot] = Some(track.into());
+                } else {
+                    track.truncate(2 * frames(clock));
+                    layers[slot][i - 1] = Some(track.into());
+                }
+            }
         }
-        lock(&self.loops).send(LoopCommand::Retime { bpm: clock.bpm, audio, revisions }).map_err(|_| "busy")?;
+        let retime = LoopCommand::Retime { bpm: clock.bpm, semitones, audio, layers, revisions };
+        lock(&self.loops).send(retime).map_err(|_| "busy")?;
         self.forget_take();
         let start = Instant::now();
         for (slot, original) in self.originals.iter_mut().enumerate() {
@@ -585,8 +685,9 @@ impl Worker {
                 continue;
             };
             let revision = revisions[slot] + 1;
+            let now = || (state.snapshot().bpm, state.snapshot().semitones);
             let done =
-                || state.slot_revision[slot].load(Ordering::Relaxed) == revision && state.snapshot().bpm == clock.bpm;
+                || state.slot_revision[slot].load(Ordering::Relaxed) == revision && now() == (clock.bpm, semitones);
             while !done() && start.elapsed() < RETIME_WAIT {
                 std::thread::sleep(POLL);
             }
@@ -597,18 +698,20 @@ impl Worker {
                 *original = None;
             }
         }
+        let recorded = self.originals.each_ref().map(|o| o.as_ref().map(|o| (o.revision, o.bpm)));
+        lock(&self.loops).set_recorded(recorded);
         Ok(())
     }
 
-    /// Forgets the originals that are too much together.
+    /// Puts the originals on disk that are too much together. One that can't go there stays in memory.
     fn fit_originals(&mut self) {
         let mut left = self.state().map_or(0, |(rate, _)| (ORIGINALS_S * rate) as usize);
-        for original in &mut self.originals {
-            let used = original.as_ref().map_or(0, |o| o.stereo.len() / 2);
-            if used > left {
-                *original = None;
-            } else {
+        for original in self.originals.iter_mut().flatten() {
+            let used = original.tracks.in_memory() / 2;
+            if used <= left {
                 left -= used;
+            } else if let Err(e) = original.tracks.move_to_disk(&self.temp_dir) {
+                eprintln!("guitar_pal: an original stays in memory: {e}");
             }
         }
     }

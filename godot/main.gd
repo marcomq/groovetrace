@@ -27,6 +27,7 @@ const SLOT_COLORS = Parts.SLOT_COLORS
 const FADE_OUT_S := 4.0
 const DELAY_CHANGED := "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
 const STOPPED := "Stopped. ● for a new part, ▶ for the song."
+const CHANGING := "Changing the parts …"
 ## Layers on one part, as in the looper.
 const MAX_LAYERS := 8
 const MICS := {"builtin": "built-in", "back": "built-in, back", "usb": "USB", "headset": "headset"}
@@ -67,16 +68,19 @@ var _choices: HBoxContainer
 var _choices_slot := -1
 ## The part whose fine cut opens as soon as the engine has it, -1 for none.
 var _cut_slot := -1
-## The tempo all parts get once it is quiet, 0 for none; then `_resume` goes on with what played.
+## The tempo and pitch all parts get once it is quiet, 0 BPM for none; then `_resume` goes on with what played.
 var _new_bpm := 0
+var _new_semitones := 0
 var _resume := Callable()
 var _song := Song.new()
 var _library: Library
 var _song_label: Label
 var _part_menu := preload("res://part_menu.gd").new()
+var _layers_dialog := preload("res://layers_dialog.gd").new()
 var _song_menu := preload("res://song_menu.gd").new()
 var _songs_menu := preload("res://songs_menu.gd").new()
 var _settings_menu := preload("res://settings_menu.gd").new()
+var _intro := preload("res://intro.gd").new()
 var _latency_dialog := preload("res://latency_dialog.gd").new()
 var _tuner := preload("res://tuner_dialog.gd").new()
 var _metronome := preload("res://metronome.gd").new()
@@ -111,16 +115,19 @@ var _at_end := false
 
 func _ready() -> void:
 	_fit_window()
+	var first_start := not FileAccess.file_exists(Settings.SETTINGS_PATH)
 	Settings.restore(_settings, _knobs, _latency, _delay_watch.reported)
 	_settings.buffer_frames = maxi(_settings.buffer_frames, Dropouts.SMALLEST)
 	guitar.set_mic_source(_settings.mic_source)
 	guitar.set_buffer_frames(_settings.buffer_frames)
 	_library = Library.new(guitar, _song)
 	_build_ui()
+	if first_start:
+		_intro.open()
 	guitar.started.connect(_on_started)
 	guitar.failed.connect(func(msg: String) -> void:
 		printerr("guitar_pal: ", msg)
-		_info.text = "Error: " + msg
+		_info.text = tr("Error: %s") % msg
 		if "microphone: " in msg and _settings.mic_source != Settings.DEFAULTS.mic_source:
 			_give_up_mic()
 			guitar.start.call_deferred())
@@ -142,6 +149,8 @@ func _process(delta: float) -> void:
 	_loop = guitar.loop_state()
 	_add_heard_beat()
 	_retime_when_quiet()
+	if _layers_dialog.visible:
+		_layers_dialog.refresh(_loop)
 	_show_fine_cut()
 	_metronome.refresh(_loop, _settings, _tuner.visible or _latency_dialog.visible, _is_busy() or _sounds(),
 		_route in _latency, delta)
@@ -262,8 +271,8 @@ func _find_mics() -> void:
 ## On desktop a microphone goes by its device name, and "builtin" is the one chosen in the system.
 func _mic_name(source: String) -> String:
 	if source == "builtin" and not "back" in _mic_sources and OS.get_name() != "Android":
-		return "system default"
-	return MICS.get(source, source)
+		return tr("system default")
+	return tr(MICS.get(source, source))
 
 
 ## Goes on to the next connected microphone.
@@ -280,7 +289,7 @@ func _choose_mic(source: String) -> void:
 
 ## The microphone chosen can't be used: back to the default, and not tried again.
 func _give_up_mic() -> void:
-	_msg.text = "The microphone \"%s\" can't be used." % _mic_name(_settings.mic_source)
+	_msg.text = tr("The microphone \"%s\" can't be used.") % _mic_name(_settings.mic_source)
 	_settings.mic_source = Settings.DEFAULTS.mic_source
 	guitar.set_mic_source(_settings.mic_source)
 	_settings_menu.refresh()
@@ -349,7 +358,6 @@ func _toggle_metronome() -> void:
 
 func _set_tempo(bpm: float) -> void:
 	_put("bpm", bpm)
-	_settings_menu.refresh()
 
 
 func _measure_latency() -> void:
@@ -370,11 +378,13 @@ func _on_latency(ms: float) -> void:
 ## Hands the engine what was measured for the devices in use.
 func _use_latency() -> void:
 	guitar.set_knob("latency_ms", _latency.get(_route, 0.0))
-	var changed := ", changed since" if _delay_watch.moved else ""
-	var delay := "%d ms%s" % [roundi(_latency[_route]), changed] if _route in _latency else "not measured"
+	var changed: bool = _delay_watch.moved
+	var delay := tr("not measured")
+	if _route in _latency:
+		delay = (tr("%d ms, changed since") if changed else tr("%d ms")) % roundi(_latency[_route])
 	_settings_menu.show_delay(delay)
-	if _msg.text == DELAY_CHANGED and not _delay_watch.moved:
-		_msg.text = "Sound delay: " + delay
+	if _msg.text == DELAY_CHANGED and not changed:
+		_msg.text = tr("Sound delay: %s") % delay
 	_measure_button.text = "Sound delay changed: measure again …" if changed else "Measure the sound delay …"
 
 
@@ -413,6 +423,16 @@ func _build_menus() -> void:
 	_part_menu.delete.connect(_delete)
 	_part_menu.export.connect(func(slot: int) -> void: _exporter.export_part(slot, _name(slot)))
 	add_child(_part_menu)
+	_part_menu.layers.connect(func(slot: int) -> void:
+		_layers_dialog.open(slot, _name(slot), SLOT_COLORS[slot % SLOT_COLORS.size()], _loop))
+
+	_layers_dialog.setup()
+	_layers_dialog.mute.connect(func(slot: int, track: int, on: bool) -> void:
+		guitar.mute(slot, track, on)
+		_session_changed())
+	_layers_dialog.solo.connect(guitar.solo)
+	_layers_dialog.export.connect(func(slot: int) -> void: _exporter.export_layers(slot, _name(slot)))
+	add_child(_layers_dialog)
 
 	_song_menu.setup(_song, _name)
 	_song_menu.changed.connect(func() -> void:
@@ -433,7 +453,7 @@ func _build_menus() -> void:
 	_songs_menu.save_requested.connect(_save_as)
 	_songs_menu.open_requested.connect(_open)
 	_songs_menu.delete_requested.connect(func(name: String) -> void:
-		_ask("Delete \"%s\"?\nThis can't be undone." % name, "Delete", func() -> void: _delete_song(name)))
+		_ask(tr("Delete \"%s\"?\nThis can't be undone.") % name, "Delete", func() -> void: _delete_song(name)))
 	_songs_menu.export_requested.connect(func() -> void: _exporter.export_song(_song.to_flat(), _song.name))
 	add_child(_songs_menu)
 
@@ -454,6 +474,12 @@ func _build_menus() -> void:
 	_latency_dialog.start_requested.connect(_measure_latency)
 	_latency_dialog.measured.connect(_on_latency)
 	add_child(_latency_dialog)
+	_intro.setup()
+	_intro.set_delay.connect(_open_latency)
+	_intro.visibility_changed.connect(func() -> void:
+		if not _intro.visible:
+			_save_settings()) # the file tells that it was shown
+	add_child(_intro)
 	_tuner.setup(guitar)
 	add_child(_tuner)
 
@@ -523,7 +549,7 @@ func _build_header(parent: Node) -> void:
 	_lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_lamp.add_theme_stylebox_override("panel", Ui.box(Color(0.2, 0.2, 0.2), 14, Color(0, 0, 0, 0.6), 3, 0))
 	head.add_child(_lamp)
-	var title := Ui.label(head, "GUITAR PAL", 30)
+	var title := Ui.label(head, "GROOVETRACE", 30)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title.add_theme_color_override("font_color", Ui.CREAM)
@@ -541,6 +567,8 @@ func _build_header(parent: Node) -> void:
 	settings.tooltip_text = "Settings"
 	_metronome.setup(guitar, _settings.bpm)
 	_metronome.tempo_chosen.connect(_set_tempo)
+	guitar.groove.connect(_metronome.on_groove)
+	_metronome.parts_tempo_chosen.connect(func(bpm: int) -> void: _retime(bpm, _loop.semitones))
 	_metronome.meter_chosen.connect(func(beats: int) -> void: _put("beats_per_bar", beats))
 	parent.add_child(_metronome)
 	_measure_button = Ui.button(parent, "Measure the sound delay …", _open_latency, Vector2(0, 60))
@@ -683,22 +711,22 @@ func _delete_all() -> void:
 
 func _save_as(name: String) -> void:
 	if name != _song.name and name in _library.names():
-		_ask("\"%s\" already exists. Replace it?" % name, "Replace", func() -> void: _save_song(name))
+		_ask(tr("\"%s\" already exists. Replace it?") % name, "Replace", func() -> void: _save_song(name))
 	else:
 		_save_song(name)
 
 
 func _save_song(name: String) -> void:
 	var error := _library.save_song(name)
-	_msg.text = "Saved: \"%s\"" % name if error == "" else "Not saved: " + error
+	_msg.text = tr("Saved: \"%s\"") % name if error == "" else tr("Not saved: %s") % error
 
 
 func _delete_song(name: String) -> void:
 	var error := _library.delete_song(name)
 	if error == "":
-		_msg.text = "Deleted: \"%s\"" % name
+		_msg.text = tr("Deleted: \"%s\"") % name
 	else:
-		_msg.text = "Not deleted: " + error if name in _library.names() else error
+		_msg.text = tr("Not deleted: %s") % error if name in _library.names() else error
 	_session_changed()
 	_show_song()
 
@@ -707,20 +735,22 @@ func _open(name: String) -> void:
 	if _song.order.is_empty():
 		_open_song(name)
 	else:
-		_ask("Open \"%s\"?\nThe parts in the looper are replaced." % name, "Open", func() -> void: _open_song(name))
+		_ask(tr("Open \"%s\"?\nThe parts in the looper are replaced.") % name, "Open",
+			func() -> void: _open_song(name))
 
 
 func _open_song(name: String) -> void:
 	var error := _library.open_song(name)
 	if error != "":
-		_msg.text = "Not opened: " + error
+		_msg.text = tr("Not opened: %s") % error
 	else:
 		_on_song_loading()
 
 
 ## The loops of a song or the session are on their way in.
 func _on_song_loading() -> void:
-	_opened = "Opened: %s. ▶ plays the song." % _song.name if _song.name != "" else "Carry on where you left off."
+	_opened = tr("Opened: %s. ▶ plays the song.") % _song.name if _song.name != "" \
+		else tr("Carry on where you left off.")
 	_slot_names = guitar.slot_names()
 	_show_song()
 
@@ -765,7 +795,7 @@ func _show_song() -> void:
 	var parts: PackedStringArray = []
 	for e in _song.entries():
 		parts.append(_name(e[0]) + ("" if e[1] == 1 else " ×%d" % e[1]))
-	_song_label.text = ("Song: " + " → ".join(parts)) if not parts.is_empty() else "Song: no parts yet"
+	_song_label.text = tr("Song: %s") % " → ".join(parts) if not parts.is_empty() else tr("Song: no parts yet")
 
 
 func _record() -> void:
@@ -780,7 +810,8 @@ func _layer() -> void:
 		_open_latency()
 		return
 	if not _is_layering():
-		_msg.text = "Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like." % _name(_loop.get("playing", -1))
+		_msg.text = tr("Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like.") \
+			% _name(_loop.get("playing", -1))
 	guitar.layer()
 
 
@@ -849,28 +880,34 @@ func _open_part_menu(slot: int) -> void:
 	if _is_layering():
 		_msg.text = "Finish the layer first: tap ■ Done."
 		return
-	_part_menu.open(slot, _name(slot), _gain(slot), _loop.bpm, guitar.trim_range(slot).y, _layers(slot))
+	_part_menu.open(slot, _name(slot), _gain(slot), _loop.bpm, _loop.semitones,
+		guitar.trim_range(slot).y, _layers(slot))
 
 
-## Another tempo for all parts. The engine wants it quiet for that: what plays stops, and goes on afterwards.
-func _retime(_slot: int, bpm: int) -> void:
+## Another tempo or pitch for all parts. The engine wants it quiet for that: what plays stops, and goes on afterwards.
+func _retime(bpm: int, semitones: int) -> void:
 	if _is_busy():
 		_msg.text = "Finish the recording first."
 		return
+	var can: Vector2i = guitar.tempo_range()
+	if bpm < can.x or bpm > can.y:
+		_msg.text = tr("The parts can play from %d to %d BPM") % [can.x, can.y]
+		return
 	_new_bpm = bpm
+	_new_semitones = semitones
 	_resume = Callable()
 	var playing: int = _loop.get("playing", -1)
 	if playing >= 0:
 		_resume = _play_song if _loop.get("song_part", -1) >= 0 \
 			else func() -> void: guitar.loop_command("play", _name(playing))
 	_stop_loops()
-	_msg.text = "Changing the tempo …"
+	_msg.text = CHANGING
 
 
 func _retime_when_quiet() -> void:
 	if _new_bpm == 0 or _sounds() or _loop.get("running", false):
 		return
-	guitar.retime(_new_bpm)
+	guitar.retime(_new_bpm, _new_semitones)
 	_new_bpm = 0
 
 
@@ -898,7 +935,7 @@ func _trim_part(slot: int) -> void:
 func _show_audio_buttons() -> void:
 	var free: bool = guitar.is_running() and not _is_busy()
 	_mic_button.visible = free and _mic_sources.size() > 1
-	_mic_button.text = "Mic: " + _mic_name(guitar.mic_source()).left(24)
+	_mic_button.text = tr("Mic: %s") % _mic_name(guitar.mic_source()).left(24)
 	_measure_button.visible = free and (guitar.headphones() or _metronome.visible) \
 		and (_delay_watch.moved or not _route in _latency)
 
@@ -921,7 +958,7 @@ func _show_buttons() -> void:
 	var playing: bool = _loop.get("playing", -1) >= 0
 	var idle := _take == "" and not layering
 	_edit_button.visible = _edit_slot() >= 0 and idle
-	_edit_button.text = "Edit " + _name(_edit_slot())
+	_edit_button.text = tr("Edit %s") % _name(_edit_slot())
 	_undo_button.visible = _loop.get("undo", -1) >= 0 and idle
 	_redo_button.visible = _loop.get("redo", -1) >= 0 and idle
 	for b in [_retake_button, _delete_button]:
@@ -953,8 +990,8 @@ func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int,
 			_cut_slot = -1
 			_msg.text = "Listening: just play.\nTap ■ Done whenever you like."
 		"hearing":
-			var again := ", played %d×" % passes if passes > 1 else ""
-			_msg.text = "Hearing … %d bars%s, %d BPM" % [bars, again, roundi(bpm)]
+			var again := tr(", played %d×") % passes if passes > 1 else ""
+			_msg.text = tr("Hearing … %d bars%s, %d BPM") % [bars, again, roundi(bpm)]
 		"cutting":
 			_msg.text = "Cutting the loop …"
 		"took":
@@ -962,8 +999,8 @@ func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int,
 			_names_in = 0.0
 			_slot_names = guitar.slot_names()
 			_session_changed()
-			var again := ", played %d×" % passes if passes > 1 else ""
-			_msg.text = "%s: %d bars, %d BPM%s" % [_name(slot), bars, roundi(bpm), again]
+			var again := tr(", played %d×") % passes if passes > 1 else ""
+			_msg.text = tr("%s: %d bars, %d BPM%s") % [_name(slot), bars, roundi(bpm), again]
 			_choices_slot = slot
 			_show_choices(choices, bars)
 			_show_song()
@@ -986,11 +1023,11 @@ func _show_choices(choices: PackedInt32Array, bars: int) -> void:
 	if choices.size() > 1:
 		Ui.row_label(_choices, "Length:")
 		for suggestion in choices:
-			var length := "%d bar%s" % [suggestion, "" if suggestion == 1 else "s"]
+			var length := tr_n("%d bar", "%d bars", suggestion) % suggestion
 			var now := suggestion == bars
 			Ui.big(_choices, "✓ " + length if now else length, Ui.PEDAL.lightened(0.25) if now else Ui.GOLD.darkened(0.6),
 				func() -> void:
-					_msg.text = "Cutting to %s …" % length
+					_msg.text = tr("Cutting to %s …") % length
 					guitar.take_length(suggestion))
 
 
@@ -1033,7 +1070,7 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 			if _msg.text == STOPPED:
 				_msg.text = "Playing. Tap ■ to stop."
 		"queued":
-			_msg.text = "%s comes at the loop end" % _name(slot)
+			_msg.text = tr("%s comes at the loop end") % _name(slot)
 		"stopped":
 			if _take == "" and _new_bpm == 0:
 				_msg.text = STOPPED
@@ -1042,7 +1079,7 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 				_choices.hide()
 			_song.remove(slot)
 			_session_changed()
-			_msg.text = "%s deleted" % _name(slot)
+			_msg.text = tr("%s deleted") % _name(slot)
 			_show_song()
 		"restored":
 			_choices.hide()
@@ -1050,29 +1087,32 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 			_names_in = 0.0
 			_slot_names = guitar.slot_names()
 			_session_changed()
-			_msg.text = "%s is back: %d bars" % [_name(slot), bars]
+			_msg.text = tr("%s is back: %d bars") % [_name(slot), bars]
 			_show_song()
 		"layers":
 			_session_changed()
-			_msg.text = "%s: %s" % [_name(slot), "no layer" if bars == 0 else "1 layer" if bars == 1 else "%d layers" % bars]
+			_msg.text = "%s: %s" % [_name(slot), tr("no layer") if bars == 0 else tr_n("%d layer", "%d layers", bars) % bars]
 		"retiming":
-			_msg.text = "Changing the tempo …"
+			_msg.text = CHANGING
 		"retimed":
 			_choices.hide()
 			_session_changed()
-			_msg.text = "The parts play at %d BPM now" % bars
+			_msg.text = tr("The parts play at %d BPM now") % bars if _new_semitones == 0 \
+				else tr("The parts play at %d BPM now, %+d semitones") % [bars, _new_semitones]
+			_new_semitones = 0
 			_resume_after_retime()
 		"refused":
 			_cut_slot = -1
 			if why == "length":
 				_choices.hide()
 			var reasons := {
-				"empty": "%s is empty" % _name(slot),
-				"busy": "%s is playing: ■ Stop first" % _name(slot) if slot >= 0 else "Busy right now",
+				"empty": tr("%s is empty") % _name(slot),
+				"busy": tr("%s is playing: ■ Stop first") % _name(slot) if slot >= 0 else "Busy right now",
 				"tempo": "The tempo is fixed while there are parts",
 				"range": "Parts can play between half and double the tempo they were recorded at",
+				"original": "The original recording can't be read",
 				"slot": "There is no such part",
-				"cut": "%s can't be cut right now: please try again" % _name(slot),
+				"cut": tr("%s can't be cut right now: please try again") % _name(slot),
 				"length": "That take is gone: use Edit, Trim bars …",
 				"take": "The part was recorded again meanwhile: open Fine cut anew.",
 				"speaker": "Layers need headphones: the microphone would record the loop again.",

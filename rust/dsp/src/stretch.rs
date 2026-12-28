@@ -6,6 +6,8 @@
 //! out    ├──1──┼──2──┼──3──┤ + seam            each joint a crossfade of `JOIN_S`
 //! ```
 
+use std::f64::consts::PI;
+
 const GRAIN_S: f64 = 0.05;
 /// Longer than a cycle of the low E, so that the joint is found by the lowest string too.
 const JOIN_S: f64 = 0.015;
@@ -63,6 +65,78 @@ pub fn stretch(stereo: &[f32], loop_frames: usize, frames: usize, seam: usize, r
         }
     }
     out
+}
+
+/// Zero crossings of the resampling filter on either side, and the places between two frames it is known for.
+const CROSSINGS: f64 = 16.0;
+const PHASES: usize = 2048;
+
+/// As `stretch`, but `semitones` higher: stretched to more frames than wanted, and those played faster.
+pub fn replay(stereo: &[f32], loop_frames: usize, frames: usize, seam: usize, semitones: i32, rate: f32) -> Vec<f32> {
+    if semitones == 0 {
+        return stretch(stereo, loop_frames, frames, seam, rate);
+    }
+    let speed = 2f64.powf(semitones as f64 / 12.0);
+    let long = ((frames as f64 * speed).round() as usize).max(1);
+    // The seam for the filter to read, and what a joint near the end still takes from the grain before it.
+    let after = (seam as f64 * speed + CROSSINGS * speed.max(1.0) + (JOIN_S + OFF_S) * rate as f64) as usize + 2;
+    let round = go_on(stereo, loop_frames, seam, after);
+    resample(&stretch(&round, loop_frames, long, after, rate), long, frames, frames + seam)
+}
+
+/// The loop, its seam as it fades into the next pass, and as much of that pass as makes `after` frames.
+fn go_on(stereo: &[f32], loop_frames: usize, seam: usize, after: usize) -> Vec<f32> {
+    let mut v = stereo[..stereo.len().min(2 * loop_frames)].to_vec();
+    v.resize(2 * loop_frames, 0.0);
+    for i in 0..2 * after {
+        let next = v[i % (2 * loop_frames)];
+        let x = ((i / 2) as f32 / seam.max(1) as f32).min(1.0);
+        let old = stereo.get(2 * loop_frames + i).copied().unwrap_or(next);
+        v.push(if x < 1.0 { old * (1.0 - x) + next * x } else { next });
+    }
+    v
+}
+
+/// The first `out` frames of `stereo` when its first `from` frames are played in the time of `to`, by windowed sinc;
+/// before its start lies the end of those `from`.
+fn resample(stereo: &[f32], from: usize, to: usize, out: usize) -> Vec<f32> {
+    let step = from as f64 / to.max(1) as f64;
+    let cutoff = step.recip().min(1.0);
+    let half = (CROSSINGS / cutoff).ceil() as usize;
+    let taps = 2 * half;
+    let table: Vec<f32> = (0..PHASES)
+        .flat_map(|p| {
+            let row = (0..taps).map(|t| {
+                let x = t as f64 + 1.0 - half as f64 - p as f64 / PHASES as f64;
+                let window = 0.5 + 0.5 * (PI * x / half as f64).clamp(-PI, PI).cos();
+                let angle = PI * x * cutoff;
+                window * cutoff * if angle.abs() < 1e-9 { 1.0 } else { angle.sin() / angle }
+            });
+            let row: Vec<f64> = row.collect();
+            let sum: f64 = row.iter().sum();
+            row.into_iter().map(move |v| (v / sum) as f32)
+        })
+        .collect();
+    let v = stereo.as_chunks::<2>().0;
+    let frame = |at: isize| {
+        let at = if at < 0 { at + from as isize } else { at };
+        usize::try_from(at).ok().and_then(|at| v.get(at)).copied().unwrap_or([0.0; 2])
+    };
+    let mut result = Vec::with_capacity(2 * out);
+    for i in 0..out {
+        let place = (i as f64 * step * PHASES as f64).round() as usize;
+        let (at, phase) = (place / PHASES, place % PHASES);
+        let first = at as isize + 1 - half as isize;
+        let filter = &table[phase * taps..(phase + 1) * taps];
+        let (mut a, mut b) = (0.0, 0.0);
+        let mut add = |g: f32, f: [f32; 2]| (a, b) = (a + g * f[0], b + g * f[1]);
+        match usize::try_from(first).ok().and_then(|first| v.get(first..first + taps)) {
+            Some(near) => filter.iter().zip(near).for_each(|(&g, &f)| add(g, f)),
+            None => filter.iter().enumerate().for_each(|(t, &g)| add(g, frame(first + t as isize))),
+        }
+        result.extend([a, b]);
+    }
+    result
 }
 
 /// Both channels are compared: their sum is silent where they are opposite.
@@ -145,6 +219,36 @@ mod tests {
                 let crossings = v[..want].windows(2).filter(|s| s[0] < 0.0 && s[1] >= 0.0).count() as f32;
                 let heard = crossings * RATE / want as f32;
                 assert!((heard / hz - 1.0).abs() < 0.02, "{hz} Hz at {tempo}: {heard}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tone_moves_by_semitones_and_goes_round_without_clicks() {
+        for (hz, semitones) in [(110.0f32, 2), (110.0, -5), (196.0, 5), (196.0, 12), (220.0, -12), (329.6, 7)] {
+            let cycles = (2.0 * hz).round();
+            let frames = (cycles * RATE / hz) as usize;
+            let w = TAU * cycles / frames as f32;
+            let x = stereo(frames + SEAM, |i| 0.5 * (w * i as f32).sin());
+            for tempo in [0.6, 1.0, 1.7] {
+                let want = (frames as f32 / tempo) as usize;
+                let v = left(&replay(&x, frames, want, SEAM, semitones, RATE));
+                assert_eq!(v.len(), want + SEAM);
+                let moved = hz * 2f32.powf(semitones as f32 / 12.0);
+                let what = format!("{hz} Hz by {semitones} at {tempo}");
+                let crossings = v[..want].windows(2).filter(|s| s[0] < 0.0 && s[1] >= 0.0).count() as f32;
+                let heard = crossings * RATE / want as f32;
+                assert!((heard / moved - 1.0).abs() < 0.02, "{what}: {heard} instead of {moved}");
+                let joint = (0..SEAM).map(|i| {
+                    let x = i as f32 / SEAM as f32;
+                    v[i] * x + v[want + i] * (1.0 - x)
+                });
+                let round: Vec<f32> =
+                    v[..want].iter().copied().chain(joint).chain(v[SEAM..2000].iter().copied()).collect();
+                let step = 0.5 * TAU * moved / RATE;
+                let jump = round.windows(2).skip(100).map(|s| (s[1] - s[0]).abs()).fold(0.0, f32::max);
+                assert!(jump < 1.6 * step + 0.002, "{what}: a step of {jump}, the tone's are {step}");
+                assert!(v[100..].iter().all(|s| s.abs() < 0.6), "{what}");
             }
         }
     }

@@ -61,7 +61,7 @@ func _set_enabled(on: bool) -> void:
 
 func _show() -> void:
 	if _label != null:
-		_label.text = _format % value
+		_label.text = tr(_format) % value
 		_minus.disabled = not enabled or value <= min_value
 		_plus.disabled = not enabled or value >= max_value
 

@@ -103,7 +103,8 @@ func _show(heard := 0.0) -> void:
 		_note.text = "E A D G B E"
 	else:
 		_advice.text = "In tune" if _in_tune() else "Too low: tighten ↑" if _cents < 0.0 else "Too high: loosen ↓"
-		_note.text = "%s string, heard %s, %.1f Hz, %+d cents" % [_string, note_name(heard), heard, roundi(_cents)]
+		_note.text = tr("%s string, heard %s, %.1f Hz, %+d cents") \
+			% [_string, note_name(heard), heard, roundi(_cents)]
 	_scale.queue_redraw()
 
 

@@ -42,7 +42,7 @@ func refresh(state: Dictionary, names: PackedStringArray, blink: float) -> void:
 			bg = c.lightened(0.05)
 			b.text = "%s   %d / %d" % [names[i], state.get("bar", 0) + 1, n]
 		else:
-			b.text = "%s   %d bars" % [names[i], n]
+			b.text = tr("%s   %d bars") % [names[i], n]
 		if state.get("queued", -1) == i and blink < 0.5:
 			bg = c.lightened(0.3)
 		Ui.paint(b, bg, c)

@@ -144,7 +144,7 @@ func _draw_music(font: Font, box: Rect2) -> void:
 	if chord != "":
 		_text(font, Vector2(x, base), chord, 48, tint.lightened(0.35))
 	if bpm > 0.0:
-		var t := "%d BPM" % roundi(bpm)
+		var t := tr("%d BPM") % roundi(bpm)
 		var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
 		_text(font, Vector2(box.end.x - w, box.position.y + 160.0), t, 24, Color(CREAM, 0.75))
 
@@ -158,7 +158,7 @@ func _draw_corner(font: Font, bottom: float) -> void:
 	_text(font, Vector2(MARGIN, bottom - 12.0), _last_note, 48, Color(c, 1.0 if live else 0.35))
 	_text(font, Vector2(MARGIN, bottom - 68.0), chord, 36, tint.lightened(0.35))
 	if bpm > 0.0:
-		_text(font, Vector2(MARGIN, bottom - 116.0), "%d BPM" % roundi(bpm), 24, Color(CREAM, 0.75))
+		_text(font, Vector2(MARGIN, bottom - 116.0), tr("%d BPM") % roundi(bpm), 24, Color(CREAM, 0.75))
 
 
 ## A dot per beat of the bar; the one sounding now swells and fades with it.

@@ -1,10 +1,11 @@
 extends AcceptDialog
-## One part, held on screen: its name, volume and cut, the tempo of all parts, record it again, delete it, write it
-## as a WAV file.
+## One part, held on screen: its name, volume, layers and cut, the tempo and pitch of all parts, record it again,
+## delete it, write it as a WAV file.
 
 const Ui = preload("res://ui.gd")
 const Stepper = preload("res://stepper.gd")
-const Metronome = preload("res://metronome.gd")
+## How far the parts can go from the pitch they were recorded at.
+const MAX_SEMITONES := 12
 var _guitar: Node
 var _slot := -1
 ## The volume the part has.
@@ -16,14 +17,20 @@ var _shown_volume: Label
 ## The tempo the parts have, in whole BPM.
 var _bpm := 0
 var _tempo := Stepper.new()
+var _tempo_range: Label
+## The semitones the parts are away from the recorded pitch.
+var _semitones := 0
+var _pitch := Stepper.new()
 var _retime: Button
+var _open_layers: Button
 var _trim: Button
 var _fine_cut: Button
 var _no_cuts: Label
 
 signal name_changed(slot: int, name: String)
 signal volume(slot: int, gain: float)
-signal tempo_chosen(slot: int, bpm: int)
+signal layers(slot: int)
+signal tempo_chosen(bpm: int, semitones: int)
 signal trim(slot: int)
 signal fine_cut(slot: int)
 signal retake(slot: int)
@@ -49,6 +56,7 @@ func setup(guitar: Node) -> void:
 	own.add_child(_edit)
 	Ui.button(own, "Rename", func() -> void: _name_it(_edit.text))
 	_build_volume(box)
+	_open_layers = Ui.button(box, "Layers: mute, solo, export …", func() -> void: _close(layers))
 	_build_tempo(box)
 	var cuts := Ui.row(box)
 	_trim = Ui.button(cuts, "Trim bars …", func() -> void: _close(trim), Vector2(0, 80))
@@ -63,8 +71,9 @@ func setup(guitar: Node) -> void:
 	Ui.button(box, "Export as WAV …", func() -> void: _close(export))
 
 
-## `bpm`: the tempo of all parts. `bars`: how many `trim` can choose from; a part with `layers` can't be cut.
-func open(slot: int, name: String, gain: float, bpm: float, bars: int, layers: int) -> void:
+## `bpm`, `semitones`: tempo and pitch of all parts. `bars`: how many `trim` can choose from; a part with layers
+## can't be cut.
+func open(slot: int, name: String, gain: float, bpm: float, semitones: int, bars: int, layer_count: int) -> void:
 	_slot = slot
 	_gain = gain
 	_edit.text = name
@@ -73,12 +82,20 @@ func open(slot: int, name: String, gain: float, bpm: float, bars: int, layers: i
 	_volume.set_value_no_signal(gain)
 	_show_volume(gain)
 	_bpm = roundi(bpm)
+	var can: Vector2i = _guitar.tempo_range()
+	_tempo.min_value = can.x
+	_tempo.max_value = can.y
 	_tempo.show_value(_bpm)
+	_tempo._show()
+	_tempo_range.text = tr("The parts can play from %d to %d BPM") % [can.x, can.y]
+	_semitones = semitones
+	_pitch.show_value(semitones)
 	_show_tempo()
-	_trim.disabled = layers > 0 or bars < 2
-	_fine_cut.disabled = layers > 0
-	_no_cuts.visible = layers > 0
-	title = "Edit " + name
+	_open_layers.visible = layer_count > 0
+	_trim.disabled = layer_count > 0 or bars < 2
+	_fine_cut.disabled = layer_count > 0
+	_no_cuts.visible = layer_count > 0
+	title = tr("Edit %s") % name
 	popup_centered_clamped(Vector2i(600, 420), 0.95)
 
 
@@ -105,17 +122,22 @@ func _show_volume(gain: float) -> void:
 
 
 func _build_tempo(parent: Node) -> void:
-	_tempo.setup("%d BPM", Metronome.PARTS_SLOWEST, Metronome.PARTS_FASTEST, 120)
+	_tempo.setup("%d BPM", 0, 0, 0)
 	parent.add_child(_tempo)
-	_tempo.value_changed.connect(func(_v: int) -> void: _show_tempo())
+	_tempo_range = Ui.dialog_label(parent, "", 20)
+	_pitch.setup("%+d semitones", -MAX_SEMITONES, MAX_SEMITONES, 0)
+	parent.add_child(_pitch)
+	for stepper in [_tempo, _pitch]:
+		stepper.value_changed.connect(func(_v: int) -> void: _show_tempo())
 	_retime = Ui.button(parent, "", func() -> void:
 		hide()
-		tempo_chosen.emit(_slot, _tempo.value))
+		tempo_chosen.emit(_tempo.value, _pitch.value))
 
 
 func _show_tempo() -> void:
-	_retime.text = "Play all parts at %d BPM" % _tempo.value
-	_retime.disabled = _tempo.value == _bpm
+	_retime.text = tr("Play all parts at %d BPM") % _tempo.value if _pitch.value == 0 \
+		else tr("Play all parts at %d BPM, %+d semitones") % [_tempo.value, _pitch.value]
+	_retime.disabled = _tempo.value == _bpm and _pitch.value == _semitones
 
 
 func _name_it(name: String) -> void:

@@ -54,6 +54,24 @@ fn new_parts_are_named_in_turn_and_a_taken_name_gets_a_number() {
     assert!(matches!(audio.next_command(), Some(LoopCommand::Song { len: 2, again: 0, .. })));
 }
 
+#[test]
+fn all_parts_have_to_reach_a_tempo() {
+    let (mut control, _audio, _) = LoopControl::new();
+    let state = Arc::new(LoopState::default());
+    control.attach(8_000.0, state.clone());
+    assert_eq!(control.tempo_range(), (30, 300), "without parts");
+    state.bpm.set(150.0);
+    state.slot_bars[1].store(4, Ordering::Relaxed);
+    assert_eq!(control.tempo_range(), (75, 300));
+    let revision = state.slot_revision[1].load(Ordering::Relaxed);
+    control.set_recorded(std::array::from_fn(|s| (s == 1).then_some((revision, 100.5))));
+    assert_eq!(control.tempo_range(), (51, 201), "recorded slower than it plays now");
+    state.slot_bars[3].store(4, Ordering::Relaxed);
+    assert_eq!(control.tempo_range(), (75, 201), "with one recorded at the tempo now");
+    state.slot_revision[1].fetch_add(1, Ordering::Relaxed);
+    assert_eq!(control.tempo_range(), (75, 300), "recorded anew");
+}
+
 /// A new loop goes into `slot`.
 fn placed(control: &mut LoopControl, slot: usize) {
     let place = LoopCommand::Place { slot, audio: Box::default(), bars: 4, tempo: None, anchor: 0, adjust: false };
@@ -157,6 +175,8 @@ fn a_loaded_loop_comes_back_as_an_export() {
     // 120 BPM in 4/4 at 8 kHz: 16 000 frames a bar, and 40 of seam.
     let frames = 2 * 16_000 + 40;
     control.load(2, vec![0.25; 2 * frames].into(), 2).unwrap();
+    let layers = [0.5, 0.75].map(|level| vec![level; 2 * 32_000].into()).to_vec();
+    control.stack(2, layers, 0).unwrap();
     let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
     // The looper has not loaded it yet.
     control.export(2, false).unwrap();
@@ -166,9 +186,11 @@ fn a_loaded_loop_comes_back_as_an_export() {
         }
         looper.process(&mut left, &mut right, &mut [0.0; 256], &mut audio);
     }
-    let (slot, pcm, got, _) = control.take_export().expect("the export");
-    assert_eq!((slot, got), (2, frames as u64));
-    assert!(pcm[..2 * frames].iter().all(|&v| v == 0.25));
+    let copy = control.take_export().expect("the export");
+    assert_eq!((copy.slot, copy.frames), (2, frames as u64));
+    assert!(copy.audio().iter().all(|&v| v == 0.25));
+    let layers: Vec<&[f32]> = copy.layers().collect();
+    assert_eq!(layers, [&vec![0.5; 2 * 32_000][..], &vec![0.75; 2 * 32_000]]);
 }
 
 #[test]

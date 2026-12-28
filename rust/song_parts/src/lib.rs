@@ -1,4 +1,4 @@
-//! The parts of a finished song (verse, chorus, bridge, ...) from a WAV or MP3 file, for Guitar Pal's import, for
+//! The parts of a finished song (verse, chorus, bridge, ...) from a WAV or MP3 file, for GrooveTrace's import, for
 //! the command line (`main.rs`), and as locators in an Ableton Live Set.
 //!
 //! `structure` does the analysis. Without the feature `files`, only that and what it is built on is there.

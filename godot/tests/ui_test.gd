@@ -15,6 +15,9 @@ class FakeGuitar extends Node:
 	signal imported(song: Dictionary, error: String)
 	signal latency_measured(ms: float, error: String)
 	signal pitch(freq: float, clarity: float)
+	func metronome(on: bool) -> void: calls.append(["metronome", on])
+	func auto_metronome(on: bool) -> void: calls.append(["auto", on])
+	func tempo(bpm: float, _beats_per_bar: int) -> void: calls.append(["tempo", bpm])
 	var calls := []
 	var problem := ""
 
@@ -29,6 +32,7 @@ class FakeGuitar extends Node:
 	func redo() -> void: calls.append(["redo"])
 	func layer() -> void: calls.append(["layer"])
 	func headphones() -> bool: return false
+	func tempo_range() -> Vector2i: return Vector2i(60, 240)
 	func take() -> void: calls.append(["take"])
 	func loop_command(command: String, name: String) -> void: calls.append([command, name])
 	func trim_take(slot: int, first: int, last: int) -> void: calls.append(["trim", slot, first, last])
@@ -78,6 +82,7 @@ func _run() -> void:
 	_delay_watch()
 	await _import_dialog()
 	await _part_menu()
+	await _layers_dialog()
 	await _song_menu()
 	await _songs_menu()
 	await _other_dialogs()
@@ -166,7 +171,7 @@ func _part_menu() -> void:
 	var menu: AcceptDialog = preload("res://part_menu.gd").new()
 	menu.setup(_guitar)
 	root.add_child(menu)
-	var open := func() -> void: menu.open(2, "Riff", 1.0, 100.4, 4, 0)
+	var open := func() -> void: menu.open(2, "Riff", 1.0, 100.4, 0, 4, 0)
 	await _fits("Part", menu, open)
 	await _press(menu, open, "Chorus", menu.name_changed, [2, "Chorus"])
 	await _press(menu, open, "Rename", menu.name_changed, [2, "Riff"])
@@ -176,24 +181,68 @@ func _part_menu() -> void:
 	_check(menu.title == "Edit Riff" and menu._retime.disabled, "the parts have this tempo already")
 	menu._tempo.value += 5
 	var tempos := []
-	menu.tempo_chosen.connect(func(slot: int, bpm: int) -> void: tempos.append([slot, bpm]))
+	menu.tempo_chosen.connect(func(bpm: int, semitones: int) -> void: tempos.append([bpm, semitones]))
 	menu._retime.pressed.emit()
-	_check(tempos == [[2, 105]] and not menu.visible, "the tempo chosen: %s" % [tempos])
-	var layered := func() -> void: menu.open(2, "Riff", 1.0, 100.4, 4, 1)
+	_check(tempos == [[105, 0]] and not menu.visible, "the tempo chosen: %s" % [tempos])
+	open.call()
+	for wanted in [[250, 240], [30, 60]]:
+		menu._tempo.value = wanted[0]
+		_check(menu._tempo.value == wanted[1], "%d BPM can't be chosen: %d" % [wanted[0], menu._tempo.value])
+	_check(menu._tempo_range.text == "The parts can play from 60 to 240 BPM", menu._tempo_range.text)
+	open.call()
+	menu._pitch.value -= 3
+	_check(menu._retime.text == "Play all parts at 100 BPM, -3 semitones", menu._retime.text)
+	menu._retime.pressed.emit()
+	_check(tempos[-1] == [100, -3], "the pitch chosen alone: %s" % [tempos])
+	var layered := func() -> void: menu.open(2, "Riff", 1.0, 100.4, 2, 4, 1)
 	await _fits("Part with layers", menu, layered)
+	await _press(menu, layered, "Layers: mute, solo, export …", menu.layers, [2])
 	layered.call()
+	_check(menu._retime.disabled, "the parts have this pitch already")
+	menu._pitch.value = 0
+	_check(not menu._retime.disabled, "and can go back")
 	_check(menu._trim.disabled and menu._fine_cut.disabled and menu._no_cuts.visible, "a part with layers can't be cut")
 	await _press(menu, open, "↻ Retake", menu.retake, [2])
 	await _press(menu, open, "✕ Delete", menu.delete, [2])
 	await _press(menu, open, "Export as WAV …", menu.export, [2])
 	var volumes := []
 	menu.volume.connect(func(slot: int, gain: float) -> void: volumes.append([slot, gain]))
-	menu.open(2, "Riff", 0.02, 100.4, 1, 0)
+	menu.open(2, "Riff", 0.02, 100.4, 0, 1, 0)
 	_check(menu._trim.disabled and not menu._fine_cut.disabled, "one bar can only be cut finely")
 	_check(volumes.is_empty(), "opening a part leaves its volume: %s" % [volumes])
 	menu._volume.value = 0.5
 	_check(volumes == [[2, 0.5]], "the slider sets the volume: %s" % [volumes])
 	menu.free()
+
+
+func _layers_dialog() -> void:
+	var dialog: AcceptDialog = preload("res://layers_dialog.gd").new()
+	dialog.setup()
+	root.add_child(dialog)
+	var loop := {"slot_layers": [0, 8], "slot_muted": [0, 0b100], "slot_solo": [0, 0]}
+	var open := func() -> void: dialog.open(1, "Riff", Color.RED, loop)
+	await _fits("Layers", dialog, open)
+	await _press(dialog, open, "Export layers …", dialog.export, [1])
+	open.call()
+	var asked := []
+	dialog.mute.connect(func(_slot: int, track: int, on: bool) -> void: asked.append(["mute", track, on]))
+	dialog.solo.connect(func(_slot: int, track: int, on: bool) -> void: asked.append(["solo", track, on]))
+	_check(dialog._rows.get_child_count() == 9, "the loop and eight layers")
+	dialog._rows.get_child(2).get_child(2).pressed.emit()
+	dialog._rows.get_child(0).get_child(3).pressed.emit()
+	_check(asked == [["mute", 2, false], ["solo", 0, true]], "mute and solo: %s" % [asked])
+	loop.slot_solo[1] = 1
+	dialog.refresh(loop)
+	asked.clear()
+	dialog.hide()
+	_check(asked == [["solo", 0, false]], "solo ends with the window: %s" % [asked])
+	loop.slot_solo[1] = 0
+	open.call()
+	asked.clear()
+	dialog._rows.get_child(1).get_child(3).pressed.emit()
+	dialog.hide()
+	_check(asked == [["solo", 1, true], ["solo", 1, false]], "closed before the next refresh: %s" % [asked])
+	dialog.free()
 
 
 func _song_menu() -> void:
@@ -236,11 +285,20 @@ func _other_dialogs() -> void:
 	_check(settings._mic.selected == 0, "the default is shown while the one chosen is not connected")
 	settings.show_mics(["builtin", "x"], ["system default", "A USB microphone with quite a long name, as some of them have"])
 	await _fits("Settings", settings, settings.open)
+	settings._fold.pressed.emit()
+	await _fits("Settings, advanced", settings, settings.open)
 	await _press(settings, settings.open, "Delete all parts", settings.delete_all, [])
 	await _press(settings, settings.open, "Measure …", settings.measure_delay, [])
 	await _press(settings, settings.open, "Restore defaults", settings.restore_defaults, [])
 	_one_key_at_a_time(settings)
 	settings.free()
+
+	var intro: AcceptDialog = preload("res://intro.gd").new()
+	intro.setup()
+	root.add_child(intro)
+	await _fits("Intro", intro, intro.open)
+	await _press(intro, intro.open, "Set sound delay …", intro.set_delay, [])
+	intro.free()
 
 	var latency: AcceptDialog = preload("res://latency_dialog.gd").new()
 	latency.setup(_guitar)
@@ -284,6 +342,29 @@ func _other_dialogs() -> void:
 	for at in [0, 5000, 5600, 6200, 6800]:
 		metronome.tap(at)
 	_check(chosen == [100.0], "four taps 0.6 s apart are 100 BPM: %s" % [chosen])
+	_guitar.calls.clear()
+	metronome.on_groove(96.2, 3, false)
+	_check(chosen.size() == 1, "without Auto nothing changes")
+	metronome._toggle_auto()
+	metronome.on_groove(97.0, 4, false)
+	_check(metronome._auto == metronome.Auto.LISTENING and not metronome._clicks, "a guess is silent")
+	_check(metronome._heard == "Sounds like 97 BPM, 4/4: keep playing", metronome._heard)
+	metronome.on_groove(96.2, 3, true)
+	_check(chosen[-1] == 96.2 and metronome._clicks, "Auto takes the tempo heard: %s" % [chosen])
+	_check(metronome._heard == "Heard 96 BPM, 3/4? Tap 3/4 to change it", metronome._heard)
+	metronome.tap(20000)
+	metronome.tap(20500)
+	_check(_guitar.calls == [["metronome", false], ["auto", true]] and not metronome._by_ear,
+		"tapping ends it: %s" % [_guitar.calls])
+	metronome.show()
+	var loop := {"slot_bars": [4], "running": false, "bpm": 120.0, "click_bpm": 120.0, "beats_per_bar": 4, "strikes": 0}
+	for wanted in [[250, true, "Parts: 60 to 240 BPM"], [240, false, "Play the parts at 240 BPM"]]:
+		metronome.refresh(loop, {"beats_per_bar": 4, "bpm": 120.0}, true, false, false, 0.1)
+		metronome._tempo.value = wanted[0]
+		metronome.refresh(loop, {"beats_per_bar": 4, "bpm": 120.0}, true, false, false, 0.1)
+		_check(metronome._tempo.value == wanted[0], "the click goes to %d BPM" % wanted[0])
+		_check(metronome._take_along.disabled == wanted[1] and metronome._take_along.text == wanted[2],
+			"at %d BPM: %s" % [wanted[0], metronome._take_along.text])
 	metronome.free()
 	_timing_lane()
 

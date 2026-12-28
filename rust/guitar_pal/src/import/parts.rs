@@ -143,6 +143,8 @@ impl Import {
             bars,
             file: song::file_name(slot, &names[slot]),
             gain: 1.0,
+            muted: false,
+            layers: Vec::new(),
         };
         let song = Song {
             bpm,
@@ -150,8 +152,9 @@ impl Import {
             rate: self.rate,
             names: names.to_vec(),
             loops: loops.iter().enumerate().map(saved).collect(),
+            semitones: 0,
         };
-        let audio: Vec<&[f32]> = loops.iter().map(|(_, pcm)| pcm.as_slice()).collect();
+        let audio: Vec<Vec<&[f32]>> = loops.iter().map(|(_, pcm)| vec![pcm.as_slice()]).collect();
         song::write(&folder, &song, &audio)
     }
 

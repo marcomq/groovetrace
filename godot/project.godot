@@ -3,12 +3,18 @@ config_version=5
 
 [application]
 
-config/name="guitar_pal"
-config/description="Guitar Pal: reverb and echo for the guitar"
+config/name="GrooveTrace"
+config/description="GrooveTrace: a guitar looper that finds the loop by itself"
+; The folder from before the app was renamed, so that songs and settings stay.
+config/use_custom_user_dir=true
+config/custom_user_dir_name="godot/app_userdata/guitar_pal"
+config/custom_user_dir_name.macos="Godot/app_userdata/guitar_pal"
+config/custom_user_dir_name.windows="Godot/app_userdata/guitar_pal"
 run/main_scene="res://main.tscn"
 run/max_fps=30
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://guitar_pal_icon.png"
+config/macos_native_icon="res://guitar_pal_macos.icns"
 boot_splash/show_image=false
 boot_splash/bg_color=Color(0, 0, 0, 1)
 

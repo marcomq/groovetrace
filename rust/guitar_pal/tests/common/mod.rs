@@ -55,6 +55,9 @@ pub struct Player {
     pub repeats: u32,
     /// Strums per beat (1 = quarters, 2 = eighths).
     pub strums_per_beat: u32,
+    /// How hard each step of the bar is struck, 0 for a step left out; empty: every one, the beats harder.
+    pub pattern: &'static [f32],
+    pub chords_per_bar: u32,
     /// Standard deviation of each strum's timing, in s.
     pub jitter_s: f32,
     /// Tempo drift over the whole take, e.g. 0.02 = 2 % faster at the end.
@@ -78,6 +81,8 @@ impl Default for Player {
             progression: vec![G, D, EM, C],
             repeats: 4,
             strums_per_beat: 1,
+            pattern: &[],
+            chords_per_bar: 1,
             jitter_s: 0.015,
             drift: 0.0,
             level: 0.12,
@@ -123,9 +128,12 @@ impl Player {
             if on_one {
                 downbeats.push(at);
             }
-            let chord = self.progression[bar % self.progression.len()];
+            let change = bar * self.chords_per_bar as usize + k % per_bar * self.chords_per_bar as usize / per_bar;
+            let chord = self.progression[change % self.progression.len()];
             let down = k % 2 == 0 || self.strums_per_beat == 1;
-            let accent = if on_one {
+            let accent = if let Some(&hard) = self.pattern.get(k % per_bar) {
+                hard
+            } else if on_one {
                 1.0
             } else if k % self.strums_per_beat as usize == 0 {
                 0.8
@@ -135,7 +143,9 @@ impl Player {
             let level = self.level * accent * (1.0 + noise.gauss(0.1));
             // The next strum damps this one: each rings about one step and a bit.
             let ring = ((step * 1.6) * SR) as usize;
-            strum(&mut out, at, ring, chord, down, level, &mut noise);
+            if accent > 0.0 {
+                strum(&mut out, at, ring, chord, down, level, &mut noise);
+            }
             t += step;
         }
         let ring_out = (2.5 * SR) as usize;

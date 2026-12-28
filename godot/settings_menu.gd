@@ -1,5 +1,6 @@
 extends AcceptDialog
-## Everything under ⚙: how takes are cut, the click, the pedal, and "back to default".
+## Everything under ⚙: microphone, recording and playback; folded away how takes are cut, the pedal, and "back
+## to default".
 
 const Ui = preload("res://ui.gd")
 const KeyButton = preload("res://key_button.gd")
@@ -10,6 +11,8 @@ const METERS := preload("res://settings.gd").METERS
 var _settings: Dictionary
 var _controls := {}
 var _delay: Label
+var _fold: Button
+var _advanced: VBoxContainer
 var _mic: OptionButton
 ## The microphones to choose from, as in `_mic`.
 var _mics := PackedStringArray()
@@ -32,13 +35,8 @@ func setup(settings: Dictionary) -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 14)
 	scroll.add_child(box)
+	_heading(box, "Microphone & headphones")
 	_build_mic(box)
-	_check(box, "quantize", "Round to whole bars (auto-quantize)")
-	_check(box, "repeats", "Detect repeats")
-	_check(box, "endless", "Endless song (intro only the first time)")
-	_check(box, "fade_out", "Fade out on Stop (tap again to cut it short)")
-	_check(box, "monitor", "Hear the guitar live (headphones)")
-
 	var delay_row := HBoxContainer.new()
 	box.add_child(delay_row)
 	_delay = Ui.label(delay_row, "")
@@ -46,30 +44,22 @@ func setup(settings: Dictionary) -> void:
 	Ui.button(delay_row, "Measure …", func() -> void:
 		hide()
 		measure_delay.emit())
+	_check(box, "monitor", "Hear the guitar live (headphones)")
 
+	_heading(box, "Recording")
 	_build_meter(box)
-
-	_number(box, "Slowest tempo", "min_bpm", 40, 200)
-	_number(box, "Fastest tempo", "max_bpm", 60, 300)
-	# The slowest tempo is never above the fastest: the other one goes along.
-	_controls.min_bpm.value_changed.connect(func(v: int) -> void:
-		_controls.max_bpm.value = maxi(_controls.max_bpm.value, v))
-	_controls.max_bpm.value_changed.connect(func(v: int) -> void:
-		_controls.min_bpm.value = mini(_controls.min_bpm.value, v))
-
-	_number(box, "Metronome", "bpm", 40, 240)
 	_number(box, "Longest recording", "take_minutes", 1, 30, "%d min")
 	Ui.label(box, "Uses 23 MB of memory per minute. Of a longer take, only the end is kept.", 20)
 
-	_build_pedal(box)
+	_heading(box, "Playback")
+	_check(box, "fade_out", "Fade out on Stop (tap again to cut it short)")
 
+	Ui.gap(box)
+	_build_advanced(box)
+	Ui.gap(box)
 	Ui.button(box, "Delete all parts", func() -> void:
 		hide()
 		delete_all.emit(), Vector2(0, 72))
-	Ui.gap(box)
-	Ui.button(box, "Restore defaults", func() -> void:
-		hide()
-		restore_defaults.emit(), Vector2(0, 72))
 
 
 func open() -> void:
@@ -78,7 +68,7 @@ func open() -> void:
 
 
 func show_delay(text: String) -> void:
-	_delay.text = "Sound delay: " + text
+	_delay.text = tr("Sound delay: %s") % text
 
 
 ## `names`: what to call each of `sources`.
@@ -112,6 +102,33 @@ func refresh() -> void:
 			(c as Stepper).show_value(roundi(v))
 		elif c is OptionButton:
 			(c as OptionButton).select(maxi(METERS.find(v), 0))
+
+
+func _heading(parent: Node, text: String) -> void:
+	Ui.gap(parent)
+	Ui.label(parent, text, 26).add_theme_color_override("font_color", Ui.GOLD)
+
+
+## What hardly anyone has to change, folded away.
+func _build_advanced(parent: Node) -> void:
+	_fold = Ui.button(parent, "Advanced  ▸", func() -> void:
+		_advanced.visible = not _advanced.visible
+		_fold.text = "Advanced  ▾" if _advanced.visible else "Advanced  ▸", Vector2(0, 72))
+	_advanced = Ui.column(parent, 14)
+	_advanced.hide()
+	_check(_advanced, "quantize", "Round to whole bars (auto-quantize)")
+	_check(_advanced, "repeats", "Detect repeats")
+	_number(_advanced, "Slowest tempo", "min_bpm", 40, 200)
+	_number(_advanced, "Fastest tempo", "max_bpm", 60, 300)
+	# The slowest tempo is never above the fastest: the other one goes along.
+	_controls.min_bpm.value_changed.connect(func(v: int) -> void:
+		_controls.max_bpm.value = maxi(_controls.max_bpm.value, v))
+	_controls.max_bpm.value_changed.connect(func(v: int) -> void:
+		_controls.min_bpm.value = mini(_controls.min_bpm.value, v))
+	_build_pedal(_advanced)
+	Ui.button(_advanced, "Restore defaults", func() -> void:
+		hide()
+		restore_defaults.emit(), Vector2(0, 72))
 
 
 func _build_mic(parent: Node) -> void:

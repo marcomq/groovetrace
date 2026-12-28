@@ -1,5 +1,6 @@
 #!/bin/sh
-# Usage: ./build.sh test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | install | log | version
+# Usage: ./build.sh test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | install | log | version | pot
+# pot: collects the texts of the app in godot/translations/groovetrace.pot, for translators.
 # test: the quick tests; test-all: also the slow ones and the whole app. ONLY=fine_cut,trim: parts of test-app.
 # desktop: the app for this computer (macOS arm64, Linux x86_64, Windows x86_64 in Git Bash), packed in build/.
 # android: debug APK in build/; install: also installs it. demo: renders build/demo-*.wav to listen to.
@@ -13,7 +14,7 @@ set -eu
 cd "$(dirname "$0")"
 GODOT="${GODOT:-godot}"
 NDK="${ANDROID_NDK_HOME:-/opt/homebrew/share/android-commandlinetools/ndk/29.0.14206865}"
-APK=build/guitar_pal.apk
+APK=build/groovetrace.apk
 LIB=libguitar_pal_godot
 
 # Godot extension for this computer; $1: Cargo features.
@@ -47,20 +48,20 @@ build_desktop() {
         macos)
             (cd godot && "$GODOT" --headless --export-release macOS)
             # Godot's template is universal, the extension arm64 only: without this an Intel Mac starts a broken app.
-            app="build/macos/Guitar Pal.app"
+            app="build/macos/GrooveTrace.app"
             exe="$app/Contents/MacOS/$(defaults read "$PWD/$app/Contents/Info" CFBundleExecutable)"
             lipo "$exe" -thin arm64 -output "$exe"
             codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$app"
             codesign --verify --deep --strict "$app"
-            ditto -c -k --keepParent "$app" build/guitar_pal-macos-arm64.zip ;;
+            ditto -c -k --keepParent "$app" build/groovetrace-macos-arm64.zip ;;
         linux)
             (cd godot && "$GODOT" --headless --export-release Linux)
             strip --strip-debug "build/linux/$file"
-            tar -czf build/guitar_pal-linux-x86_64.tar.gz -C build/linux guitar_pal.x86_64 "$file" ;;
+            tar -czf build/groovetrace-linux-x86_64.tar.gz -C build/linux groovetrace.x86_64 "$file" ;;
         windows)
             (cd godot && "$GODOT" --headless --export-release Windows)
             (cd build/windows && powershell -NoProfile -Command \
-                "Compress-Archive -Force -ErrorAction Stop -Path guitar_pal.exe,$file -DestinationPath ../guitar_pal-windows-x86_64.zip") ;;
+                "Compress-Archive -Force -ErrorAction Stop -Path groovetrace.exe,$file -DestinationPath ../groovetrace-windows-x86_64.zip") ;;
     esac
 }
 
@@ -173,8 +174,9 @@ case "${1:-}" in
     android) build_android ;;
     release) EXPORT=export-release build_android ;;
     version) version ;;
+    pot) python3 godot/translations/make_pot.py ;;
     # A standalone call, so `set -e` stops on a failed build instead of installing an old APK.
     install) build_android && install_apk ;;
     log) adb logcat -s guitar_pal godot ;;
-    *) echo "usage: $0 test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | install | log | version" >&2; exit 1 ;;
+    *) echo "usage: $0 test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | install | log | version | pot" >&2; exit 1 ;;
 esac

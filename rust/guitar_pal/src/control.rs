@@ -20,6 +20,7 @@
 use std::sync::{Arc, Mutex};
 
 use dsp::Params;
+use dsp::looper::LoopCommand;
 use mq_bridge::blocking_handler::{HandlerContext, ThreadedHandler};
 use mq_bridge::get_or_create_channel;
 use mq_bridge::models::{Endpoint, MemoryConfig, Middleware};
@@ -65,16 +66,35 @@ pub enum Command {
     Metronome {
         on: bool,
     },
+    /// Listens until tempo and meter of what is played are clear, then the metronome joins in (`LoopStatus::Groove`);
+    /// before the first part. Off: it stays as it is.
+    AutoMetronome {
+        on: bool,
+    },
     /// The metronome's tempo, refused while something plays; parts keep their own, and it follows them again
     /// as soon as one plays.
     Tempo {
         bpm: f32,
         beats_per_bar: u32,
     },
-    /// All parts at another tempo and the same pitch, half to double the recorded one; refused while something
-    /// plays or is recorded.
+    /// All parts at another tempo, half to double the recorded one, and so many semitones, -12 to 12, from the pitch
+    /// they were played at; refused while something plays or is recorded.
     Retime {
         bpm: f32,
+        #[serde(default)]
+        semitones: i32,
+    },
+    /// Silences a track of the part in `slot`: 0 is the loop, 1 its first layer.
+    Mute {
+        slot: usize,
+        track: usize,
+        on: bool,
+    },
+    /// Only the tracks of the part with this on are heard, muted or not.
+    Solo {
+        slot: usize,
+        track: usize,
+        on: bool,
     },
     /// The volume of the part in `slot`: 1 as recorded, up to `dsp::looper::MAX_GAIN`.
     PartVolume {
@@ -252,8 +272,11 @@ fn apply(
         Command::Set { .. } | Command::Headphones { .. } => Ok(()),
         Command::Loop { action, slot } => loops.act(action, slot.as_deref()),
         Command::Metronome { on } => loops.metronome(on),
+        Command::AutoMetronome { on } => loops.job(Job::Follow(on)),
         Command::Tempo { bpm, beats_per_bar } => loops.tempo(bpm, beats_per_bar),
-        Command::Retime { bpm } => loops.job(Job::Retime(bpm)),
+        Command::Retime { bpm, semitones } => loops.job(Job::Retime { bpm, semitones }),
+        Command::Mute { slot, track, on } => loops.send(LoopCommand::Mute { slot, track, on }),
+        Command::Solo { slot, track, on } => loops.send(LoopCommand::Solo { slot, track, on }),
         Command::PartVolume { slot, gain } => loops.volume(slot, gain),
         Command::StopFade { seconds } => {
             loops.set_stop_fade(seconds);

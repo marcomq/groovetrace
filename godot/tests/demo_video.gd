@@ -72,6 +72,7 @@ func _run() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 30
 	await open_app()
+	app._intro.hide()
 	if OS.get_environment("VIDEO") == "social":
 		root.borderless = true # with a frame macOS keeps it as low as the screen
 		root.size = 2 * SCREEN

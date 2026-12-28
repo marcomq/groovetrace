@@ -55,7 +55,7 @@ pub enum LoopStatus {
     Retimed {
         bpm: f32,
     },
-    /// `why`: empty, busy, tempo, slot, speaker or range (of `Command::Retime`).
+    /// `why`: empty, busy, tempo, slot, speaker, or of `Command::Retime`: range or original (it can't be read).
     Refused {
         slot: Option<usize>,
         why: String,
@@ -67,6 +67,12 @@ pub enum LoopStatus {
         bars: u32,
         passes: u32,
         bpm: f32,
+    },
+    /// What `Command::AutoMetronome` hears: a guess, until with `done` the metronome joins in.
+    Groove {
+        bpm: f32,
+        beats_per_bar: u32,
+        done: bool,
     },
     /// The second tap: the loop is being cut.
     Cutting,

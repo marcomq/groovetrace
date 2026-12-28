@@ -76,7 +76,7 @@ func delete_song(name: String) -> String:
 		cfg.erase_section_key("songs", name)
 		var saved := cfg.save(Settings.ARRANGEMENTS_PATH)
 		if saved != OK:
-			return "the song was deleted, but its arrangement can't be removed: " + error_string(saved)
+			return tr("the song was deleted, but its arrangement can't be removed: %s") % error_string(saved)
 	return ""
 
 
@@ -118,4 +118,4 @@ func _store(section: String, name: String, song: Song) -> String:
 	var cfg := Settings.arrangements()
 	cfg.set_value(section, name, song.to_data())
 	var error := cfg.save(Settings.ARRANGEMENTS_PATH)
-	return "the arrangement can't be written: " + error_string(error) if error != OK else ""
+	return tr("the arrangement can't be written: %s") % error_string(error) if error != OK else ""

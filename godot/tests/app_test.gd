@@ -68,7 +68,7 @@ func _start() -> void:
 	guitar.take_event.connect(func(kind: String, _s, _b, _t, _p, _c, _w, _st, _a) -> void:
 		if kind == "took":
 			_took += 1)
-	check(guitar.is_running() and app._info.text == "Microphone ready", "the app starts: " + app._info.text)
+	check(guitar.is_running() and not app._info.visible, "the app starts: " + app._info.text)
 	await frames(3)
 	look()
 	if first:
@@ -167,11 +167,11 @@ func _stop() -> void:
 
 func _effects_open() -> void:
 	if not app._effects.visible:
-		await press(button(app, "EFFECTS  ▸"), "EFFECTS", func() -> bool: return app._effects.visible)
+		await press(button(app, "Effects  ▸"), "Effects", func() -> bool: return app._effects.visible)
 
 
 func _effects_close() -> void:
-	await press(button(app, "EFFECTS  ▾"), "EFFECTS", func() -> bool: return not app._effects.visible)
+	await press(button(app, "Effects  ▾"), "Effects", func() -> bool: return not app._effects.visible)
 
 
 func _fader(knob: String, value: float) -> void:
@@ -541,7 +541,7 @@ func _brightness(sound: PackedFloat32Array) -> float:
 func _fretboard() -> void:
 	var neck: Control = app._fretboard
 	var open := func() -> bool: return neck.visible
-	await press(button(app, "FRETBOARD  ▸"), "FRETBOARD", open)
+	await press(button(app, "Fretboard  ▸"), "Fretboard", open)
 	check(neck._key == -1 and neck._major.disabled, "no key without a part")
 	await _pick_key("D♭ / B♭m")
 	check(neck._major.text == "D♭ major" and not neck._is_minor, "a key chosen by hand: " + neck._major.text)
@@ -550,7 +550,7 @@ func _fretboard() -> void:
 	await press(neck._instrument, "Guitar/Bass", func() -> bool: return app._settings.bass)
 	await press(neck._instrument, "Guitar/Bass", func() -> bool: return not app._settings.bass)
 	await _pick_key("Key: auto")
-	await press(button(app, "FRETBOARD  ▾"), "FRETBOARD", func() -> bool: return not neck.visible)
+	await press(button(app, "Fretboard  ▾"), "Fretboard", func() -> bool: return not neck.visible)
 
 	await _record(times(strummed([G, D, G, C], BPM), 3.1))
 	check(await until(func() -> bool: return app._dial.key_of(app._loop) == 1, 10.0), "G D G C is in G: %s" % app._loop.key)
@@ -1567,7 +1567,7 @@ func _strikes_moved_by_delay() -> float:
 	return fposmod(places[0] - places[1], beat * 1000.0)
 
 
-## The button goes round the connected microphones; the parts stay, and each microphone has its own latency.
+## The settings offer the connected microphones; the parts stay, and each microphone has its own latency.
 func _mics() -> void:
 	await _alone()
 	await _settings_close()
@@ -1575,17 +1575,18 @@ func _mics() -> void:
 	await _stop()
 	await _plug(true)
 	app._on_latency(300.0)
-	for mic in [["back", "Mic: built-in, back"], ["usb", "Mic: USB"], ["headset", "Mic: headset"], ["builtin", "Mic: built-in"]]:
-		await press(app._mic_button, mic[1], func() -> bool:
-			return guitar.mic_source() == mic[0] and app._mic_button.text == mic[1])
+	await _settings_open()
+	var mics: OptionButton = app._settings_menu._mic
+	for mic in [["back", "built-in, back"], ["usb", "USB"], ["headset", "headset"], ["builtin", "built-in"]]:
+		await press(mics, "Microphone", _shown(mics.get_popup()))
+		await _choose(mics.get_popup(), mic[1])
+		check(await until(func() -> bool: return guitar.mic_source() == mic[0]), "%s is used: %s" % [mic[1], guitar.mic_source()])
 		check(app._settings.mic_source == mic[0], "it is kept: %s" % app._settings.mic_source)
 		check(await until(func() -> bool: return app._song.order.size() == 1 and not app._is_busy()), "the part is back")
 		var want := 300.0 if mic[0] == "builtin" else 0.0
 		check(await until(func() -> bool: return is_equal_approx(guitar.get_knob("latency_ms"), want)),
 			"%s: its own latency, %s" % [mic[0], guitar.get_knob("latency_ms")])
 		check(await until(func() -> bool: return app._measure_button.visible == (want == 0.0)), "%s: asks to measure only when needed" % mic[0])
-	await _settings_open()
-	var mics: OptionButton = app._settings_menu._mic
 	check(mics.text == "built-in", "the settings show the one in use: " + mics.text)
 	await press(mics, "Microphone", _shown(mics.get_popup()))
 	await _choose(mics.get_popup(), "USB")

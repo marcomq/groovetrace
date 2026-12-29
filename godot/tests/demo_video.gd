@@ -178,10 +178,10 @@ func _perform() -> void:
 	await _tap(CHORUS_LAYER + PART + 0.2, app._layer_button, "■ Done", _layer_on(1))
 	await _tap(CHORUS_LAYER + 2 * PART - 0.2, app._song_button, "■ Stop", _playing(-1))
 	await _tap(SONG, app._song_button, "▶ Play song", _playing(0))
-	await _tap(SONG + BAR, button(app, "EFFECTS  ▸"), "EFFECTS", func() -> bool: return app._effects.visible)
+	await _tap(SONG + BAR, button(app, "Effects  ▸"), "Effects", func() -> bool: return app._effects.visible)
 	await _pull(SONG + 1.75 * BAR, "reverb_mix", 0.55)
 	await _pull(SONG + 3 * BAR, "decay_s", 4.0)
-	await _tap(SONG + 5 * BAR, button(app, "EFFECTS  ▾"), "EFFECTS", func() -> bool: return not app._effects.visible)
+	await _tap(SONG + 5 * BAR, button(app, "Effects  ▾"), "Effects", func() -> bool: return not app._effects.visible)
 	await _tap(SONG + 2 * PART - 0.1, app._song_button, "■ Stop", _playing(-1))
 	await _until_s(_zero + SONG + 2 * PART + 3.5)
 

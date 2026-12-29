@@ -97,8 +97,8 @@ func show_bass(on: bool) -> void:
 
 func _show_key() -> void:
 	var known := _key >= 0
-	_major.text = Dial.FIFTHS[_key] + " major" if known else "–"
-	_minor.text = Dial.MINORS[_key].trim_suffix("m") + " minor" if known else "–"
+	_major.text = tr("%s major") % Dial.FIFTHS[_key] if known else "–"
+	_minor.text = tr("%s minor") % Dial.MINORS[_key].trim_suffix("m") if known else "–"
 	_major.disabled = not known
 	_minor.disabled = not known
 	Ui.paint(_major, Ui.PEDAL.darkened(0.35 if _is_minor else 0.0), Color(0, 0, 0, 0.5) if _is_minor else Ui.GOLD)

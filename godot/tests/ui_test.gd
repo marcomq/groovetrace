@@ -663,16 +663,20 @@ func _check(ok: bool, what: String) -> void:
 
 ## Opens `dialog` twice: the first time, its texts were never laid out before.
 func _fits(what: String, dialog: AcceptDialog, open: Callable) -> void:
-	for time in ["first", "second"]:
-		open.call()
-		for frame in 3:
+	for locale: String in ["en", "de"]:
+		TranslationServer.set_locale(locale)
+		for time in ["first", "second"]:
+			open.call()
+			for frame in 3:
+				await process_frame
+			var shown := "%s (%s, the %s time)" % [what, locale, time]
+			var place := Rect2i(dialog.position, dialog.size)
+			_check(Rect2i(Vector2i.ZERO, SCREEN).encloses(place), "%s fits: %s" % [shown, place])
+			var ok := dialog.get_ok_button().get_global_rect()
+			_check(Rect2(Vector2.ZERO, dialog.size).encloses(ok), "%s shows its buttons: %s" % [shown, ok])
+			dialog.hide()
 			await process_frame
-		var place := Rect2i(dialog.position, dialog.size)
-		_check(Rect2i(Vector2i.ZERO, SCREEN).encloses(place), "%s fits when opened the %s time: %s" % [what, time, place])
-		var ok := dialog.get_ok_button().get_global_rect()
-		_check(Rect2(Vector2.ZERO, dialog.size).encloses(ok), "%s shows its buttons the %s time: %s" % [what, time, ok])
-		dialog.hide()
-		await process_frame
+	TranslationServer.set_locale("en")
 
 
 ## Opens `dialog`, presses the button `text`, and wants `answer` with exactly `values`.

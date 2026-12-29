@@ -82,10 +82,10 @@ func _shot(name: String) -> void:
 
 
 func _fretboard_shot() -> void:
-	await press(button(app, "FRETBOARD  ▸"), "FRETBOARD", func() -> bool: return app._fretboard.visible)
+	await press(button(app, "Fretboard  ▸"), "Fretboard", func() -> bool: return app._fretboard.visible)
 	await _play_along()
 	await _shot("3-fretboard")
-	await press(button(app, "FRETBOARD  ▾"), "FRETBOARD", func() -> bool: return not app._fretboard.visible)
+	await press(button(app, "Fretboard  ▾"), "Fretboard", func() -> bool: return not app._fretboard.visible)
 
 
 func _layers_shot() -> void:

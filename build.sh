@@ -8,7 +8,8 @@
 # demo-video: plays the loops in the folder STEMS on the app, in a window, and films it: build/demo-song.mp4 and
 # build/demo-metronome.mp4, seen from the front, and build/demo-social.mp4, 35 s with a moving camera. VIDEOS=song:
 # only that one. Needs uv.
-# screenshots: pictures of the app for the store, in build/screenshots/; opens a window for a minute.
+# screenshots: pictures of the app for the store, in build/screenshots/; opens a window for a minute. LOCALE=de:
+# in German, in build/screenshots-de/.
 # release: signed with GODOT_ANDROID_KEYSTORE_RELEASE_PATH / _USER / _PASSWORD. The version comes from
 # rust/Cargo.toml; bump it, then tag the release as v<version>. version/code is major*10000 + minor*100 + patch,
 # so minor and patch must stay below 100.
@@ -87,7 +88,7 @@ test_app() {
 # Runs godot/tests/$1.gd, which ends with the line $2; the rest goes to Godot.
 godot_test() {
     name=$1; ok=$2; status=0; shift 2
-    out=$("$GODOT" --headless --path godot --script "res://tests/$name.gd" "$@" 2>&1) || status=$?
+    out=$("$GODOT" --headless --language en --path godot --script "res://tests/$name.gd" "$@" 2>&1) || status=$?
     if [ "$status" -ne 0 ] || ! echo "$out" | grep -q "^$ok\$" || echo "$out" | grep -q 'SCRIPT ERROR'; then
         echo "$out" >&2
         echo "$name failed (exit status $status)" >&2
@@ -111,7 +112,7 @@ demo_video() {
     status=0
     for video in ${VIDEOS:-song metronome social}; do
         mkdir "$film/$video"
-        VIDEO="$video" OUT="$film/$video" "$GODOT" --path godot --script res://tests/demo_video.gd || status=$?
+        VIDEO="$video" OUT="$film/$video" "$GODOT" --language en --path godot --script res://tests/demo_video.gd || status=$?
     done
     # The app must not keep the emulated devices.
     build_lib
@@ -126,11 +127,11 @@ demo_video() {
 }
 
 screenshots() {
-    shots="$PWD/build/screenshots"
+    shots="$PWD/build/screenshots${LOCALE:+-$LOCALE}"
     mkdir -p "$shots"
     build_lib emulated
     status=0
-    out=$(RUN=_shots OUT="$shots" "$GODOT" --path godot --script res://tests/screenshots.gd 2>&1) || status=$?
+    out=$(RUN=_shots OUT="$shots" "$GODOT" --language "${LOCALE:-en}" --path godot --script res://tests/screenshots.gd 2>&1) || status=$?
     # The app must not keep the emulated devices.
     build_lib
     if [ "$status" -ne 0 ] || ! echo "$out" | grep -q '^Screenshots: ok$' || echo "$out" | grep -q 'SCRIPT ERROR'; then

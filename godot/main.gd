@@ -7,7 +7,7 @@ extends Control
 ## + Layer adds what is played to the part that plays, pass after pass, until it is tapped again.
 
 const RECORD_AUDIO := "android.permission.RECORD_AUDIO"
-const HEADER_BUTTON_SIZE := Vector2(96, 76)
+const HEADER_BUTTON_SIZE := Vector2(96, 68)
 const HEADER_COLOR := Color(0.15, 0.2, 0.2)
 ## Between the pedal and the edge of the screen, and between the pedal's edge and its controls.
 const PEDAL_MARGIN := 16
@@ -49,7 +49,6 @@ var _save_in := 0.0
 var _session_in := -1.0
 var _info: Label
 var _audio_hint: Label
-var _mic_button: Button
 var _measure_button: Button
 var _dial := preload("res://dial.gd").new()
 var _tint := IDLE
@@ -133,7 +132,7 @@ func _ready() -> void:
 	guitar.started.connect(_on_started)
 	guitar.failed.connect(func(msg: String) -> void:
 		printerr("guitar_pal: ", msg)
-		_info.text = tr("Error: %s") % msg
+		_show_info(tr("Error: %s") % msg)
 		if "microphone: " in msg and _settings.mic_source != Settings.DEFAULTS.mic_source:
 			_give_up_mic()
 			guitar.start.call_deferred())
@@ -180,7 +179,7 @@ func _process(delta: float) -> void:
 		_clip_check = 1.0
 		var clipped: int = guitar.input_clipped()
 		if clipped > _clipped:
-			_info.text = "The input clips: move the phone a bit away from the guitar."
+			_show_info("The input clips: move the phone a bit away from the guitar.")
 		_clipped = clipped
 	_mic_check -= delta
 	if _mic_check <= 0.0:
@@ -214,12 +213,22 @@ func _is_layering() -> bool:
 	return _loop.get("layering", false)
 
 
+## Godot opens the microphone itself once the permission is granted. Some phones feed only one recording, and ours
+## would stay silent. `AudioServer` closes only what it has opened, so it is made to take that one over first.
+func _release_godot_mic() -> void:
+	ProjectSettings.set_setting("audio/driver/enable_input", true)
+	AudioServer.set_input_device_active(true)
+	AudioServer.set_input_device_active(false)
+	ProjectSettings.set_setting("audio/driver/enable_input", false)
+
+
 func _on_permission_result(permission: String, granted: bool) -> void:
 	if permission == RECORD_AUDIO:
 		if granted:
+			_release_godot_mic()
 			guitar.start()
 		else:
-			_info.text = "Microphone off."
+			_show_info("Microphone off.")
 
 
 # --- Settings ---------------------------------------------------------------------------------------------
@@ -284,10 +293,6 @@ func _mic_name(source: String) -> String:
 
 
 ## Goes on to the next connected microphone.
-func _next_mic() -> void:
-	_choose_mic(_mic_sources[(_mic_sources.find(guitar.mic_source()) + 1) % _mic_sources.size()])
-
-
 func _choose_mic(source: String) -> void:
 	_put("mic_source", source)
 	if _is_busy():
@@ -531,6 +536,16 @@ func _build_top() -> void:
 	_fretboard.setup(_settings.bass)
 	_fretboard.bass_chosen.connect(func(on: bool) -> void: _put("bass", on))
 	add_child(_fretboard)
+	var brand := Ui.row(top)
+	brand.alignment = BoxContainer.ALIGNMENT_CENTER
+	_lamp = Panel.new()
+	_lamp.custom_minimum_size = Vector2(16, 16)
+	_lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_lamp.add_theme_stylebox_override("panel", Ui.box(Color(0.2, 0.2, 0.2), 8, Color(0, 0, 0, 0.6), 2, 0))
+	brand.add_child(_lamp)
+	var title := Ui.label(brand, "GrooveTrace", 26)
+	title.add_theme_color_override("font_color", Ui.CREAM)
+	title.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_info = Ui.label(top, "Starting audio…")
 	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_info.add_theme_color_override("font_color", Ui.CREAM)
@@ -538,6 +553,12 @@ func _build_top() -> void:
 	_audio_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_audio_hint.add_theme_color_override("font_color", Color(0.78, 0.87, 0.83))
 	_audio_hint.hide()
+
+
+## Below the title, only while there is something to say about the audio.
+func _show_info(text: String) -> void:
+	_info.text = text
+	_info.visible = text != ""
 
 
 ## The green box at the bottom; returns the scrolling column that holds all controls.
@@ -561,25 +582,13 @@ func _build_pedal() -> VBoxContainer:
 	return _pedal_body
 
 
-## Lamp, title and the buttons for tuner, metronome and settings; below them the metronome.
+## The buttons for tuner, metronome and settings; below them the metronome.
 func _build_header(parent: Node) -> void:
 	var head := Ui.row(parent)
-	_lamp = Panel.new()
-	_lamp.custom_minimum_size = Vector2(28, 28)
-	_lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_lamp.add_theme_stylebox_override("panel", Ui.box(Color(0.2, 0.2, 0.2), 14, Color(0, 0, 0, 0.6), 3, 0))
-	head.add_child(_lamp)
-	var title := Ui.label(head, "GROOVETRACE", 30)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	title.add_theme_color_override("font_color", Ui.CREAM)
-	title.autowrap_mode = TextServer.AUTOWRAP_OFF
 	var tuner := Ui.big(head, "Tuner", HEADER_COLOR, _open_tuner)
 	_metronome_button = Ui.big(head, "Metronome", HEADER_COLOR, _toggle_metronome)
 	for b in [tuner, _metronome_button]:
 		b.custom_minimum_size.y = HEADER_BUTTON_SIZE.y
-		b.size_flags_horizontal = Control.SIZE_SHRINK_END
-		b.add_theme_font_size_override("font_size", 20)
 	var settings := Ui.big(head, "⚙", HEADER_COLOR, _settings_menu.open)
 	settings.custom_minimum_size = HEADER_BUTTON_SIZE
 	settings.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -595,14 +604,14 @@ func _build_header(parent: Node) -> void:
 	_measure_button.hide()
 
 
-## The faders, folded away under "EFFECTS", with their switch beside it, and the switch of the fretboard.
+## The faders, folded away under "Effects", with their switch beside it, and the switch of the fretboard.
 func _build_effects(parent: Node) -> void:
 	var header := Ui.row(parent)
-	var fold := _build_fold(header, "EFFECTS")
+	var fold := _build_fold(header, "Effects")
 	fold.size_flags_horizontal = Control.SIZE_FILL
 	_effects.setup(guitar, _knobs)
 	header.add_child(_effects.on_switch)
-	_fretboard_button = _build_fold(header, "FRETBOARD")
+	_fretboard_button = _build_fold(header, "Fretboard")
 	_fretboard_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_fretboard_button.pressed.connect(_toggle_fretboard)
 	_effects.changed.connect(_changed)
@@ -611,7 +620,7 @@ func _build_effects(parent: Node) -> void:
 	fold.pressed.connect(func() -> void:
 		_effects.visible = not _effects.visible
 		_at_end = _effects.visible
-		fold.text = "EFFECTS  ▾" if _effects.visible else "EFFECTS  ▸")
+		fold.text = "Effects  ▾" if _effects.visible else "Effects  ▸")
 
 
 func _build_fold(parent: Node, title: String) -> Button:
@@ -631,7 +640,7 @@ func _build_fold(parent: Node, title: String) -> Button:
 
 func _toggle_fretboard() -> void:
 	_fretboard_open = not _fretboard_open
-	_fretboard_button.text = "FRETBOARD  ▾" if _fretboard_open else "FRETBOARD  ▸"
+	_fretboard_button.text = "Fretboard  ▾" if _fretboard_open else "Fretboard  ▸"
 	_show_fretboard()
 	if _fretboard_open and not _fretboard.visible:
 		_msg.text = "No room for the fretboard: close the metronome or the effects."
@@ -651,12 +660,7 @@ func _show_fretboard() -> void:
 func _build_looper(parent: Node) -> void:
 	var box := Ui.column(parent, 12)
 
-	var info := Ui.row(box)
-	_mic_button = Ui.button(info, "", _next_mic, Vector2(0, 64))
-	_mic_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_mic_button.add_theme_font_size_override("font_size", 20)
-	_mic_button.hide()
-	_msg = Ui.label(info, "Tap ● and just play.")
+	_msg = Ui.label(box, "Tap ● and just play.")
 	_msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_msg.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -696,8 +700,9 @@ func _build_looper(parent: Node) -> void:
 	var song_row := Ui.row(box)
 	_song_label = Ui.label(song_row, "", 20)
 	_song_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	Ui.button(song_row, "Library", func() -> void: _songs_menu.open(_song.name, _song.order.is_empty(), _library.names()))
-	Ui.button(song_row, "Arrange", func() -> void: _song_menu.open(_settings.endless))
+	Ui.button(song_row, "Library", func() -> void: _songs_menu.open(_song.name, _song.order.is_empty(), _library.names())) \
+		.custom_minimum_size.y = 60
+	Ui.button(song_row, "Arrange", func() -> void: _song_menu.open(_settings.endless)).custom_minimum_size.y = 60
 	_show_song()
 
 
@@ -978,12 +983,10 @@ func _trim_part(slot: int) -> void:
 	dialog.popup_centered_clamped(Vector2i(640, 350), 0.95)
 
 
-## The microphone, where there is a choice; the measuring, until it is done for these headphones; for the
+## The measuring, until it is done for these headphones; for the
 ## loudspeaker only the metronome needs it.
 func _show_audio_buttons() -> void:
 	var free: bool = guitar.is_running() and not _is_busy()
-	_mic_button.visible = free and _mic_sources.size() > 1
-	_mic_button.text = tr("Mic: %s") % _mic_name(guitar.mic_source()).left(24)
 	_measure_button.visible = free and (guitar.headphones() or _metronome.visible) \
 		and (_delay_watch.moved or not _route in _latency)
 
@@ -1190,7 +1193,7 @@ func _on_started(mic: String, sample_rate: int, bluetooth: bool, output: String)
 		_route += " | %d" % frames # another buffer, another delay
 	_dropouts.on_started()
 	_delay_watch.on_started()
-	_info.text = "Bluetooth audio" if bluetooth else "Microphone ready"
+	_show_info("Bluetooth audio" if bluetooth else "")
 	_audio_hint.text = "Loop playback works over Bluetooth. Live monitoring has a delay." if bluetooth else ""
 	_audio_hint.visible = bluetooth
 	_effects.send()

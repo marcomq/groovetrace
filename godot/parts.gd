@@ -49,7 +49,4 @@ func refresh(state: Dictionary, names: PackedStringArray, blink: float) -> void:
 			b.text = names[i] + "\n" + tr_n("%d bar", "%d bars", n) % n
 		if state.get("queued", -1) == i and blink < 0.5:
 			bg = c.lightened(0.3)
-		Ui.paint(b, bg, c)
-		var font := Color(0.05, 0.05, 0.05) if playing else Ui.CREAM
-		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			b.add_theme_color_override(key, font)
+		Ui.paint(b, bg, c, Color(0.05, 0.05, 0.05) if playing else Ui.CREAM)

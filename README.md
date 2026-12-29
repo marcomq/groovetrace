@@ -21,7 +21,7 @@ The circle of fifths shows the key of the parts as a pair: the major key in oran
 which have the same notes. The likelier one is stronger, and both are alike when it stays open. It appears a few seconds
 after a part is recorded and follows the part that plays. While the key is unsure, the bar number is there instead.
 
-A tap on the circle, or **FRETBOARD** at the bottom, shows where the notes of that key lie on the guitar or the bass, with
+A tap on the circle, or **Fretboard** at the bottom, shows where the notes of that key lie on the guitar or the bass, with
 the root, third and fifth in colour. It follows the parts, or stays on a key chosen by hand. It needs free space above the
 controls: close the metronome or the effects if it does not appear.
 
@@ -218,9 +218,8 @@ loudspeaker it pauses while a loop plays.
 ### Microphone
 
 **Microphone** in the settings (⚙) lists the connected microphones. On Android these are the built-in one, the one at
-the back of the phone, USB and headset; on a computer the system's default and every input by name. With more than
-one, **Mic: …** above the parts goes on to the next. A headset's microphone is not used unless chosen. On Android,
-Bluetooth microphones are left out, as they come only in call quality.
+the back of the phone, USB and headset; on a computer the system's default and every input by name. A headset's
+microphone is not used unless chosen. On Android, Bluetooth microphones are left out, as they come only in call quality.
 
 The same commands go to `fx.control` as JSON, slots by name:
 
@@ -301,14 +300,14 @@ likely; where the key changes, a new line begins.
 
 ## Translations
 
-The app is in English, and its English texts are the keys. `./build.sh pot` collects them in
+The app is in English and German, and its English texts are the keys. `./build.sh pot` collects them in
 `godot/translations/groovetrace.pot`. For another language:
 
-1. Make a `.po` file from it, for example `godot/translations/de.po`, with Poedit or `msginit`, and translate it.
+1. Make a `.po` file from it, for example `godot/translations/fr.po`, with Poedit or `msginit`, and translate it.
 2. Add it in Godot under **Project Settings → Localization → Translations**. The app then follows the system's language.
 
 Texts put together in a script need `tr()` around the whole phrase; Godot translates fixed ones by itself. Some errors
-come from Rust and stay English for now, see [docs/PLAN.md](docs/PLAN.md#messages-from-rust).
+come from Rust and stay English for now.
 
 ## License
 

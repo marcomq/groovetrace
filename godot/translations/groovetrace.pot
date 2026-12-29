@@ -60,7 +60,7 @@ msgid "%d BPM"
 msgstr ""
 
 #: effects.gd
-msgid "HALL"
+msgid "Hall"
 msgstr ""
 
 #: effects.gd
@@ -84,7 +84,7 @@ msgid "Wood"
 msgstr ""
 
 #: effects.gd
-msgid "ECHO"
+msgid "Echo"
 msgstr ""
 
 #: effects.gd
@@ -96,7 +96,7 @@ msgid "Repeat"
 msgstr ""
 
 #: effects.gd
-msgid "OUTPUT"
+msgid "Output"
 msgstr ""
 
 #: effects.gd
@@ -229,6 +229,16 @@ msgstr ""
 
 #: fretboard.gd
 msgid "Guitar"
+msgstr ""
+
+#: fretboard.gd
+#, c-format
+msgid "%s major"
+msgstr ""
+
+#: fretboard.gd
+#, c-format
+msgid "%s minor"
 msgstr ""
 
 #: fretboard.gd
@@ -581,11 +591,11 @@ msgid "Delete"
 msgstr ""
 
 #: main.gd
-msgid "Starting audio…"
+msgid "GrooveTrace"
 msgstr ""
 
 #: main.gd
-msgid "GROOVETRACE"
+msgid "Starting audio…"
 msgstr ""
 
 #: main.gd tuner_dialog.gd
@@ -601,27 +611,27 @@ msgid "Settings"
 msgstr ""
 
 #: main.gd
-msgid "EFFECTS"
+msgid "Effects"
 msgstr ""
 
 #: main.gd
-msgid "FRETBOARD"
+msgid "Fretboard"
 msgstr ""
 
 #: main.gd
-msgid "EFFECTS  ▾"
+msgid "Effects  ▾"
 msgstr ""
 
 #: main.gd
-msgid "EFFECTS  ▸"
+msgid "Effects  ▸"
 msgstr ""
 
 #: main.gd
-msgid "FRETBOARD  ▾"
+msgid "Fretboard  ▾"
 msgstr ""
 
 #: main.gd
-msgid "FRETBOARD  ▸"
+msgid "Fretboard  ▸"
 msgstr ""
 
 #: main.gd
@@ -752,11 +762,6 @@ msgstr ""
 #: main.gd part_menu.gd
 #, c-format
 msgid "The parts can play from %d to %d BPM"
-msgstr ""
-
-#: main.gd
-#, c-format
-msgid "Mic: %s"
 msgstr ""
 
 #: main.gd
@@ -913,10 +918,6 @@ msgstr ""
 
 #: main.gd
 msgid "Bluetooth audio"
-msgstr ""
-
-#: main.gd
-msgid "Microphone ready"
 msgstr ""
 
 #: main.gd
@@ -1275,4 +1276,8 @@ msgstr ""
 
 #: main.gd
 msgid "Cancel"
+msgstr ""
+
+#: key_button.gd
+msgid "none"
 msgstr ""

@@ -80,6 +80,7 @@ func _run() -> void:
 	_scripts_load()
 	_dropouts()
 	_delay_watch()
+	_paint()
 	await _import_dialog()
 	await _part_menu()
 	await _layers_dialog()
@@ -99,6 +100,18 @@ func _scripts_load() -> void:
 		if file.get_extension() == "gd":
 			var script: GDScript = load("res://" + file)
 			_check(script != null and script.can_instantiate(), "%s loads" % file)
+
+
+func _paint() -> void:
+	const Ui = preload("res://ui.gd")
+	var b := Button.new()
+	Ui.paint(b, Ui.PEDAL)
+	var style := b.get_theme_stylebox("normal")
+	Ui.paint(b, Ui.PEDAL)
+	_check(b.get_theme_stylebox("normal") == style, "the same look again costs nothing")
+	Ui.paint(b, Ui.ALARM)
+	_check((b.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Ui.ALARM, "another one is painted")
+	b.free()
 
 
 func _dropouts() -> void:
@@ -663,16 +676,20 @@ func _check(ok: bool, what: String) -> void:
 
 ## Opens `dialog` twice: the first time, its texts were never laid out before.
 func _fits(what: String, dialog: AcceptDialog, open: Callable) -> void:
-	for time in ["first", "second"]:
-		open.call()
-		for frame in 3:
+	for locale: String in ["en", "de"]:
+		TranslationServer.set_locale(locale)
+		for time in ["first", "second"]:
+			open.call()
+			for frame in 3:
+				await process_frame
+			var shown := "%s (%s, the %s time)" % [what, locale, time]
+			var place := Rect2i(dialog.position, dialog.size)
+			_check(Rect2i(Vector2i.ZERO, SCREEN).encloses(place), "%s fits: %s" % [shown, place])
+			var ok := dialog.get_ok_button().get_global_rect()
+			_check(Rect2(Vector2.ZERO, dialog.size).encloses(ok), "%s shows its buttons: %s" % [shown, ok])
+			dialog.hide()
 			await process_frame
-		var place := Rect2i(dialog.position, dialog.size)
-		_check(Rect2i(Vector2i.ZERO, SCREEN).encloses(place), "%s fits when opened the %s time: %s" % [what, time, place])
-		var ok := dialog.get_ok_button().get_global_rect()
-		_check(Rect2(Vector2.ZERO, dialog.size).encloses(ok), "%s shows its buttons the %s time: %s" % [what, time, ok])
-		dialog.hide()
-		await process_frame
+	TranslationServer.set_locale("en")
 
 
 ## Opens `dialog`, presses the button `text`, and wants `answer` with exactly `values`.

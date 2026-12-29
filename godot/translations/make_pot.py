@@ -14,8 +14,8 @@ SKIPPED_LINE = re.compile(r'^\s*(?:##?[^"]*$|#|print|push_|const \w+ := preload)
 # Paths, names of settings and of Android's things, shader and file patterns.
 NOT_A_TEXT = re.compile(r'res://|user://|^https://|^\*\.|^[\w.]*_[\w.]*$|^android\.|^[^A-Za-z]*$|^(?:%[-+.\d]*[dsf]|[^A-Za-z%])*$'
     r'|^[A-G][#♯♭]?\d?$|^(?:E A D G B E|dB|Android|Zuletzt|is back)$')
-# Names of microphones, which don't read like a text, and the buttons that Godot's dialogs bring along.
-ALSO = {text: [None, ["main.gd"]] for text in ("built-in", "headset", "OK", "Cancel")}
+# What doesn't read like a text, and the buttons that Godot's dialogs bring along.
+ALSO = {text: [None, ["main.gd"]] for text in ("built-in", "headset", "OK", "Cancel")} | {"none": [None, ["key_button.gd"]]}
 
 
 def content(literals: str) -> str:

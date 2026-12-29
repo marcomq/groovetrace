@@ -4,19 +4,19 @@ extends VBoxContainer
 const Ui = preload("res://ui.gd")
 ## Groups of [knob, label, unit]; unit "" shows 0..10, "volume" dB with "Off" at the bottom.
 const GROUPS := [
-	["HALL", [
+	["Hall", [
 		["reverb_mix", "Mix", ""],
 		["room", "Room", ""],
 		["decay_s", "Length", "s"],
 		["tone", "Tone", ""],
 		["wood", "Wood", ""],
 	]],
-	["ECHO", [
+	["Echo", [
 		["echo_mix", "Mix", ""],
 		["echo_ms", "Time", "ms"],
 		["echo_feedback", "Repeat", ""],
 	]],
-	["OUTPUT", [
+	["Output", [
 		["low_db", "Low", "dB"],
 		["high_db", "High", "dB"],
 		["output_gain_db", "Volume", "volume"],
@@ -24,7 +24,7 @@ const GROUPS := [
 ]
 var _guitar: Node
 var _faders := {}
-## Hall and echo on or off; shown next to the "EFFECTS" fold, so it can be reached while that is closed.
+## Hall and echo on or off; shown next to the "Effects" fold, so it can be reached while that is closed.
 var on_switch: CheckButton
 
 ## A fader or the switch was moved.

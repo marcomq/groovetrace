@@ -32,6 +32,10 @@ window/stretch/aspect="expand"
 
 theme/custom="res://ui_theme.tres"
 
+[internationalization]
+
+locale/translations=PackedStringArray("res://translations/de.po")
+
 [input_devices]
 
 pointing/emulate_mouse_from_touch=true

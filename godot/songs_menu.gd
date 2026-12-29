@@ -51,6 +51,7 @@ func open(current: String, empty: bool, names: PackedStringArray) -> void:
 			open_requested.emit(name))
 		song.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		song.clip_text = true
+		song.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		Ui.button(row, "✕", func() -> void:
 			hide()
 			delete_requested.emit(name), Vector2(72, 72)).tooltip_text = "Delete"

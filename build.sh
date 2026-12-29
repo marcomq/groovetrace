@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: ./build.sh test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | bundle | install | log | version | pot | licenses
+# Usage: ./build.sh test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | aab | install | log | version | pot | licenses
 # licenses: writes the license texts of the crates for the app, as desktop, android and release do; needs cargo-about.
 # pot: collects the texts of the app in godot/translations/groovetrace.pot, for translators.
 # test: the quick tests; test-all: also the slow ones and the whole app. ONLY=fine_cut,trim: parts of test-app.
@@ -11,7 +11,8 @@
 # release: signed with GODOT_ANDROID_KEYSTORE_RELEASE_PATH / _USER / _PASSWORD. The version comes from
 # rust/Cargo.toml; bump it, then tag the release as v<version>. version/code is major*10000 + minor*100 + patch,
 # so minor and patch must stay below 100.
-# bundle: build/groovetrace.aab for Google Play, signed like release. Gradle builds it, and the first time loads what
+# Without them, asks once for the password and keeps it in ~/.config/groovetrace/signing.env.
+# aab: build/groovetrace.aab for Google Play, signed like release. Gradle builds it, and the first time loads what
 # is missing in the Android SDK.
 set -eu
 cd "$(dirname "$0")"
@@ -176,7 +177,34 @@ build_android() {
     (cd godot && "$GODOT" --headless "--${EXPORT:-export-debug}" Android)
 }
 
-build_bundle() {
+# In a terminal, asks for the password the first time and keeps it in a file only this user can read.
+signing() {
+    [ -z "${GODOT_ANDROID_KEYSTORE_RELEASE_PATH:-}" ] || return 0
+    env_file="$HOME/.config/groovetrace/signing.env"
+    if [ ! -f "$env_file" ] && [ -t 0 ]; then ask_signing; fi
+    [ ! -f "$env_file" ] || . "$env_file"
+}
+
+ask_signing() {
+    keystore="$HOME/guitar_pal-release.keystore"
+    [ -f "$keystore" ] || { echo "no $keystore" >&2; exit 1; }
+    printf 'Password of %s (asked only once): ' "$keystore"
+    trap 'stty echo; exit 1' INT TERM
+    stty -echo; IFS= read -r password; stty echo; echo
+    trap - INT TERM
+    alias=$(PW="$password" keytool -list -keystore "$keystore" -storepass:env PW 2>/dev/null |
+        sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -n 1)
+    [ -n "$alias" ] || { echo "wrong password, nothing saved" >&2; exit 1; }
+    quoted() { printf %s "$1" | sed "s/'/'\\\\''/g; 1s/^/'/; \$s/\$/'/"; }
+    mkdir -p "$(dirname "$env_file")"
+    (umask 077; for pair in "PATH=$(quoted "$keystore")" "USER=$(quoted "$alias")" "PASSWORD=$(quoted "$password")"; do
+        printf 'export GODOT_ANDROID_KEYSTORE_RELEASE_%s\n' "$pair"
+    done > "$env_file")
+    echo "saved in $env_file"
+}
+
+build_aab() {
+    signing
     : "${GODOT_ANDROID_KEYSTORE_RELEASE_PATH:?is not set, see the top of build.sh}"
     : "${GODOT_ANDROID_KEYSTORE_RELEASE_USER:?is not set}" "${GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD:?is not set}"
     build_android_lib
@@ -207,13 +235,13 @@ case "${1:-}" in
     godot) run_godot ;;
     desktop) build_desktop ;;
     android) build_android ;;
-    release) EXPORT=export-release build_android ;;
-    bundle) build_bundle ;;
+    release) signing; EXPORT=export-release build_android ;;
+    aab) build_aab ;;
     version) version ;;
     licenses) licenses ;;
     pot) python3 godot/translations/make_pot.py ;;
     # A standalone call, so `set -e` stops on a failed build instead of installing an old APK.
     install) build_android && install_apk ;;
     log) adb logcat -s guitar_pal godot ;;
-    *) echo "usage: $0 test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | bundle | install | log | version | pot | licenses" >&2; exit 1 ;;
+    *) echo "usage: $0 test | test-all | test-ui | test-app | demo | demo-video | godot | desktop | android | release | aab | install | log | version | pot | licenses" >&2; exit 1 ;;
 esac

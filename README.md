@@ -77,7 +77,7 @@ The looper (`dsp::looper`) always keeps the last minutes in its ring; a tap on *
 ./build.sh godot     # macOS: builds the extension and starts the app
 ./build.sh desktop   # packs the app for this computer in build/: macOS arm64, Linux or Windows x86_64 (Git Bash)
 ./build.sh install   # Android arm64: builds the APK and installs it over adb
-./build.sh bundle    # the signed app bundle for Google Play, build/groovetrace.aab
+./build.sh aab       # the signed app bundle for Google Play, build/groovetrace.aab
 ./build.sh log       # Android logcat of the app
 ```
 

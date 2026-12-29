@@ -97,7 +97,7 @@ jobs:
         run: |
           ./build.sh release
           mv build/groovetrace.apk "build/groovetrace-${{ needs.check.outputs.version }}-android-arm64.apk"
-          ./build.sh bundle
+          ./build.sh aab
           mv build/groovetrace.aab "build/groovetrace-${{ needs.check.outputs.version }}-google-play.aab"
 
       - uses: actions/upload-artifact@v7

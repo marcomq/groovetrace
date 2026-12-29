@@ -6,7 +6,8 @@
 //! `wood` makes it a small wooden room: louder early reflections, darkened (wood absorbs the highs), a
 //! shorter-sounding tail behind them, and warm low mids in the whole reverb.
 //!
-//! Shared module: near the same as trippy-synth `synth-core/src/mic_fx.rs`; a change here belongs there too.
+//! `tone` is a lowpass over all of it, early reflections too; in the lines alone it would only be heard long after
+//! a note, under the next one.
 
 use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 
@@ -36,6 +37,8 @@ const MIN_SCALE: f32 = 0.25;
 /// Line length drift, in samples at 48 kHz, and its rates in Hz.
 const MOD_DEPTH: f32 = 6.0;
 const MOD_HZ: [f32; N] = [0.13, 0.21, 0.29, 0.37, 0.17, 0.25, 0.33, 0.41];
+/// The lowpass over the whole reverb, two poles: its cutoff at `tone` 0 and 1.
+const TONE_HZ: (f32, f32) = (2_000.0, 12_000.0);
 const INPUT_HIGHPASS_HZ: f32 = 120.0;
 /// Rows of the Hadamard matrix used to take the output, scaled for unity: left and right are uncorrelated.
 const OUT_L: [f32; N] = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
@@ -84,6 +87,8 @@ pub struct Reverb {
     damping: [OnePole; N],
     input_highpass: OnePole,
     early_lowpass: [OnePole; 2],
+    /// Two in a row for each side.
+    tone: [[OnePole; 2]; 2],
     body: [Biquad; 2],
     early_level: f32,
     late_level: f32,
@@ -112,6 +117,7 @@ impl Reverb {
             damping: std::array::from_fn(|_| OnePole::new()),
             input_highpass,
             early_lowpass: [OnePole::new(), OnePole::new()],
+            tone: std::array::from_fn(|_| [OnePole::new(), OnePole::new()]),
             body: [Biquad::passthrough(); 2],
             early_level: EARLY_LEVEL,
             late_level: LATE_LEVEL,
@@ -138,8 +144,11 @@ impl Reverb {
             *g = 10f32.powf(-3.0 * seconds / s.decay_s.max(0.1));
         }
         // A dark room absorbs from 1.5 kHz up, a bright one only above 12 kHz.
-        let hz = 1500.0 * 2f32.powf(s.tone.clamp(0.0, 1.0) * 3.0);
+        let tone = s.tone.clamp(0.0, 1.0);
+        let hz = 1500.0 * 2f32.powf(tone * 3.0);
         self.damping.iter_mut().for_each(|f| f.set_cutoff(self.sample_rate, hz));
+        let hz = TONE_HZ.0 * (TONE_HZ.1 / TONE_HZ.0).powf(tone);
+        self.tone.iter_mut().flatten().for_each(|f| f.set_cutoff(self.sample_rate, hz));
         let wood = s.wood.clamp(0.0, 1.0);
         self.early_level = EARLY_LEVEL * (1.0 + WOOD_EARLY * wood);
         self.late_level = LATE_LEVEL * (1.0 - WOOD_LATE * wood);
@@ -195,7 +204,10 @@ impl Reverb {
         let late = self.late_level / (N as f32).sqrt();
         let early_l = self.early_lowpass[0].lowpass(early_l) * self.early_level;
         let early_r = self.early_lowpass[1].lowpass(early_r) * self.early_level;
-        (self.body[0].process(early_l + late_l * late), self.body[1].process(early_r + late_r * late))
+        let [tone_l, tone_r] = &mut self.tone;
+        let l = tone_l.iter_mut().fold(early_l + late_l * late, |x, f| f.lowpass(x));
+        let r = tone_r.iter_mut().fold(early_r + late_r * late, |x, f| f.lowpass(x));
+        (self.body[0].process(l), self.body[1].process(r))
     }
 }
 
@@ -267,6 +279,20 @@ mod tests {
         };
         let (plain, wood) = (early_to_late(0.0), early_to_late(1.0));
         assert!(wood > 2.0 * plain, "early/late: plain {plain}, wood {wood}");
+    }
+
+    #[test]
+    fn tone_is_heard_in_the_whole_reverb_not_only_in_its_tail() {
+        let sr = 48_000.0;
+        let highs = |tone: f32| {
+            let mut reverb = Reverb::new(sr);
+            reverb.set(Settings { tone, ..settings(1.5) });
+            let mut above = Biquad::highpass(sr, 3_000.0, 0.7);
+            let out = (0..4_800).map(|i| reverb.process(if i == 0 { 1.0 } else { 0.0 }));
+            out.map(|(l, _)| above.process(l).powi(2)).sum::<f32>()
+        };
+        let db = 10.0 * (highs(1.0) / highs(0.0)).log10();
+        assert!(db > 9.0, "the first 100 ms: {db:.1} dB");
     }
 
     #[test]

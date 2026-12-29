@@ -79,10 +79,19 @@ fn what_was_played_before_a_pause_does_not_count() {
     assert!((g.bpm - 92.0).abs() < 2.0 && g.start >= pause, "{g:?}");
 }
 
+/// The settings file may hold anything: no search without an end.
+#[test]
+fn a_tempo_range_without_bounds_finds_nothing() {
+    let take = Player::default().play().audio;
+    for (min_bpm, max_bpm) in [(0.0, 160.0), (-1.0, 160.0), (f32::NAN, 160.0), (80.0, f32::INFINITY)] {
+        assert!(groove(&take, SR, min_bpm, max_bpm).is_none(), "{min_bpm} to {max_bpm}");
+    }
+}
+
 /// As the app looks, every half second.
 fn settled(take: &[f32]) -> Option<(f32, Groove)> {
     let mut settling = Settling::default();
-    (3..=24).map(|k| 0.5 * k as f32).find_map(|s| Some((s, settling.look(heard(take, 1.0, s), s, SR)?)))
+    (3..=24).map(|k| 0.5 * k as f32).find_map(|s| Some((s, settling.look(heard(take, 1.0, s), 1.0 + s, SR)?)))
 }
 
 #[test]
@@ -182,7 +191,7 @@ fn measure_patterns() {
 /// `GROOVE_WAVS`: lines of path, BPM, meter.
 #[test]
 #[ignore = "needs recordings"]
-fn how_often_it_is_right_on_recordings() {
+fn measure_recordings() {
     let list = std::fs::read_to_string(std::env::var("GROOVE_WAVS").unwrap()).unwrap();
     for bars in [1.0f32, 2.0, 3.0, 4.0] {
         let mut hits = Hits::default();

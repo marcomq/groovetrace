@@ -1,0 +1,29 @@
+{{#each licenses}}
+{{#each used_by}}{{{crate.name}}}{{#unless @last}}, {{/unless}}{{/each}}
+{{{name}}}
+
+{{#each used_by}}
+{{{crate.name}}} {{{crate.version}}}: {{#if crate.repository}}{{{crate.repository}}}{{else}}https://crates.io/crates/{{{crate.name}}}{{/if}}
+{{/each}}
+
+{{{text}}}
+
+=====8<=====
+{{/each}}
+Rust standard library
+Copyright The Rust Project Contributors
+MIT or Apache License 2.0, whose texts are in this list.
+https://github.com/rust-lang/rust
+
+=====8<=====
+On Android: AndroidX, Kotlin, libc++
+AndroidX: Copyright The Android Open Source Project, Apache License 2.0
+https://github.com/androidx/androidx
+
+Kotlin: Copyright JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0
+https://github.com/JetBrains/kotlin
+
+libc++: LLVM Project, Apache License 2.0 with LLVM exceptions
+https://github.com/llvm/llvm-project
+
+The text of the Apache License 2.0 is in this list.

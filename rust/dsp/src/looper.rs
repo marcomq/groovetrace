@@ -48,7 +48,7 @@ mod transfer;
 mod trim;
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::Ordering::{Relaxed, Release};
 
 use crate::clock::BarClock;
 use crate::params::Smoothed;
@@ -58,7 +58,7 @@ use history::MicHistory;
 pub use api::{Exported, Layers, LoopCommand, LoopEvent, Refusal, Sink, Switch};
 pub use state::{LoopSnapshot, LoopState};
 
-pub const SLOTS: usize = 8;
+pub const SLOTS: usize = 16;
 /// Layers on top of one loop.
 pub const LAYERS: usize = 8;
 /// The loop and its layers.
@@ -84,7 +84,7 @@ pub(crate) const CLICK_HZ: [f32; 2] = [1600.0, 1000.0];
 const CLICK_GAIN: f32 = 0.15;
 /// Frames an export or a capture copies for every frame of the callback, 10 minutes in 2 s: a callback of 2 ms has
 /// no time for more.
-const COPY_SPEED: u64 = 300;
+pub const COPY_SPEED: u64 = 300;
 /// The loudest a part can be set to, relative to how it was recorded.
 pub const MAX_GAIN: f32 = 2.0;
 /// The longest `LoopCommand::FadeOut`.
@@ -120,6 +120,8 @@ struct Slot {
     /// As long as the loop each, stereo. The first `heard` play; `Redo` can put back the ones after them.
     layers: Layers,
     heard: usize,
+    /// For `LoopState::slot_audio`.
+    audio: [u64; TRACKS],
     /// Bit 0 is the loop, bit 1 its first layer.
     muted: u16,
     solo: u16,
@@ -159,6 +161,7 @@ struct Undo {
     before: Before,
 }
 
+#[allow(clippy::large_enum_variant, reason = "made on the audio thread, which must not allocate")]
 enum Before {
     Loop {
         held: Slot,
@@ -279,6 +282,8 @@ pub struct Looper {
     capture: Option<Capture>,
     song: Option<SongPlay>,
     /// Slots to clear once their fade-out is through.
+    /// How many audios have their number.
+    numbered: u64,
     clearing: [bool; SLOTS],
     undo: Option<Undo>,
     state: Arc<LoopState>,
@@ -318,6 +323,7 @@ impl Looper {
             capture: None,
             song: None,
             clearing: [false; SLOTS],
+            numbered: 0,
             undo: None,
             state: Arc::new(LoopState::default()),
         }
@@ -377,8 +383,14 @@ impl Looper {
             LoopCommand::Layer { slot, buffer } => self.layer(slot, buffer, sink),
             LoopCommand::Redo { slot } => self.redo_layer(slot, sink),
             LoopCommand::Export { slot, whole, into } => self.export(slot, whole, into, sink),
-            LoopCommand::Load { slot, audio, bars } => self.load(slot, audio, bars, sink),
-            LoopCommand::Stack { slot, layers, muted } => self.stack(slot, layers, muted, sink),
+            LoopCommand::Load { slot, audio, bars } => {
+                self.load(slot, audio, bars, sink);
+                self.state.loads.fetch_add(1, Release);
+            }
+            LoopCommand::Stack { slot, layers, muted } => {
+                self.stack(slot, layers, muted, sink);
+                self.state.loads.fetch_add(1, Release);
+            }
             LoopCommand::Mute { slot, track, on } => self.choose_track(slot, track, on, |s| &mut s.muted, sink),
             LoopCommand::Solo { slot, track, on } => self.choose_track(slot, track, on, |s| &mut s.solo, sink),
             LoopCommand::Semitones(semitones) => self.semitones = semitones,

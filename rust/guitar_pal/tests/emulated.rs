@@ -4,6 +4,7 @@
 mod common;
 
 use common::*;
+use dsp::looper::SLOTS;
 use guitar_pal::loop_control::{LoopAction, LoopStatus};
 use guitar_pal::song::{SavedLayer, SavedLoop, Song};
 use guitar_pal::{BackingCommand, Command, Export, Import, Params, TakeSettings};
@@ -449,6 +450,134 @@ fn an_imported_song_becomes_parts_that_play() {
     }
 }
 
+/// The commands of a whole song wait for the audio at once, and songs from when there were 8 slots still open.
+#[test]
+fn a_full_song_and_one_of_eight_names_open() {
+    let session = Session::start(Params::default(), 3.0);
+    let dir = std::env::temp_dir().join(format!("guitar_pal_full_song_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let part = |slot: usize| SavedLoop {
+        slot,
+        bars: 1,
+        file: format!("{slot}.wav"),
+        gain: 1.0,
+        muted: false,
+        layers: vec![SavedLayer { file: format!("{slot} layer.wav"), muted: false }],
+        originals: Vec::new(),
+    };
+    let mut song = Song {
+        bpm: 240.0,
+        beats_per_bar: 4,
+        rate: SR as u32,
+        names: session.guitar.slot_names().to_vec(),
+        loops: (0..SLOTS).map(part).collect(),
+        semitones: 0,
+    };
+    let (audio, layer) = (vec![0.1; 2 * (SR as usize + 240)], vec![0.1; 2 * SR as usize]);
+    let pcm = vec![vec![&audio[..], &layer[..]]; SLOTS];
+    guitar_pal::song::write(&dir.join("Full"), &song, &pcm).unwrap();
+    session.guitar.load_song(&dir, "Full").unwrap();
+    session.run(&[], &[], 0.5);
+    let st = session.guitar.loop_state();
+    assert_eq!((st.slot_bars, st.slot_layers), ([1; SLOTS], [1; SLOTS]));
+
+    song.names = ["Intro", "Loop 9", "Chorus", "Bridge", "Solo", "Outro", "Loop 7", "Riff"].map(String::from).to_vec();
+    song.loops.truncate(8);
+    guitar_pal::song::write(&dir.join("Old"), &song, &pcm[..8]).unwrap();
+    session.guitar.load_song(&dir, "Old").unwrap();
+    session.run(&[], &[], 0.5);
+    assert_eq!(session.guitar.slot_names()[..8], song.names[..]);
+    assert_eq!(session.guitar.loop_state().slot_bars.iter().sum::<u32>(), 8);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_key_is_that_of_the_part_playing() {
+    let session = Session::start(Params::default(), 3.0);
+    let dir = std::env::temp_dir().join(format!("guitar_pal_key_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let bars = 16;
+    let samples = 2 * bars as usize * 2 * SR as usize;
+    // The second part a whole tone lower, by playing it slower.
+    let part = |step: f32| {
+        let player = Player { bpm: 120.0, lead_in_s: 0.0, repeats: 5, ..Player::default() };
+        let audio = player.play().audio;
+        (0..samples).map(|i| audio[((i / 2) as f32 * step) as usize]).collect::<Vec<f32>>()
+    };
+    let (first, second) = (part(1.0), part(2f32.powf(-2.0 / 12.0)));
+    let saved = |slot: usize| SavedLoop {
+        slot,
+        bars,
+        file: format!("{slot}.wav"),
+        gain: 1.0,
+        muted: false,
+        layers: Vec::new(),
+        originals: Vec::new(),
+    };
+    let song = Song {
+        bpm: 120.0,
+        beats_per_bar: 4,
+        rate: SR as u32,
+        names: session.guitar.slot_names().to_vec(),
+        loops: vec![saved(0), saved(1)],
+        semitones: 0,
+    };
+    guitar_pal::song::write(&dir.join("Two"), &song, &[vec![&first], vec![&second]]).unwrap();
+    assert_eq!(session.guitar.key(), None);
+    session.guitar.load_song(&dir, "Two").unwrap();
+    session.run(&[], &[], 3.0);
+    let key_of = |name: &str| {
+        let play = Command::Loop { action: LoopAction::Play, slot: Some(name.into()) };
+        let stop = Command::Loop { action: LoopAction::Stop, slot: None };
+        session.run(&[], &[Tap { at_s: 0.05, command: stop }], 0.5);
+        session.run(&[], &[Tap { at_s: 0.05, command: play }], 0.5);
+        session.guitar.key().map(|k| k.major)
+    };
+    let names = session.guitar.slot_names();
+    assert_eq!([key_of(&names[0]), key_of(&names[1])], [Some("G"), Some("F")]);
+
+    let reset = Command::Loop { action: LoopAction::Reset, slot: None };
+    session.run(&[], &[Tap { at_s: 0.05, command: reset }], 1.0);
+    assert_eq!(session.guitar.key(), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_song_with_too_many_layers_changes_nothing() {
+    let session = Session::start(Params::default(), 3.0);
+    let dir = std::env::temp_dir().join(format!("guitar_pal_many_layers_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let layer = |i| SavedLayer { file: format!("layer {i}.wav"), muted: false };
+    let mut song = Song {
+        bpm: 240.0,
+        beats_per_bar: 4,
+        rate: SR as u32,
+        names: session.guitar.slot_names().to_vec(),
+        loops: vec![SavedLoop {
+            slot: 0,
+            bars: 1,
+            file: "loop.wav".into(),
+            gain: 1.0,
+            muted: false,
+            layers: Vec::new(),
+            originals: Vec::new(),
+        }],
+        semitones: 0,
+    };
+    let audio = vec![0.1; 2 * SR as usize];
+    guitar_pal::song::write(&dir.join("Good"), &song, &[vec![&audio[..]]]).unwrap();
+    session.guitar.load_song(&dir, "Good").unwrap();
+    session.run(&[], &[], 0.5);
+    song.loops[0].layers = (0..16).map(layer).collect();
+    song.names[0] = "Other".into();
+    guitar_pal::song::write(&dir.join("Many"), &song, &[vec![&audio[..]; 17]]).unwrap();
+    assert!(session.guitar.load_song(&dir, "Many").is_err());
+    session.run(&[], &[], 0.5);
+    assert_eq!(session.guitar.loop_state().slot_bars[0], 1);
+    assert_ne!(session.guitar.slot_names()[0], "Other");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A part may be a whole minute and more, without a repetition in it.
 #[test]
 #[ignore = "slow"]
@@ -564,6 +693,7 @@ fn layers_stay_apart_through_songs_tempo_and_pitch() {
             gain: 1.0,
             muted: false,
             layers: vec![layer(0, true), layer(1, false)],
+            originals: Vec::new(),
         }],
         semitones: 0,
     };
@@ -585,7 +715,11 @@ fn layers_stay_apart_through_songs_tempo_and_pitch() {
         session.guitar.save_song(&dir, "Again").unwrap();
     });
     let again = guitar_pal::song::read(&dir.join("Again")).unwrap();
-    assert_eq!((again.bpm, again.semitones, &again.loops), (100.0, 3, &song.loops));
+    let originals = again.loops[0].originals.clone();
+    let recorded: Vec<_> = originals.iter().map(|o| (o.track, o.bpm, o.semitones)).collect();
+    assert_eq!(recorded, [0, 1, 2].map(|track| (track, 120.0, 0)));
+    let loops = [SavedLoop { originals, ..song.loops[0].clone() }];
+    assert_eq!((again.bpm, again.semitones, &again.loops[..]), (100.0, 3, &loops[..]));
     for (file, want) in [("2 Verse.wav", 0.1), ("2 Verse layer 1.wav", 0.2), ("2 Verse layer 2.wav", 0.05)] {
         let (_, v) = guitar_pal::song::read_wav(&dir.join("Again").join(file)).unwrap();
         assert!(v.len() >= 2 * (2.4 * SR) as usize && v.iter().all(|s| (s - want).abs() < 1e-3), "{file}");
@@ -640,6 +774,7 @@ fn long_layered_parts_come_back_from_another_tempo() {
             gain: 1.0,
             muted: false,
             layers: vec![layer(0), layer(1)],
+            originals: Vec::new(),
         }],
         semitones: 0,
     };
@@ -649,7 +784,7 @@ fn long_layered_parts_come_back_from_another_tempo() {
     session.run(&[], &[], 0.5);
     assert_eq!(session.guitar.tempo_range(), (60, 240));
 
-    for bpm in [180.0, 90.0, 120.0] {
+    let retime = |bpm: f32| {
         let mut run = session.run(&[], &[Tap { at_s: 0.05, command: Command::Retime { bpm, semitones: 0 } }], 1.0);
         for _ in 0..60 {
             if run.events.iter().any(|(_, e)| matches!(e, LoopStatus::Retimed { .. } | LoopStatus::Refused { .. })) {
@@ -660,15 +795,139 @@ fn long_layered_parts_come_back_from_another_tempo() {
         assert!(run.events.iter().any(|(_, e)| *e == LoopStatus::Retimed { bpm }), "{bpm}: {:?}", run.events);
         session.run(&[], &[], 0.5);
         assert_eq!(session.guitar.tempo_range(), (60, 240), "at {bpm} BPM");
+    };
+    let save = |name: &str| {
+        std::thread::scope(|s| {
+            s.spawn(|| feed_silence(3.0));
+            session.guitar.save_song(&dir, name).unwrap();
+        });
+    };
+    [180.0, 90.0].into_iter().for_each(retime);
+    // Closed and opened twice at another tempo, the recording is still there.
+    for name in ["Slow", "Slower"] {
+        save(name);
+        session.guitar.load_song(&dir, name).unwrap();
+        session.run(&[], &[], 0.5);
+        assert_eq!(session.guitar.tempo_range(), (60, 240), "{name}");
     }
-    std::thread::scope(|s| {
-        s.spawn(|| feed_silence(3.0));
-        session.guitar.save_song(&dir, "Again").unwrap();
-    });
+    retime(120.0);
+    save("Again");
+    assert_eq!(guitar_pal::song::read(&dir.join("Again")).unwrap().loops[0].originals, []);
     for file in ["2 Verse.wav", "2 Verse layer 1.wav", "2 Verse layer 2.wav"] {
         let wav = |song: &str| guitar_pal::song::read_wav(&dir.join(song).join(file)).unwrap().1;
         assert!(wav("Mine") == wav("Again"), "{file} is not what was recorded");
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Trimmed, undone, cut, layered and saved at another tempo: back at the recorded one, it is the recording again.
+#[test]
+#[ignore = "slow"]
+fn the_recording_survives_trims_cuts_undo_and_layers() {
+    let params = Params::default();
+    params.set("monitor", 0.0);
+    let session = Session::start(params, 3.0);
+    let dir = std::env::temp_dir().join(format!("guitar_pal_originals_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let bar = 2 * SR as usize;
+    let mut noise = Noise::new(7);
+    let recording: Vec<f32> = (0..2 * (4 * bar + 240)).map(|_| 0.2 * noise.next()).collect();
+    let song = Song {
+        bpm: 120.0,
+        beats_per_bar: 4,
+        rate: SR as u32,
+        names: session.guitar.slot_names().to_vec(),
+        loops: vec![SavedLoop {
+            slot: 0,
+            bars: 4,
+            file: "1 Intro.wav".into(),
+            gain: 1.0,
+            muted: false,
+            layers: Vec::new(),
+            originals: Vec::new(),
+        }],
+        semitones: 0,
+    };
+    guitar_pal::song::write(&dir.join("Mine"), &song, &[vec![&recording]]).unwrap();
+    let send = |command, after_s| session.run(&[], &[Tap { at_s: 0.05, command }], after_s);
+    let retime = |bpm| {
+        // A trim or a cut lets the part play, and the tempo only changes while nothing does.
+        send(Command::Loop { action: LoopAction::Stop, slot: None }, 0.5);
+        let run = send(Command::Retime { bpm, semitones: 0 }, 4.0);
+        assert!(run.events.iter().any(|(_, e)| *e == LoopStatus::Retimed { bpm }), "{bpm}: {:?}", run.events);
+    };
+    let bars = || session.guitar.loop_state().slot_bars[0];
+    let trim = |start, end| {
+        send(Command::TrimTake { slot: 0, start, end }, 1.0);
+        assert_eq!(bars(), end - start);
+    };
+    // Saved, `file` is what was recorded from bar `from` on.
+    let saved = |name: &str| {
+        std::thread::scope(|s| {
+            s.spawn(|| feed_silence(2.0));
+            session.guitar.save_song(&dir, name).unwrap();
+        });
+        guitar_pal::song::read(&dir.join(name)).unwrap().loops.remove(0)
+    };
+    let check = |name: &str, file: &str, from: usize, bars: usize| {
+        let (_, v) = guitar_pal::song::read_wav(&dir.join(name).join(file)).unwrap();
+        let want = &recording[2 * from * bar..][..2 * bars * bar];
+        assert!(v.len() >= want.len() && v[..want.len()] == *want, "{name}/{file} is not bar {from} on");
+    };
+
+    let load = |name: &str| {
+        session.guitar.load_song(&dir, name).unwrap();
+        session.run(&[], &[], 0.5);
+    };
+    load("Mine");
+    retime(96.0);
+    trim(1, 3);
+    send(Command::Undo, 1.0);
+    assert_eq!(bars(), 4);
+    trim(1, 3);
+    let l = saved("Trimmed");
+    assert_eq!(l.originals.iter().map(|o| (o.track, o.bpm)).collect::<Vec<_>>(), [(0, 120.0)]);
+    check("Trimmed", &l.originals[0].file, 1, 2);
+    retime(120.0);
+    let l = saved("Back");
+    assert_eq!(l.originals, []);
+    check("Back", &l.file, 1, 2);
+
+    // The same by a fine cut, opened again at the other tempo.
+    load("Mine");
+    retime(96.0);
+    send(Command::OpenCut { slot: 0 }, 1.0);
+    let cut = session.guitar.fine_cut(0).expect("it can be cut");
+    let (start, end) = (cut.start + cut.len / 4, cut.start + 3 * cut.len / 4);
+    send(Command::CutTake { slot: 0, start, end, take: Some(cut.take_id()) }, 1.0);
+    assert_eq!(bars(), 2);
+    let l = saved("Cut");
+    assert_eq!(l.originals.len(), 1);
+    check("Cut", &l.originals[0].file, 1, 2);
+    load("Cut");
+
+    // A layer at 96 BPM leaves the recording of the loop, and has its own once the tempo changes again.
+    send(Command::Headphones { connected: Some(true) }, 0.2);
+    send(Command::Loop { action: LoopAction::Play, slot: None }, 0.5);
+    let played: Vec<f32> = (0..(12.0 * SR) as usize).map(|_| 0.1 * noise.next()).collect();
+    let press = |at_s| Tap { at_s, command: Command::Layer };
+    session.run(&played, &[press(0.1), press(11.0)], 8.0);
+    let layers = || session.guitar.loop_state().slot_layers[0];
+    assert_eq!((layers(), session.guitar.loop_state().layering), (1, false));
+    let first = saved("Layered");
+    assert_eq!(first.originals.iter().map(|o| (o.track, o.bpm)).collect::<Vec<_>>(), [(0, 120.0)]);
+    send(Command::Undo, 1.0);
+    assert_eq!(layers(), 0);
+    send(Command::Redo, 1.0);
+    assert_eq!(layers(), 1);
+    retime(120.0);
+    let l = saved("Both");
+    assert_eq!(l.originals.iter().map(|o| (o.track, o.bpm)).collect::<Vec<_>>(), [(1, 96.0)]);
+    check("Both", &l.file, 1, 2);
+    let wav = |name: &str, file: &str| guitar_pal::song::read_wav(&dir.join(name).join(file)).unwrap().1;
+    let layer = wav("Layered", &first.layers[0].file);
+    assert!(rms(&layer) > 0.01, "{}", rms(&layer));
+    assert!(wav("Both", &l.originals[0].file)[..layer.len()] == layer, "the layer as it was played");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -881,6 +1140,7 @@ fn a_song_is_not_saved_while_a_part_changes() {
         gain: 1.0,
         muted: false,
         layers: Vec::new(),
+        originals: Vec::new(),
     };
     let song = Song {
         bpm: 120.0,

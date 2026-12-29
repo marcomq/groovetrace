@@ -8,9 +8,7 @@
 //!
 //! Players start on the one: the first strike is the first beat of a bar. Runs off the audio thread: it allocates.
 
-use song_parts::features::{Features, features, sample_of};
-
-use crate::repeat::{first_strum, snap_to_attack};
+use crate::features::{Features, features, first_strum, sample_of, snap_to_attack};
 
 pub const METERS: [u32; 6] = [2, 3, 4, 5, 6, 7];
 /// Flux below this, relative to the loudest, is no strike.
@@ -35,6 +33,9 @@ const LATEST: usize = 9;
 const STEADY: f32 = 0.06;
 /// Beats that have to be heard before there is a guess.
 const BEATS: f32 = 3.0;
+/// Tempos this close are one guess, and how many meters are given for each.
+const SAME: f32 = 0.03;
+const MOST_METERS: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Groove {
@@ -44,23 +45,106 @@ pub struct Groove {
     pub start: usize,
 }
 
+/// One tempo the playing may have, with its likeliest meters.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "files", derive(serde::Serialize))]
+pub struct Guess {
+    pub bpm: f32,
+    /// Against the best guess, which has 1. No probability.
+    pub score: f32,
+    /// Where a bar of the first of `meters` begins.
+    pub start_s: f32,
+    pub meters: Vec<Meter>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "files", derive(serde::Serialize))]
+pub struct Meter {
+    pub beats_per_bar: u32,
+    /// Higher is likelier, to compare within one tempo; may be below 0.
+    pub score: f32,
+}
+
+/// What is struck, from the first strike after the last pause.
+struct Played {
+    flux: Vec<f32>,
+    /// The hop `flux` begins at, and those of the first and the last strike.
+    cut: usize,
+    from: f32,
+    last: f32,
+}
+
+impl Played {
+    fn new(f: &Features) -> Option<Self> {
+        let strikes = strikes(f, first_strum(f)?);
+        let (from, last) = (strikes.first()?.0, strikes.last()?.0);
+        let cut = (from as usize).saturating_sub(5);
+        Some(Self { flux: attacks(&f.flux[cut..]), cut, from, last })
+    }
+
+    /// Hops per beat and score, the best first; none before a few beats are played.
+    fn tempos(&self, hops_per_min: f32, min_bpm: f32, max_bpm: f32) -> Vec<(f32, f32)> {
+        let mut found = tempos(&self.flux, hops_per_min, min_bpm, max_bpm);
+        if found.first().is_some_and(|best| self.last - self.from <= (BEATS - 0.5) * best.0) {
+            found.clear();
+        }
+        found
+    }
+
+    /// The beats at a tempo of about `beat`, in hops of the take.
+    fn beats(&self, beat: f32) -> Vec<f32> {
+        beats(&self.flux, beat, self.from - self.cut as f32).iter().map(|b| b + self.cut as f32).collect()
+    }
+
+    /// The bar line at the first strike or the last one before it; the beats drift, so it need not be the first beat.
+    fn bar_line(&self, at: f32, beat: f32, beats_per_bar: u32) -> f32 {
+        let bar = beat * beats_per_bar as f32;
+        at + bar * ((self.from + 0.25 * beat - at) / bar).floor().max((-at / bar).ceil())
+    }
+}
+
 /// The best guess; `None` until a few beats are played.
 pub fn groove(take: &[f32], rate: f32, min_bpm: f32, max_bpm: f32) -> Option<Groove> {
     let f = features(take, rate);
-    let first = first_strum(&f)?;
-    let strikes = strikes(&f, first);
-    let (from, last) = (strikes.first()?.0, strikes.last()?.0);
-    let cut = (from as usize).saturating_sub(5);
-    let flux = attacks(&f.flux[cut..]);
-    let beat = tempo(&flux, f.hops_per_min, min_bpm, max_bpm).filter(|beat| last - from > (BEATS - 0.5) * beat)?;
-    let beats: Vec<f32> = beats(&flux, beat, from - cut as f32).iter().map(|b| b + cut as f32).collect();
+    let played = Played::new(&f)?;
+    let beats = played.beats(played.tempos(f.hops_per_min, min_bpm, max_bpm).first()?.0);
     let (at, beat) = steady(&beats);
-    let beats_per_bar = meter(&f, beat, &beats);
-    let bar = beat * beats_per_bar as f32;
-    // The bar line at the first strike or the last one before it; the beats drift, so it need not be the first beat.
-    let at = at + bar * ((from + 0.25 * beat - at) / bar).floor().max((-at / bar).ceil());
-    let start = snap_to_attack(take, sample_of(at) as usize, rate);
+    let beats_per_bar = meters(&f, beat, &beats)[0].beats_per_bar;
+    let start = snap_to_attack(take, sample_of(played.bar_line(at, beat, beats_per_bar)) as usize, rate);
     Some(Groove { bpm: f.hops_per_min / beat, beats_per_bar, start })
+}
+
+/// Hops per beat, as `groove` finds them.
+pub fn beat(f: &Features, min_bpm: f32, max_bpm: f32) -> Option<f32> {
+    let played = Played::new(f)?;
+    let best = played.tempos(f.hops_per_min, min_bpm, max_bpm).first()?.0;
+    Some(steady(&played.beats(best)).1)
+}
+
+/// Up to `most` tempos it may be, the best first: that of `groove`, then often the half, the double or the dotted one.
+pub fn guesses(take: &[f32], rate: f32, min_bpm: f32, max_bpm: f32, most: usize) -> Vec<Guess> {
+    let f = features(take, rate);
+    let Some(played) = Played::new(&f) else { return Vec::new() };
+    let tempos = played.tempos(f.hops_per_min, min_bpm, max_bpm);
+    let best = tempos.first().map_or(1.0, |t| t.1);
+    let mut found: Vec<Guess> = Vec::new();
+    for (beat, score) in tempos {
+        if found.len() == most {
+            break;
+        }
+        let beats = played.beats(beat);
+        let (at, beat) = steady(&beats);
+        let bpm = f.hops_per_min / beat;
+        if found.iter().any(|g| (g.bpm / bpm - 1.0).abs() < SAME) {
+            continue;
+        }
+        let mut meters = meters(&f, beat, &beats);
+        meters.truncate(MOST_METERS);
+        let line = played.bar_line(at, beat, meters[0].beats_per_bar);
+        let start_s = snap_to_attack(take, sample_of(line) as usize, rate) as f32 / rate;
+        found.push(Guess { bpm, score: score / best, start_s, meters });
+    }
+    found
 }
 
 /// Looks at the first seconds again and again, until what they say holds, or for `SETTLED_S.1` at most.
@@ -144,8 +228,11 @@ fn attacks(flux: &[f32]) -> Vec<f32> {
     bumps.iter().map(|x| x / spread).collect()
 }
 
-/// Hops per beat.
-fn tempo(x: &[f32], hops_per_min: f32, min_bpm: f32, max_bpm: f32) -> Option<f32> {
+/// Hops per beat and score of every tempo likelier than those beside it, the best first.
+fn tempos(x: &[f32], hops_per_min: f32, min_bpm: f32, max_bpm: f32) -> Vec<(f32, f32)> {
+    if !(min_bpm > 0.0 && min_bpm.is_finite() && max_bpm.is_finite()) {
+        return Vec::new();
+    }
     let n = x.len();
     let reach = 0.7 * n as f32;
     let furthest = (reach * (1.0 + 2.0 * LOOSE)) as usize + 3;
@@ -169,8 +256,14 @@ fn tempo(x: &[f32], hops_per_min: f32, min_bpm: f32, max_bpm: f32) -> Option<f32
     };
     let (lo, hi) = (hops_per_min / max_bpm, hops_per_min / min_bpm);
     let steps = ((hi / lo).ln() / 0.01) as usize;
-    let beats = (0..=steps).map(|i| lo * (0.01 * i as f32).exp()).map(|beat| (score(beat), beat));
-    beats.filter(|b| b.0 > 0.0).max_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
+    let all: Vec<(f32, f32)> =
+        (0..=steps).map(|i| lo * (0.01 * i as f32).exp()).map(|beat| (beat, score(beat))).collect();
+    let peak = |&i: &usize| {
+        all[i].1 > 0.0 && (i == 0 || all[i].1 >= all[i - 1].1) && all.get(i + 1).is_none_or(|next| all[i].1 > next.1)
+    };
+    let mut peaks: Vec<(f32, f32)> = (0..all.len()).filter(peak).map(|i| all[i]).collect();
+    peaks.sort_by(|a, b| b.1.total_cmp(&a.1));
+    peaks
 }
 
 /// The hops of the beats, from the one at the first strike `first` on: the path that meets the strongest strikes with
@@ -218,8 +311,8 @@ fn steady(beats: &[f32]) -> (f32, f32) {
     }
 }
 
-/// Beats per bar: 4, unless another count explains the accents and chord changes clearly better.
-fn meter(f: &Features, beat: f32, all: &[f32]) -> u32 {
+/// The meters, the likeliest first: 4, unless another count explains the accents and chord changes clearly better.
+fn meters(f: &Features, beat: f32, all: &[f32]) -> Vec<Meter> {
     let hops = f.flux.len();
     let at = |k: usize| all[k].max(0.0);
     let beats = all.iter().take_while(|&b| b + 0.6 * beat < hops as f32).count();
@@ -251,8 +344,10 @@ fn meter(f: &Features, beat: f32, all: &[f32]) -> u32 {
         sure * (accent + change) + KNOWN[n - 2]
     };
     // Another meter needs its second bar.
-    let best = METERS.iter().copied().filter(|&n| n == 4 || beats > 2 * n as usize - 1);
-    best.max_by(|&a, &b| score(a).total_cmp(&score(b))).unwrap_or(4)
+    let heard = METERS.iter().copied().filter(|&n| n == 4 || beats > 2 * n as usize - 1);
+    let mut found: Vec<Meter> = heard.map(|n| Meter { beats_per_bar: n, score: score(n) }).collect();
+    found.sort_by(|a, b| b.score.total_cmp(&a.score));
+    found
 }
 
 /// How likely each of `METERS` is before anything is heard: every 4/4 looks like 2/4, and much like 6/4.

@@ -63,12 +63,14 @@ fn all_parts_have_to_reach_a_tempo() {
     state.bpm.set(150.0);
     state.slot_bars[1].store(4, Ordering::Relaxed);
     assert_eq!(control.tempo_range(), (75, 300));
-    let revision = state.slot_revision[1].load(Ordering::Relaxed);
-    control.set_recorded(std::array::from_fn(|s| (s == 1).then_some((revision, 100.5))));
+    state.slot_audio[1][0].store(7, Ordering::Relaxed);
+    control.add_originals(HashMap::from([(7, Original::new(Box::default(), 100.5, 0))]));
     assert_eq!(control.tempo_range(), (51, 201), "recorded slower than it plays now");
     state.slot_bars[3].store(4, Ordering::Relaxed);
     assert_eq!(control.tempo_range(), (75, 201), "with one recorded at the tempo now");
-    state.slot_revision[1].fetch_add(1, Ordering::Relaxed);
+    state.slot_layers[1].store(1, Ordering::Relaxed);
+    assert_eq!(control.tempo_range(), (75, 201), "with a layer at the tempo now");
+    state.slot_audio[1][0].store(8, Ordering::Relaxed);
     assert_eq!(control.tempo_range(), (75, 300), "recorded anew");
 }
 

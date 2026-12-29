@@ -2,7 +2,10 @@
 
 use dsp::looper::SLOTS;
 
-pub const DEFAULT_NAMES: [&str; SLOTS] = ["Intro", "Verse", "Chorus", "Bridge", "Solo", "Outro", "Loop 7", "Loop 8"];
+pub const DEFAULT_NAMES: [&str; SLOTS] = [
+    "Intro", "Verse", "Chorus", "Bridge", "Solo", "Outro", "Loop 7", "Loop 8", "Loop 9", "Loop 10", "Loop 11",
+    "Loop 12", "Loop 13", "Loop 14", "Loop 15", "Loop 16",
+];
 /// The names offered for a part; new parts get them in this order, without the intro: Verse, Chorus, ...
 pub const PART_NAMES: [&str; 5] = ["Intro", "Verse", "Chorus", "Bridge", "Solo"];
 
@@ -21,6 +24,17 @@ impl Default for Slots {
 /// Names compare as `Slots::find` does: case-insensitive, beyond ASCII too.
 pub(super) fn same(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
+}
+
+/// `names`, at most `SLOTS`, and default names that are not among them for the other slots.
+pub(crate) fn filled_up(mut names: Vec<String>) -> [String; SLOTS] {
+    let spare = (1..=SLOTS).map(|k| format!("Loop {k}"));
+    for name in DEFAULT_NAMES.iter().map(|n| n.to_string()).chain(spare) {
+        if names.len() < SLOTS && !names.iter().any(|n| same(n, &name)) {
+            names.push(name);
+        }
+    }
+    std::array::from_fn(|i| names[i].clone())
 }
 
 impl Slots {

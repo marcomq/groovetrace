@@ -23,8 +23,9 @@ impl Looper {
         };
         self.set_undo(None, sink);
         self.drop_undone(slot, sink);
+        let audio = self.number();
         let s = &mut self.slots[slot];
-        s.layers[s.heard] = Some(buffer);
+        (s.layers[s.heard], s.audio[1 + s.heard]) = (Some(buffer), audio);
         s.muted &= if s.heard == 0 { 0 } else { s.tracks() };
         s.solo = 0;
         s.heard += 1;

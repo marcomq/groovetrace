@@ -40,7 +40,9 @@ impl Looper {
     fn put(&mut self, slot: usize, audio: Box<[f32]>, bars: u32, sink: &mut impl Sink) {
         self.clearing[slot] = false;
         self.empty(slot, sink);
-        self.slots[slot] = Slot::holding(audio, bars as u64 * self.clock.samples_per_bar(), bars);
+        let numbers = self.numbers(0);
+        let len = bars as u64 * self.clock.samples_per_bar();
+        self.slots[slot] = Slot { audio: numbers, ..Slot::holding(audio, len, bars) };
         self.invalidate_slot(slot);
         sink.event(LoopEvent::Loaded { slot, bars });
     }
@@ -56,8 +58,9 @@ impl Looper {
             sink.event(LoopEvent::Refused { slot: Some(slot), why });
             return layers.into_iter().flatten().for_each(|l| sink.free(l));
         }
+        let numbers = self.numbers(heard);
         let s = &mut self.slots[slot];
-        (s.layers, s.heard, s.muted) = (layers, heard, muted);
+        (s.layers, s.heard, s.muted, s.audio) = (layers, heard, muted, numbers);
         self.invalidate_slot(slot);
     }
 
@@ -96,7 +99,9 @@ impl Looper {
             let Slot { len, heard, muted, solo, .. } = self.slots[slot];
             let bars = len / old_bar;
             self.empty(slot, sink);
-            self.slots[slot] = Slot { layers, heard, muted, solo, ..Slot::holding(audio, bars * bar, bars as u32) };
+            let numbers = self.numbers(heard);
+            let new = Slot::holding(audio, bars * bar, bars as u32);
+            self.slots[slot] = Slot { layers, heard, muted, solo, audio: numbers, ..new };
             self.invalidate_slot(slot);
         }
         let old = self.click_clock();
@@ -177,7 +182,7 @@ impl Looper {
         };
         if let Some(why) = why {
             sink.event(LoopEvent::Refused { slot: Some(slot), why });
-            return sink.exported(Exported::new(slot, into, 0, 0, 0, 0));
+            return sink.exported(Exported::refused(slot, into));
         }
         let (from, frames) = range(&self.slots[slot]);
         self.export = Some(Export { slot, from, into, frames, done: 0 });
@@ -207,7 +212,16 @@ impl Looper {
             && let Some(e) = self.export.take()
         {
             let (s, revision) = (&self.slots[e.slot], self.state.slot_revision[e.slot].load(Relaxed));
-            sink.exported(Exported::new(e.slot, e.into, e.frames, s.len, s.heard, revision));
+            sink.exported(Exported {
+                slot: e.slot,
+                audio: e.into,
+                from: e.from,
+                frames: e.frames,
+                len: s.len,
+                layers: s.heard,
+                revision,
+                numbers: s.audio,
+            });
         }
     }
 

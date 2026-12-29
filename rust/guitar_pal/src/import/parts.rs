@@ -9,7 +9,7 @@ use dsp::looper::{SLOTS, SONG_PARTS, seam_frames};
 
 use super::stretch::{REACH, stretch};
 use super::{Import, Part, Sheet, WHOLE};
-use crate::loop_control::DEFAULT_NAMES;
+use crate::loop_control::filled_up;
 use crate::song::{self, SavedLoop, Song, err};
 use crate::{Error, Result};
 
@@ -145,6 +145,7 @@ impl Import {
             gain: 1.0,
             muted: false,
             layers: Vec::new(),
+            originals: Vec::new(),
         };
         let song = Song {
             bpm,
@@ -221,8 +222,6 @@ impl Import {
 pub(super) fn slot_names<'a>(parts: impl Iterator<Item = &'a str>) -> [String; SLOTS] {
     let mut names: Vec<String> = Vec::new();
     let free = |names: &[String], n: &str| names.iter().all(|x| x.to_lowercase() != n.to_lowercase());
-    let spare = (1..=SLOTS).map(|k| format!("Loop {k}"));
-    let rest: Vec<String> = DEFAULT_NAMES.iter().map(|n| n.to_string()).chain(spare).collect();
     for part in parts.take(SLOTS) {
         // A second "Bridge 2" is "Bridge 3", not "Bridge 2 2".
         let base = part.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
@@ -230,10 +229,5 @@ pub(super) fn slot_names<'a>(parts: impl Iterator<Item = &'a str>) -> [String; S
         let numbered = (1..).map(|k| if k == 1 { part.to_string() } else { format!("{base} {k}") });
         names.extend(numbered.into_iter().find(|n| free(&names, n)));
     }
-    for name in rest {
-        if names.len() < SLOTS && free(&names, &name) {
-            names.push(name);
-        }
-    }
-    std::array::from_fn(|i| names[i].clone())
+    filled_up(names)
 }

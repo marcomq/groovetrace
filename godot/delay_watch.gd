@@ -39,5 +39,7 @@ func update(route: String, ms: float, delta: float) -> bool:
 	moved = off
 	if moved:
 		_alarms[route] = ms
+	else:
+		_alarms.erase(route)
 	_for_s = 0.0
 	return true

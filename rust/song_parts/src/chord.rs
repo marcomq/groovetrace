@@ -175,6 +175,13 @@ fn template(root: usize, quality: Quality) -> [f32; 12] {
     t.map(|x| x / norm)
 }
 
+/// How well a chord fits `chroma`, 0-1: the cosine similarity with the chroma its notes would give.
+pub fn similarity(chroma: &[f32; 12], root: usize, quality: Quality) -> f32 {
+    let norm = chroma.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let dot: f32 = template(root, quality).iter().zip(chroma).map(|(t, c)| t * c).sum();
+    if norm > 0.0 { dot / norm } else { 0.0 }
+}
+
 /// The chord that fits `chroma` best and its score, about 0..1 (cosine similarity with the chroma the chord's
 /// notes would give); `None` for an empty chroma.
 pub fn best_chord(chroma: &[f32; 12], bass: &[f32; 12]) -> Option<(Chord, f32)> {

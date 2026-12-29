@@ -20,6 +20,7 @@ const DEFAULTS := {
 	"mic_source": "builtin",
 	"endless": false,
 	"fade_out": false,
+	"bass": false,
 	"pedal_record": KEY_PAGEDOWN,
 	"pedal_play": KEY_PAGEUP,
 	"pedal_next": KEY_RIGHT,

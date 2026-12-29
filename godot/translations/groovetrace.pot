@@ -6,6 +6,54 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: dial.gd
+msgid "Am"
+msgstr ""
+
+#: dial.gd
+msgid "Em"
+msgstr ""
+
+#: dial.gd
+msgid "Bm"
+msgstr ""
+
+#: dial.gd
+msgid "F♯m"
+msgstr ""
+
+#: dial.gd
+msgid "C♯m"
+msgstr ""
+
+#: dial.gd
+msgid "G♯m"
+msgstr ""
+
+#: dial.gd
+msgid "D♯m"
+msgstr ""
+
+#: dial.gd
+msgid "B♭m"
+msgstr ""
+
+#: dial.gd
+msgid "Fm"
+msgstr ""
+
+#: dial.gd
+msgid "Cm"
+msgstr ""
+
+#: dial.gd
+msgid "Gm"
+msgstr ""
+
+#: dial.gd
+msgid "Dm"
+msgstr ""
+
 #: dial.gd metronome.gd part_menu.gd settings_menu.gd
 #, c-format
 msgid "%d BPM"
@@ -155,7 +203,7 @@ msgstr ""
 msgid "The take is gone."
 msgstr ""
 
-#: fine_cut.gd main.gd
+#: fine_cut.gd main.gd parts.gd
 #, c-format
 msgid "%d bar"
 msgid_plural "%d bars"
@@ -165,6 +213,38 @@ msgstr[1] ""
 #: fine_cut.gd
 #, c-format
 msgid "%.2f s to %.2f s: %s, %.1f BPM"
+msgstr ""
+
+#: fretboard.gd
+msgid "Key: auto"
+msgstr ""
+
+#: fretboard.gd
+msgid "Guitar or bass"
+msgstr ""
+
+#: fretboard.gd
+msgid "Bass"
+msgstr ""
+
+#: fretboard.gd
+msgid "Guitar"
+msgstr ""
+
+#: fretboard.gd
+msgid "The key is not sure yet: choose one above"
+msgstr ""
+
+#: fretboard.gd
+msgid "Root"
+msgstr ""
+
+#: fretboard.gd
+msgid "Third"
+msgstr ""
+
+#: fretboard.gd
+msgid "Fifth"
 msgstr ""
 
 #: import_dialog.gd
@@ -365,6 +445,31 @@ msgstr ""
 msgid "the arrangement can't be written: %s"
 msgstr ""
 
+#: licenses_dialog.gd settings_menu.gd
+msgid "Licenses"
+msgstr ""
+
+#: licenses_dialog.gd settings_menu.gd song_menu.gd
+msgid "Done"
+msgstr ""
+
+#: licenses_dialog.gd
+msgid "Godot Engine"
+msgstr ""
+
+#: licenses_dialog.gd
+msgid "Godot Engine: third-party components"
+msgstr ""
+
+#: licenses_dialog.gd
+#, c-format
+msgid "Godot Engine: %s"
+msgstr ""
+
+#: licenses_dialog.gd
+msgid "  License: "
+msgstr ""
+
 #: main.gd
 msgid "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
 msgstr ""
@@ -496,11 +601,31 @@ msgid "Settings"
 msgstr ""
 
 #: main.gd
-msgid "EFFECTS  ▸"
+msgid "EFFECTS"
+msgstr ""
+
+#: main.gd
+msgid "FRETBOARD"
 msgstr ""
 
 #: main.gd
 msgid "EFFECTS  ▾"
+msgstr ""
+
+#: main.gd
+msgid "EFFECTS  ▸"
+msgstr ""
+
+#: main.gd
+msgid "FRETBOARD  ▾"
+msgstr ""
+
+#: main.gd
+msgid "FRETBOARD  ▸"
+msgstr ""
+
+#: main.gd
+msgid "No room for the fretboard: close the metronome or the effects."
 msgstr ""
 
 #: main.gd
@@ -679,7 +804,7 @@ msgid "Heard nothing. Tap ● and play again."
 msgstr ""
 
 #: main.gd
-msgid "All 8 parts are full: hold a part and delete it."
+msgid "All 16 parts are full: hold a part and delete it."
 msgstr ""
 
 #: main.gd
@@ -892,7 +1017,7 @@ msgstr ""
 
 #: parts.gd
 #, c-format
-msgid "%s   %d bars"
+msgid "%s\n%d / %d"
 msgstr ""
 
 #: pedal.gd
@@ -909,10 +1034,6 @@ msgstr ""
 
 #: pedal.gd
 msgid "Layer / Done"
-msgstr ""
-
-#: settings_menu.gd song_menu.gd
-msgid "Done"
 msgstr ""
 
 #: settings_menu.gd
@@ -954,6 +1075,14 @@ msgstr ""
 
 #: settings_menu.gd
 msgid "Delete all parts"
+msgstr ""
+
+#: settings_menu.gd
+msgid "Show the welcome tips"
+msgstr ""
+
+#: settings_menu.gd
+msgid "Privacy policy"
 msgstr ""
 
 #: settings_menu.gd

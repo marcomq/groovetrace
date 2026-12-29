@@ -15,6 +15,16 @@ An Android and macOS guitar looper with reverb, echo and a display for notes, ch
 
 No account or network is required.
 
+### The key in the circle of fifths
+
+The circle of fifths shows the key of the parts as a pair: the major key in orange and its relative minor in turquoise,
+which have the same notes. The likelier one is stronger, and both are alike when it stays open. It appears a few seconds
+after a part is recorded and follows the part that plays. While the key is unsure, the bar number is there instead.
+
+A tap on the circle, or **FRETBOARD** at the bottom, shows where the notes of that key lie on the guitar or the bass, with
+the root, third and fifth in colour. It follows the parts, or stays on a key chosen by hand. It needs free space above the
+controls: close the metronome or the effects if it does not appear.
+
 ### When the guitar itself is heard
 
 The loops are always heard, with their reverb and echo. The microphone is heard only with **Hear the guitar live
@@ -67,13 +77,14 @@ The looper (`dsp::looper`) always keeps the last minutes in its ring; a tap on *
 ./build.sh godot     # macOS: builds the extension and starts the app
 ./build.sh desktop   # packs the app for this computer in build/: macOS arm64, Linux or Windows x86_64 (Git Bash)
 ./build.sh install   # Android arm64: builds the APK and installs it over adb
+./build.sh bundle    # the signed app bundle for Google Play, build/groovetrace.aab
 ./build.sh log       # Android logcat of the app
 ```
 
 Own recordings: `cd rust && cargo run --release -p dsp --example render -- in.wav out.wav --reverb_mix 0.4 --room 0.7`
 (knobs: `dsp::params::KNOBS`).
 
-Needs Godot 4.7, its export templates for `desktop` and `install`, and for Android cargo-ndk and the NDK
+Needs Godot 4.7, its export templates and [cargo-about](https://github.com/EmbarkStudios/cargo-about) for `desktop` and `install`, and for Android cargo-ndk and the NDK
 (`ANDROID_NDK_HOME`). Linux also needs `libasound2-dev`.
 
 ### Releases
@@ -82,6 +93,9 @@ The GitHub workflow **Release** builds the Android, Linux, Windows and macOS app
 as artifacts of the run; a tag `v<version>` that matches `rust/Cargo.toml` publishes them as a release. It also
 checks that the extension compiles for iOS; there is no iOS app yet. The APK is signed with the repository secrets
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_ALIAS` and `ANDROID_KEYSTORE_PASSWORD`.
+
+The run also keeps the artifact `google-play`: the app bundle (`.aab`) to upload in the Play Console. Google Play takes
+each version only once, so raise the version in `rust/Cargo.toml` before the next upload.
 
 The macOS app is not notarized. After unpacking a download, run
 `xattr -dr com.apple.quarantine "GrooveTrace.app"` once. On Linux and Windows, keep the library next to the program.
@@ -110,7 +124,7 @@ After a strum, notes wait 64 ms and chords 256 ms, until their frame holds only 
 
 ## Looper
 
-Up to eight named parts share a bar grid. The first automatic recording establishes the tempo.
+Up to 16 named parts share a bar grid. The first automatic recording establishes the tempo.
 The time signature is chosen in the settings or in the metronome. A new part always takes the tempo of the parts there are;
 to play them all faster, slower, higher or lower, see [Tempo and pitch](#tempo-and-pitch).
 **Done** automatically cuts the take and starts playback. **Edit**, or holding a part, has
@@ -153,8 +167,10 @@ delay if it isn't known; without it, layers from Bluetooth headphones come late.
 **Edit** has a tempo and, below it, −12 to +12 semitones. One button applies both, to all parts at once:
 **Play all parts at 96 BPM, +2 semitones**. The tempo goes from half to double the one the parts were recorded at;
 **Edit** and the metronome say which tempos all parts can reach.
-Changing one leaves the other as it is, and layers stay apart. As long as the app stays open, every change is made from
-the original recording, so changing often costs no quality and going back brings the original back. Undo starts anew.
+Changing one leaves the other as it is, and layers stay apart. Every change is made from the original recording, so
+changing often costs no quality and going back brings the original back. Songs keep it too, beside the part as it plays
+now (`2 Verse recorded.wav`). Trims, cuts, undo and layers keep it; a layer has its own, at the tempo it was played at.
+What was done before a change can't be undone after it.
 The further from the original pitch, the less it sounds like a real guitar.
 
 ### Sound delay
@@ -253,7 +269,7 @@ a tap renames it, renames all that sound like it, or joins it with the next. The
 and used like recorded parts:
 
 - **As one song** makes a single loop of everything.
-- **As parts** makes a loop of every different section and an arrangement of their order, up to eight parts
+- **As parts** makes a loop of every different section and an arrangement of their order, up to 16 parts
   of any length. When there are more, neighbouring sections that come only once are joined; the dialog says
   why when a song still doesn't fit.
 
@@ -276,6 +292,12 @@ recording a part again or over it. The set itself is not changed. It needs neith
 a remote script. The set must have one tempo all the way. If the song doesn't begin at the start of the arrangement,
 `--at` says at which second. The locators follow the recording, not the bar lines of the Live Set. A recording that
 is itself a clip in the arrangement is refused when it is warped to another tempo; export the song from Live first.
+
+`song_parts "My Song.mp3" --beat` lists up to five possible tempos, the most likely first, with a score and the likely
+meters of each; `--json` gives the same to other programs. The app finds the tempo of a take with the same code.
+
+`--key` names the key as a major key and its relative minor, which have the same notes, and which of the two is more
+likely; where the key changes, a new line begins.
 
 ## Translations
 

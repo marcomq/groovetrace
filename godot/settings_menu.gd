@@ -22,6 +22,9 @@ signal mic_chosen(source: String)
 signal delete_all
 signal measure_delay
 signal restore_defaults
+signal show_intro
+signal show_privacy_policy
+signal show_licenses
 
 
 func setup(settings: Dictionary) -> void:
@@ -60,6 +63,14 @@ func setup(settings: Dictionary) -> void:
 	Ui.button(box, "Delete all parts", func() -> void:
 		hide()
 		delete_all.emit(), Vector2(0, 72))
+	Ui.gap(box)
+	Ui.button(box, "Show the welcome tips", func() -> void:
+		hide()
+		show_intro.emit(), Vector2(0, 72))
+	Ui.button(box, "Privacy policy", func() -> void: show_privacy_policy.emit(), Vector2(0, 72))
+	Ui.button(box, "Licenses", func() -> void:
+		hide()
+		show_licenses.emit(), Vector2(0, 72))
 
 
 func open() -> void:

@@ -36,9 +36,9 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	await _start()
-	var parts: Array[Callable] = [_live_guitar, _faders, _tuner, _metronome, _auto_metronome, _first_part, _trim, _fine_cut, _delete_undo_retake, _layers,
+	var parts: Array[Callable] = [_live_guitar, _faders, _tuner, _metronome, _auto_metronome, _fretboard, _first_part, _trim, _fine_cut, _delete_undo_retake, _layers,
 			_names, _next_part, _part_menu, _edit_cut_and_tempo, _order, _songs, _import, _playing_settings, _pedal, _restart, _take_settings,
-			_latency, _mics, _defaults]
+			_latency, _mics, _defaults, _about]
 	var names := parts.map(func(part: Callable) -> String: return part.get_method().trim_prefix("_"))
 	var only := Array(OS.get_environment("ONLY").split(",", false)).map(
 		func(name: String) -> String: return name.strip_edges().trim_prefix("_"))
@@ -535,6 +535,47 @@ func _brightness(sound: PackedFloat32Array) -> float:
 	for i in range(1, sound.size()):
 		steps.append(sound[i] - sound[i - 1])
 	return level(steps) / (level(sound) + 1e-9)
+
+
+## The key of what was played, in the circle of fifths and on the fretboard, which a tap on the circle opens.
+func _fretboard() -> void:
+	var neck: Control = app._fretboard
+	var open := func() -> bool: return neck.visible
+	await press(button(app, "FRETBOARD  ▸"), "FRETBOARD", open)
+	check(neck._key == -1 and neck._major.disabled, "no key without a part")
+	await _pick_key("D♭ / B♭m")
+	check(neck._major.text == "D♭ major" and not neck._is_minor, "a key chosen by hand: " + neck._major.text)
+	await press(neck._minor, "minor", func() -> bool: return neck._is_minor)
+	await press(neck._major, "major", func() -> bool: return not neck._is_minor)
+	await press(neck._instrument, "Guitar/Bass", func() -> bool: return app._settings.bass)
+	await press(neck._instrument, "Guitar/Bass", func() -> bool: return not app._settings.bass)
+	await _pick_key("Key: auto")
+	await press(button(app, "FRETBOARD  ▾"), "FRETBOARD", func() -> bool: return not neck.visible)
+
+	await _record(times(strummed([G, D, G, C], BPM), 3.1))
+	check(await until(func() -> bool: return app._dial.key_of(app._loop) == 1, 10.0), "G D G C is in G: %s" % app._loop.key)
+	await _tap_wheel()
+	check(neck.visible and neck._key == 1 and not neck._is_minor, "a tap on the circle shows G major: %s" % neck._key)
+	check(app._dial._wheel.is_finite() and not app._dial.pedal.get_global_rect().intersects(neck.get_global_rect()),
+		"the circle and the pedal stay in view")
+	await _tap_wheel()
+	check(not neck.visible, "another tap closes it")
+	await _stop()
+	await _delete_all()
+
+
+func _pick_key(text: String) -> void:
+	var menu: PopupMenu = app._fretboard._keys.get_popup()
+	await press(app._fretboard._keys, "Key", func() -> bool: return menu.visible)
+	await _choose(menu, text)
+
+
+func _tap_wheel() -> void:
+	await frames(3)
+	var wheel: Vector2 = app._dial._wheel
+	if check(wheel.is_finite(), "the circle of fifths is there"):
+		await _touch(app._dial, wheel / app._dial.size, 0.0)
+	await frames(3)
 
 
 # --- Parts ------------------------------------------------------------------------------------------------
@@ -1190,15 +1231,16 @@ func _playing_settings() -> void:
 	await _settings_close()
 
 
-## With the metronome open and all 8 parts there is nothing to scroll.
+## With the metronome open and all 16 parts there is nothing to scroll.
 func _fits_with_all_parts() -> void:
 	var buttons: Array = app._parts._part_buttons
 	var there := buttons.filter(func(b: Button) -> bool: return b.visible).size()
-	var missing: float = (buttons.size() - there) / 2 * (buttons[0].size.y + 8.0)
+	var rows := func(count: int) -> int: return ceili(count / float(app._parts.columns))
+	var missing: float = (rows.call(buttons.size()) - rows.call(there)) * (buttons[0].size.y + 8.0)
 	var need: float = app._pedal_body.get_combined_minimum_size().y + missing
 	var room: float = 1280.0 - 2 * app.PEDAL_PAD - app.PEDAL_MARGIN - 40
 	check(need <= room, "all of it fits on the screen: %d of %d" % [need, room])
-	print("height with 8 parts and metronome: %d of %d" % [need, room])
+	print("height with 16 parts and metronome: %d of %d" % [need, room])
 
 
 ## All parts at another tempo, and back at the one they were recorded at.
@@ -1569,3 +1611,22 @@ func _defaults() -> void:
 	await _settings_close()
 	await fade_away()
 	check(level(await hear(2.0, _verse.slice(0, 2 * RATE))) < QUIET, "the guitar is silent again")
+
+
+## The welcome tips again, the privacy policy and the licenses.
+func _about() -> void:
+	var menu: AcceptDialog = app._settings_menu
+	await _settings_open()
+	await press(button(menu, "Show the welcome tips"), "Show the welcome tips", _shown(app._intro))
+	await press(app._intro.get_ok_button(), "Welcome tips: Start", _shown(app._intro, false))
+	# Heard here, not by the browser.
+	var opened := []
+	for connection in menu.show_privacy_policy.get_connections():
+		menu.show_privacy_policy.disconnect(connection.callable)
+	menu.show_privacy_policy.connect(func() -> void: opened.append(true))
+	await _settings_open()
+	await press(button(menu, "Privacy policy"), "Privacy policy", func() -> bool: return not opened.is_empty())
+	await press(button(menu, "Licenses"), "Licenses", _shown(app._licenses))
+	var first: Node = app._licenses._list.get_child(0)
+	await press(first.get_child(0), "Licenses: unfold", func() -> bool: return first.get_child_count() == 2)
+	await press(app._licenses.get_ok_button(), "Licenses: Done", _shown(app._licenses, false))

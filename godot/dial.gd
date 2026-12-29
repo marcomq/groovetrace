@@ -1,10 +1,12 @@
 extends Control
 ## A block just above the pedal, beside the flower and never over it: the song as a chain of parts, the note,
 ## chord and tempo with the beats of the bar, and on the right a small circle of fifths (the note sounding, the
-## chord's tones) ringed by the progress of the part playing. When the pedal reaches up to the flower, only the
+## chord's tones, the key of the song) ringed by the progress of the part playing. When the pedal reaches up to the flower, only the
 ## wheel, note, chord and tempo are left, in the corners beside it. What is played comes from `listen`, the rest from main.gd every frame.
 
 const FIFTHS := ["C", "G", "D", "A", "E", "B", "F♯", "D♭", "A♭", "E♭", "B♭", "F"]
+## The relative minor of each.
+const MINORS := ["Am", "Em", "Bm", "F♯m", "C♯m", "G♯m", "D♯m", "B♭m", "Fm", "Cm", "Gm", "Dm"]
 const LETTERS := ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 const QUALITIES := {
 	"": [0, 4, 7], "m": [0, 3, 7], "7": [0, 4, 7, 10], "maj7": [0, 4, 7, 11], "m7": [0, 3, 7, 10],
@@ -12,6 +14,9 @@ const QUALITIES := {
 }
 const CREAM := Color(0.95, 0.93, 0.85)
 const IN_TUNE := Color(0.45, 0.95, 0.55)
+const MAJOR_KEY := Color(1.0, 0.72, 0.25)
+const MINOR_KEY := Color(0.35, 0.8, 0.85)
+const DARK := Color(0.08, 0.08, 0.08)
 const MARGIN := 24.0
 const WHEEL_R := 64.0
 ## From the wheel's centre to the outside of its progress arc.
@@ -39,6 +44,11 @@ var loop: Dictionary = {}
 var song: Array = []
 var song_at := -1
 
+## The wheel was tapped.
+signal wheel_tapped
+
+## The middle of the wheel as drawn last; `INF` while there is none.
+var _wheel := Vector2.INF
 var _chord_pcs: Array = []
 var _chord_root := -1
 var _last_note := ""
@@ -57,6 +67,16 @@ func listen(guitar: Node) -> void:
 		bpm = tempo
 		pulse = 1.0)
 	guitar.beat_off.connect(func() -> void: bpm = 0.0)
+
+
+## Only the wheel takes a finger; the rest lets it through.
+func _has_point(at: Vector2) -> bool:
+	return at.distance_to(_wheel) <= WHEEL_OUT
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		wheel_tapped.emit()
 
 
 func _process(delta: float) -> void:
@@ -79,6 +99,7 @@ func _set_chord(name: String) -> void:
 
 
 func _draw() -> void:
+	_wheel = Vector2.INF
 	var font := ThemeDB.fallback_font
 	var bottom := (pedal.get_global_rect().position.y if pedal else size.y) - 10.0
 	var y := bottom - HEIGHT
@@ -180,8 +201,9 @@ func _draw_beats(box: Rect2) -> void:
 
 
 ## The circle of fifths, C at the top, on a dark disc; around it the part's progress with a tick per bar line,
-## in the middle which bar it is in.
+## in the middle the key of the song, or while that is unsure which bar it is in.
 func _draw_wheel(font: Font, c: Vector2) -> void:
+	_wheel = c
 	draw_circle(c, WHEEL_R + 18.0, Color(0, 0, 0, 0.45))
 	var bars: int = loop.get("bars", 0)
 	if loop.get("playing", -1) >= 0 and bars > 0:
@@ -192,13 +214,15 @@ func _draw_wheel(font: Font, c: Vector2) -> void:
 		for b in bars:
 			var d := Vector2.from_angle(start + TAU * b / bars)
 			draw_line(c + d * (arc_r - 6.0), c + d * (arc_r + 6.0), Color(CREAM, 0.6), 2.0)
-		var label := "%d/%d" % [loop.get("bar", 0) + 1, bars]
-		_centered(font, c, label, 20, Color(CREAM, 0.8))
+		if key_of(loop) < 0:
+			var label := "%d/%d" % [loop.get("bar", 0) + 1, bars]
+			_centered(font, c, label, 20, Color(CREAM, 0.8))
+	_draw_key(font, c)
 
 	for i in 12:
 		var pc := (i * 7) % 12
 		var p := c + Vector2.from_angle(-PI * 0.5 + TAU * i / 12.0) * WHEEL_R
-		var col := Color(CREAM, 0.45)
+		var col := DARK if key_of(loop) >= 0 and i in [key_of(loop), (key_of(loop) + 3) % 12] else Color(CREAM, 0.45)
 		if pc in _chord_pcs:
 			draw_circle(p, 15.0, tint.darkened(0.1) if pc == _chord_root else Color(0, 0, 0, 0.6))
 			draw_arc(p, 15.0, 0.0, TAU, 24, tint.lightened(0.4), 2.0, true)
@@ -206,8 +230,34 @@ func _draw_wheel(font: Font, c: Vector2) -> void:
 		if pc == note_pc:
 			draw_circle(p, 17.0, CREAM)
 			draw_arc(p, 17.0, 0.0, TAU, 24, IN_TUNE if absf(cents) <= 5.0 else tint, 3.0, true)
-			col = Color(0.08, 0.08, 0.08)
+			col = DARK
 		_centered(font, p, FIFTHS[i], 20, col)
+
+
+## Where the major key in `state` (`GuitarNode.loop_state`) is on the wheel, -1 while the key is unsure.
+static func key_of(state: Dictionary) -> int:
+	var pc: int = state.get("key", -1)
+	return pc * 7 % 12 if pc >= 0 else -1
+
+
+## How strongly to show the song's key as a major and as a minor one, 0..1: alike while either may be meant.
+func _key_strengths() -> Vector2:
+	var minor: float = loop.get("key_minor", 0.5)
+	if minor < 0.4:
+		return Vector2(1.0, 0.0)
+	return Vector2(0.0, 1.0) if minor > 0.6 else Vector2(0.7, 0.7)
+
+
+## The major key and its relative minor, which have the same notes: the likelier one is stronger.
+func _draw_key(font: Font, c: Vector2) -> void:
+	var key := key_of(loop)
+	if key < 0:
+		return
+	var strong := _key_strengths()
+	for k in [[key, strong.x, MAJOR_KEY, FIFTHS[key], -11.0], [(key + 3) % 12, strong.y, MINOR_KEY, MINORS[key], 13.0]]:
+		var mid: float = -PI * 0.5 + TAU * k[0] / 12.0
+		draw_arc(c, WHEEL_R, mid - 0.25, mid + 0.25, 24, Color(k[2], lerpf(0.45, 0.95, k[1])), 34.0, true)
+		_centered(font, c + Vector2(0.0, k[4]), k[3], roundi(lerpf(16.0, 24.0, k[1])), Color(k[2], lerpf(0.6, 1.0, k[1])))
 
 
 ## How far the part playing has got: 0 at its first beat .. 1 at its end.

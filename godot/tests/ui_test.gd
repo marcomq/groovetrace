@@ -145,6 +145,10 @@ func _delay_watch() -> void:
 	_check(not asks.call(watch, 200.0), "the delay was the same: the report is not believed again")
 	watch.on_measured("Headset", 25.0, 0.0)
 	_check(not asks.call(watch, 200.0), "nor after another measurement")
+	watch = measured_at.call(150.0)
+	_check(asks.call(watch, 210.0) and not asks.call(watch, 150.0), "it is back where it was")
+	watch.on_measured("Headset", 150.0, 0.0)
+	_check(asks.call(watch, 210.0), "measured again there, it is still believed")
 
 
 func _import_dialog() -> void:
@@ -152,7 +156,7 @@ func _import_dialog() -> void:
 	dialog.setup(_guitar)
 	root.add_child(dialog)
 	var open := func() -> void: dialog.open("Tune", SONG.duplicate(true))
-	_guitar.problem = "There are 11 different parts; the looper holds 8. Join some, or give them the same name."
+	_guitar.problem = "There are 19 different parts; the looper holds 16. Join some, or give them the same name."
 	await _fits("Import, not as parts", dialog, open)
 	_check(_button(dialog, "As parts").disabled, "As parts is off when the song has a problem")
 	_guitar.problem = ""
@@ -247,7 +251,7 @@ func _layers_dialog() -> void:
 
 func _song_menu() -> void:
 	var song := preload("res://song.gd").new()
-	for slot in 8:
+	for slot in 16:
 		song.add(slot)
 	var menu: AcceptDialog = preload("res://song_menu.gd").new()
 	menu.setup(song, func(slot: int) -> String: return "Part %d" % slot)
@@ -290,6 +294,9 @@ func _other_dialogs() -> void:
 	await _press(settings, settings.open, "Delete all parts", settings.delete_all, [])
 	await _press(settings, settings.open, "Measure …", settings.measure_delay, [])
 	await _press(settings, settings.open, "Restore defaults", settings.restore_defaults, [])
+	await _press(settings, settings.open, "Show the welcome tips", settings.show_intro, [])
+	await _press(settings, settings.open, "Privacy policy", settings.show_privacy_policy, [])
+	await _press(settings, settings.open, "Licenses", settings.show_licenses, [])
 	_one_key_at_a_time(settings)
 	settings.free()
 
@@ -299,6 +306,16 @@ func _other_dialogs() -> void:
 	await _fits("Intro", intro, intro.open)
 	await _press(intro, intro.open, "Set sound delay …", intro.set_delay, [])
 	intro.free()
+
+	var licenses: AcceptDialog = preload("res://licenses_dialog.gd").new()
+	licenses.setup()
+	root.add_child(licenses)
+	await _fits("Licenses", licenses, licenses.open)
+	var godot: Node = licenses._list.get_child(0)
+	_button(godot, "Godot Engine").pressed.emit()
+	_check(godot.get_child(1).text == Engine.get_license_text(), "a tap unfolds the license")
+	await _fits("Licenses, unfolded", licenses, licenses.open)
+	licenses.free()
 
 	var latency: AcceptDialog = preload("res://latency_dialog.gd").new()
 	latency.setup(_guitar)
@@ -356,6 +373,13 @@ func _other_dialogs() -> void:
 	metronome.tap(20500)
 	_check(_guitar.calls == [["metronome", false], ["auto", true]] and not metronome._by_ear,
 		"tapping ends it: %s" % [_guitar.calls])
+	metronome.hide()
+	metronome._clicks = false
+	_guitar.calls.clear()
+	metronome.on_groove(96.2, 3, true)
+	metronome.refresh({"slot_bars": [0], "running": false, "bpm": 96.2, "click_bpm": 96.2, "beats_per_bar": 3, "strikes": 0},
+		{"beats_per_bar": 3, "bpm": 96.2}, false, false, false, 0.1)
+	_check(_guitar.calls == [["metronome", false]], "a click that joins in too late is turned off: %s" % [_guitar.calls])
 	metronome.show()
 	var loop := {"slot_bars": [4], "running": false, "bpm": 120.0, "click_bpm": 120.0, "beats_per_bar": 4, "strikes": 0}
 	for wanted in [[250, true, "Parts: 60 to 240 BPM"], [240, false, "Play the parts at 240 BPM"]]:
@@ -607,6 +631,20 @@ func _looper_buttons() -> void:
 	main._show_buttons()
 	_check(_button(pedal, "■ Stop") != null, "a part fading out can be stopped")
 	_check(_button(pedal, "✕ Delete") == null, "a part fading out is not there to delete")
+	main._parts.refresh({"slot_bars": PackedInt32Array([1, 16])}, ["Verse", "A part with quite a long name"], 0.0)
+	_check(main._parts._part_buttons[0].text == "Verse\n1 bar", "a part shows its length: %s" % main._parts._part_buttons[0].text)
+	var full := PackedInt32Array()
+	full.resize(16)
+	full.fill(16)
+	var names := PackedStringArray()
+	for i in 16:
+		names.append("A part with a long name %d" % i)
+	main._parts.refresh({"slot_bars": full}, names, 0.0)
+	await process_frame
+	await process_frame
+	_check(pedal.size.x <= SCREEN.x - 124, "16 parts of long names fit the pedal: %s" % pedal.size.x)
+	var last: Button = main._parts._part_buttons[15]
+	_check(last.visible and last.position.y == 3 * (last.size.y + 8), "16 parts are 4 rows: %s" % last.position)
 	pedal.free()
 	for unused in main.get_property_list():
 		var value: Variant = main.get(unused.name) if unused.usage & PROPERTY_USAGE_SCRIPT_VARIABLE else null

@@ -144,6 +144,8 @@ func _end_auto() -> void:
 ## What the engine hears: a guess, or with `done` what its click joined in with.
 func on_groove(bpm: float, beats_per_bar: int, done: bool) -> void:
 	if _auto == Auto.OFF:
+		# Given up too late: the click has joined in, and `refresh` turns it off if nobody wants it.
+		_clicks = _clicks or done
 		return
 	var says := tr("Sounds like %d BPM, %d/4: keep playing") % [roundi(bpm), beats_per_bar]
 	if done:

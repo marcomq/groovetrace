@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 
+use dsp::looper::SLOTS;
+
 use super::*;
 use crate::song;
 
@@ -41,9 +43,9 @@ fn every_different_part_gets_one_slot() {
 #[test]
 fn says_why_a_song_can_not_become_parts() {
     let problem = |s: &Sheet| s.parts_problem().unwrap_or_default();
-    let names: Vec<String> = (0..9).map(|i| format!("P{i}")).collect();
+    let names: Vec<String> = (0..=SLOTS).map(|i| format!("P{i}")).collect();
     let many: Vec<(&str, u32)> = names.iter().map(|n| (n.as_str(), 4)).collect();
-    assert!(problem(&sheet(&many)).contains("9 different parts"));
+    assert!(problem(&sheet(&many)).contains("17 different parts"));
     let long: Vec<(&str, u32)> = (0..70).map(|i| (["Verse", "Chorus"][i % 2], 4)).collect();
     assert!(problem(&sheet(&long)).contains("70 sections"));
     assert_eq!(problem(&sheet(&[("Verse", 100)])), "", "a part may be long");
@@ -57,7 +59,8 @@ fn says_why_a_song_can_not_become_parts() {
 
 #[test]
 fn a_song_of_too_many_parts_has_its_single_ones_joined() {
-    let mut song = sheet(&[
+    let more: Vec<String> = (9..=SLOTS).map(|i| format!("P{i}")).collect();
+    let mut sections = vec![
         ("Intro", 4),
         ("Verse", 8),
         ("Chorus", 8),
@@ -69,14 +72,16 @@ fn a_song_of_too_many_parts_has_its_single_ones_joined() {
         ("Chorus", 8),
         ("Bridge 5", 24),
         ("Outro", 4),
-    ]);
-    let end = song.sections[10].end_s;
+    ];
+    sections.extend(more.iter().map(|n| (n.as_str(), 16)));
+    let mut song = sheet(&sections);
+    let end = song.sections.last().unwrap().end_s;
     assert!(song.plan().is_err());
     song.join_until_it_fits();
     let shown: Vec<_> = song.sections.iter().map(|s| (s.name.as_str(), s.bars)).collect();
     assert_eq!(shown[3..6], [("Bridge", 8), ("Bridge 2", 8), ("Verse", 8)]);
-    assert_eq!((shown.len(), song.plan().unwrap().slots.len()), (10, 8));
-    assert_eq!(song.sections[9].end_s, end);
+    assert_eq!((shown.len(), song.plan().unwrap().slots.len()), (SLOTS + 2, SLOTS));
+    assert_eq!(song.sections.last().unwrap().end_s, end);
 }
 
 #[test]

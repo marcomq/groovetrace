@@ -434,11 +434,13 @@ impl GuitarNode {
     /// (bars per slot, 0 = empty), slot_gain (volume per slot), slot_layers (layers heard per slot),
     /// slot_muted / slot_solo (bits per slot: 1 the loop, 2 its first layer, ...), semitones (from the recorded pitch),
     /// strikes to the metronome so far; the last one is strike_ms after (below 0: before) its strike_beat, or the eighth
-    /// after that beat if strike_offbeat.
+    /// after that beat if strike_offbeat. key: pitch class of the song's major key, -1 while unsure; key_minor: how much
+    /// speaks for its relative minor, 0-1.
     #[func]
     fn loop_state(&self) -> VarDictionary {
         let st = self.guitar.as_ref().map(Guitar::loop_state).unwrap_or_default();
         let slot = |s: Option<usize>| s.map_or(-1, |s| s as i64);
+        let key = self.guitar.as_ref().and_then(Guitar::key);
         let slot_bars: PackedInt32Array = st.slot_bars.iter().map(|&b| b as i32).collect();
         let slot_gain = PackedFloat32Array::from(st.slot_gain);
         let numbers = |of: &[u32]| of.iter().map(|&n| n as i32).collect::<PackedInt32Array>();
@@ -471,6 +473,8 @@ impl GuitarNode {
             "strike_beat" => st.strike_beat as i64,
             "strike_offbeat" => st.strike_offbeat,
             "strike_ms" => st.strike_ms as f64,
+            "key" => slot(key.as_ref().map(|k| k.tonic)),
+            "key_minor" => key.map_or(0.5, |k| k.minor_share) as f64,
         }
     }
 

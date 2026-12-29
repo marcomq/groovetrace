@@ -1,5 +1,7 @@
 //! What the slots hold: emptying them, and the one step back that `Undo` can take.
 
+use std::sync::atomic::Ordering::Release;
+
 use super::*;
 
 impl Looper {
@@ -184,8 +186,22 @@ impl Looper {
         }
     }
 
+    /// The number of a new audio, for `LoopState::slot_audio`.
+    pub(super) fn number(&mut self) -> u64 {
+        self.numbered += 1;
+        self.numbered
+    }
+
+    /// The same for a loop and the `layers` over it.
+    pub(super) fn numbers(&mut self, layers: usize) -> [u64; TRACKS] {
+        std::array::from_fn(|i| if i <= layers { self.number() } else { 0 })
+    }
+
     pub(super) fn invalidate_slot(&self, slot: usize) {
-        self.state.slot_revision[slot].fetch_add(1, Relaxed);
+        for (shown, audio) in self.state.slot_audio[slot].iter().zip(self.slots[slot].audio) {
+            shown.store(audio, Relaxed);
+        }
+        self.state.slot_revision[slot].fetch_add(1, Release);
     }
 
     /// Whether `slot` holds a loop that is not about to be cleared.

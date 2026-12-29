@@ -23,11 +23,17 @@ func setup(song: Song, name_of: Callable) -> void:
 	ok_button_text = "Done"
 	var box := Ui.column(self, 14)
 	Ui.dialog_label(box, "Tap: more often (×1 … ×4).  Hold: remove.", 20)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 560)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	var list := Ui.column(scroll, 14)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_entries = HFlowContainer.new()
-	box.add_child(_entries)
-	Ui.dialog_label(box, "Add:", 20)
+	list.add_child(_entries)
+	Ui.dialog_label(list, "Add:", 20)
 	_add = HFlowContainer.new()
-	box.add_child(_add)
+	list.add_child(_add)
 	for flow in [_entries, _add]:
 		flow.add_theme_constant_override("h_separation", 12)
 		flow.add_theme_constant_override("v_separation", 12)

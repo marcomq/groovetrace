@@ -22,6 +22,7 @@ const Settings = preload("res://settings.gd")
 const Song = preload("res://song.gd")
 const Library = preload("res://library.gd")
 const Parts = preload("res://parts.gd")
+const PRIVACY_URL := "https://github.com/marcomq/groovetrace/blob/main/PRIVACY.md"
 const SLOT_COLORS = Parts.SLOT_COLORS
 ## How long a loop fades out with "Fade out on Stop".
 const FADE_OUT_S := 4.0
@@ -81,6 +82,7 @@ var _song_menu := preload("res://song_menu.gd").new()
 var _songs_menu := preload("res://songs_menu.gd").new()
 var _settings_menu := preload("res://settings_menu.gd").new()
 var _intro := preload("res://intro.gd").new()
+var _licenses := preload("res://licenses_dialog.gd").new()
 var _latency_dialog := preload("res://latency_dialog.gd").new()
 var _tuner := preload("res://tuner_dialog.gd").new()
 var _metronome := preload("res://metronome.gd").new()
@@ -89,6 +91,10 @@ var _exporter := preload("res://exporter.gd").new()
 var _importer := preload("res://importer.gd").new()
 var _pedal := preload("res://pedal.gd").new()
 var _effects := preload("res://effects.gd").new()
+var _fretboard := preload("res://fretboard.gd").new()
+var _fretboard_button: Button
+var _fretboard_open := false
+var _top: Control
 var _edit_button: Button
 var _undo_button: Button
 var _redo_button: Button
@@ -155,6 +161,7 @@ func _process(delta: float) -> void:
 	_metronome.refresh(_loop, _settings, _tuner.visible or _latency_dialog.visible, _is_busy() or _sounds(),
 		_route in _latency, delta)
 	_show_dial(mat, delta)
+	_show_fretboard()
 	_blink = fmod(_blink + delta * 2.0, 1.0)
 	_names_in -= delta
 	if _names_in <= 0.0:
@@ -252,6 +259,7 @@ func _restore_defaults() -> void:
 	_settings.merge(Settings.DEFAULTS, true)
 	guitar.set_buffer_frames(_settings.buffer_frames)
 	_effects.restore_defaults()
+	_fretboard.show_bass(_settings.bass)
 	_settings_menu.refresh()
 	_apply_settings()
 	_save_settings()
@@ -448,7 +456,13 @@ func _build_menus() -> void:
 	_settings_menu.delete_all.connect(func() -> void: _ask("Delete all parts?", "Delete all", _delete_all))
 	_settings_menu.restore_defaults.connect(func() -> void:
 		_ask("Restore all settings and effects to their defaults?\nThe parts stay.", "Restore", _restore_defaults))
+	_settings_menu.show_intro.connect(_intro.open)
+	_settings_menu.show_privacy_policy.connect(OS.shell_open.bind(PRIVACY_URL))
+	_settings_menu.show_licenses.connect(_licenses.open)
 	add_child(_settings_menu)
+
+	_licenses.setup()
+	add_child(_licenses)
 
 	_songs_menu.save_requested.connect(_save_as)
 	_songs_menu.open_requested.connect(_open)
@@ -499,18 +513,24 @@ func _camera_height() -> float:
 ## The device info at the top, and the dial behind everything.
 func _build_top() -> void:
 	var top := Ui.column(self, 5)
+	_top = top
 	var place := func() -> void:
 		top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 24)
 		_camera = _camera_height()
 		top.position.y += _camera
 	place.call()
 	get_viewport().size_changed.connect(place)
+	# A container grows with its labels but does not shrink again by itself.
+	top.minimum_size_changed.connect(func() -> void: top.set_deferred("size", Vector2(top.size.x, 0.0)))
 	_dial.listen(guitar)
 	_dial.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dial.wheel_tapped.connect(_toggle_fretboard)
 	_dial.top = top
 	add_child(_dial)
 	move_child(_dial, top.get_index())
+	_fretboard.setup(_settings.bass)
+	_fretboard.bass_chosen.connect(func(on: bool) -> void: _put("bass", on))
+	add_child(_fretboard)
 	_info = Ui.label(top, "Starting audio…")
 	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_info.add_theme_color_override("font_color", Ui.CREAM)
@@ -575,29 +595,57 @@ func _build_header(parent: Node) -> void:
 	_measure_button.hide()
 
 
-## The faders, folded away under "EFFECTS", with their switch beside it.
+## The faders, folded away under "EFFECTS", with their switch beside it, and the switch of the fretboard.
 func _build_effects(parent: Node) -> void:
 	var header := Ui.row(parent)
-	var fold := Button.new()
-	fold.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(fold)
+	var fold := _build_fold(header, "EFFECTS")
+	fold.size_flags_horizontal = Control.SIZE_FILL
 	_effects.setup(guitar, _knobs)
 	header.add_child(_effects.on_switch)
+	_fretboard_button = _build_fold(header, "FRETBOARD")
+	_fretboard_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fretboard_button.pressed.connect(_toggle_fretboard)
 	_effects.changed.connect(_changed)
 	_effects.hide()
 	parent.add_child(_effects)
+	fold.pressed.connect(func() -> void:
+		_effects.visible = not _effects.visible
+		_at_end = _effects.visible
+		fold.text = "EFFECTS  ▾" if _effects.visible else "EFFECTS  ▸")
+
+
+func _build_fold(parent: Node, title: String) -> Button:
+	var fold := Button.new()
+	fold.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(fold)
 	fold.flat = true
 	fold.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	fold.text = "EFFECTS  ▸"
+	fold.text = title + "  ▸"
 	fold.custom_minimum_size.y = 56
 	for state in ["normal", "hover", "pressed"]:
 		fold.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		fold.add_theme_color_override(state, Ui.GOLD)
-	fold.pressed.connect(func() -> void:
-		_effects.visible = not _effects.visible
-		_at_end = _effects.visible
-		fold.text = "EFFECTS  ▾" if _effects.visible else "EFFECTS  ▸")
+	return fold
+
+
+func _toggle_fretboard() -> void:
+	_fretboard_open = not _fretboard_open
+	_fretboard_button.text = "FRETBOARD  ▾" if _fretboard_open else "FRETBOARD  ▸"
+	_show_fretboard()
+	if _fretboard_open and not _fretboard.visible:
+		_msg.text = "No room for the fretboard: close the metronome or the effects."
+
+
+## Before the flower, below the device info; the dial keeps its place below. Too little room above the pedal: it
+## waits until there is more.
+func _show_fretboard() -> void:
+	_fretboard.position = Vector2(PEDAL_MARGIN, _top.get_global_rect().end.y + 4.0)
+	_fretboard.size = Vector2(size.x - 2 * PEDAL_MARGIN, 0.0)
+	var bottom := _fretboard.position.y + _fretboard.get_combined_minimum_size().y
+	_fretboard.visible = _fretboard_open and bottom <= _dial.pedal.get_global_rect().position.y
+	_dial.top = _fretboard if _fretboard.visible else _top
+	_fretboard.refresh(_loop)
 
 
 func _build_looper(parent: Node) -> void:
@@ -1007,7 +1055,7 @@ func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int,
 		"missed":
 			var reasons := {
 				"silence": "Heard nothing. Tap ● and play again.",
-				"full": "All 8 parts are full: hold a part and delete it.",
+				"full": "All 16 parts are full: hold a part and delete it.",
 				"busy": "Busy right now: please tap again.",
 				"reset": "The parts were replaced meanwhile: tap ● again.",
 			}

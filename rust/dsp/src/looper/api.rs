@@ -1,6 +1,6 @@
 //! What goes into the looper and what comes out of it.
 
-use super::{LAYERS, SLOTS, SONG_PARTS};
+use super::{LAYERS, SLOTS, SONG_PARTS, TRACKS};
 
 /// The layers over one loop, the oldest first and none left out between them.
 pub type Layers = [Option<Box<[f32]>>; LAYERS];
@@ -219,18 +219,22 @@ pub enum LoopEvent {
 #[derive(Debug)]
 pub struct Exported {
     pub slot: usize,
-    audio: Box<[f32]>,
+    pub(super) audio: Box<[f32]>,
+    /// Where the copy begins in what the slot holds.
+    pub from: u64,
     /// Of the loop with its seam; 0: the export was refused.
     pub frames: u64,
     /// Of each layer.
-    len: u64,
-    layers: usize,
+    pub(super) len: u64,
+    pub(super) layers: usize,
     pub revision: u64,
+    /// As in `LoopState::slot_audio`.
+    pub numbers: [u64; TRACKS],
 }
 
 impl Exported {
-    pub(super) fn new(slot: usize, audio: Box<[f32]>, frames: u64, len: u64, layers: usize, revision: u64) -> Self {
-        Self { slot, audio, frames, len, layers, revision }
+    pub(super) fn refused(slot: usize, audio: Box<[f32]>) -> Self {
+        Self { slot, audio, from: 0, frames: 0, len: 0, layers: 0, revision: 0, numbers: [0; TRACKS] }
     }
 
     /// The loop, stereo, with its seam.

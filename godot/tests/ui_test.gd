@@ -80,6 +80,7 @@ func _run() -> void:
 	_scripts_load()
 	_dropouts()
 	_delay_watch()
+	_paint()
 	await _import_dialog()
 	await _part_menu()
 	await _layers_dialog()
@@ -99,6 +100,18 @@ func _scripts_load() -> void:
 		if file.get_extension() == "gd":
 			var script: GDScript = load("res://" + file)
 			_check(script != null and script.can_instantiate(), "%s loads" % file)
+
+
+func _paint() -> void:
+	const Ui = preload("res://ui.gd")
+	var b := Button.new()
+	Ui.paint(b, Ui.PEDAL)
+	var style := b.get_theme_stylebox("normal")
+	Ui.paint(b, Ui.PEDAL)
+	_check(b.get_theme_stylebox("normal") == style, "the same look again costs nothing")
+	Ui.paint(b, Ui.ALARM)
+	_check((b.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Ui.ALARM, "another one is painted")
+	b.free()
 
 
 func _dropouts() -> void:

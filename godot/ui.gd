@@ -51,13 +51,18 @@ static func big(parent: Node, text: String, color: Color, on_press: Callable) ->
 	return b
 
 
-static func paint(b: Button, color: Color, border := Color(0, 0, 0, 0.5)) -> void:
+## Cheap when `b` looks like that already: each new style lays out the whole screen again.
+static func paint(b: Button, color: Color, border := Color(0, 0, 0, 0.5), font := CREAM) -> void:
+	var look := [color, border, font]
+	if b.get_meta("look", []) == look:
+		return
+	b.set_meta("look", look)
 	var style := box(color, 18, border, 3, 10)
 	for state in ["normal", "hover", "pressed", "focus"]:
 		b.add_theme_stylebox_override(state, style)
 	b.add_theme_stylebox_override("disabled", box(color.darkened(0.6), 18, border, 3, 10))
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(state, CREAM)
+		b.add_theme_color_override(state, font)
 	b.add_theme_color_override("font_disabled_color", Color(CREAM, 0.35))
 
 

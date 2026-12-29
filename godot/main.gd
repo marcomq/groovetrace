@@ -139,6 +139,7 @@ func _ready() -> void:
 	guitar.loop_event.connect(_on_loop_event)
 	guitar.take_event.connect(_on_take_event)
 	if OS.get_name() == "Android":
+		_halve_flower()
 		get_tree().on_request_permissions_result.connect(_on_permission_result)
 		if OS.request_permission(RECORD_AUDIO):
 			guitar.start()
@@ -146,11 +147,30 @@ func _ready() -> void:
 		guitar.start()
 
 
+## Draws the flower at half the screen's resolution: at the full one a phone takes 80 ms for each picture of it.
+func _halve_flower() -> void:
+	var half := SubViewport.new()
+	var fit := func() -> void: half.size = get_window().size / 2
+	fit.call()
+	get_window().size_changed.connect(fit)
+	add_child(half)
+	visual.reparent(half)
+	var picture := TextureRect.new()
+	picture.texture = half.get_texture()
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(picture)
+	move_child(picture, 0)
+
+
 func _process(delta: float) -> void:
 	var mat := visual.material as ShaderMaterial
 	_analyzer.update(guitar, mat, delta)
 	var on := Color(0.35, 1.0, 0.55) if guitar.is_running() else Color(0.2, 0.2, 0.2)
-	(_lamp.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = on
+	var lamp := _lamp.get_theme_stylebox("panel") as StyleBoxFlat
+	if lamp.bg_color != on:
+		lamp.bg_color = on
 	_loop = guitar.loop_state()
 	_add_heard_beat()
 	_retime_when_quiet()

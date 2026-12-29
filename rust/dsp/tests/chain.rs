@@ -164,6 +164,23 @@ impl Sink for Nobody {
 /// Strums every beat at 120 BPM, `off_ms` beside it, heard `delay_ms` late like the metronome itself over a
 /// loudspeaker (`echo`); what the looper says about each strike.
 fn judged(off_ms: f32, delay_ms: f32, headphones: bool, echo: f32, level: f32) -> Vec<(u32, bool, f32)> {
+    judged_with(off_ms, delay_ms, headphones, |clicks, k| echo * clicks[k], level)
+}
+
+/// A phone's loudspeaker into its own microphone: distorted, and of every third click the beginning is lost.
+fn phone(clicks: &[f32], k: usize) -> f32 {
+    let lost = (k / 24_000).is_multiple_of(3) && k % 24_000 < 384;
+    if lost { 0.0 } else { 2.0 * clicks[k] + 2.0 * clicks[k].powi(2) }
+}
+
+/// `echo`: what the microphone hears of the clicks so far, for their frame `k`.
+fn judged_with(
+    off_ms: f32,
+    delay_ms: f32,
+    headphones: bool,
+    echo: impl Fn(&[f32], usize) -> f32,
+    level: f32,
+) -> Vec<(u32, bool, f32)> {
     let mut looper = Looper::new(SR);
     let state = looper.state();
     looper.set_headphones(Some(headphones));
@@ -180,7 +197,7 @@ fn judged(off_ms: f32, delay_ms: f32, headphones: bool, echo: f32, level: f32) -
         let mut l: Vec<f32> = (t..t + 96)
             .map(|i| {
                 let guitar = i.checked_sub(start).map_or(0.0, |k| playing[k]);
-                guitar + echo * i.checked_sub(frames(delay_ms)).map_or(0.0, |k| out[k])
+                guitar + i.checked_sub(frames(delay_ms)).map_or(0.0, |k| echo(&out, k))
             })
             .collect();
         let mut r = l.clone();
@@ -211,8 +228,18 @@ fn the_metronome_tells_how_far_a_strike_is_off_the_beat() {
 }
 
 #[test]
+fn on_a_phone_the_metronome_still_hears_who_plays_on_the_beat() {
+    for off in [-30.0, 0.0, 30.0] {
+        let found = judged_with(off, 72.0, false, phone, 0.2);
+        let near = found.iter().filter(|(_, offbeat, ms)| !offbeat && (ms - off).abs() < 8.0).count();
+        assert!((13..=17).contains(&found.len()) && near + 2 >= found.len(), "{off} ms: {found:?}");
+    }
+}
+
+#[test]
 fn the_metronome_does_not_judge_itself_and_takes_eighths_for_offbeats() {
     assert_eq!(judged(0.0, 40.0, false, 1.0, 0.0), [], "only its own clicks over the loudspeaker");
+    assert_eq!(judged_with(0.0, 72.0, false, phone, 0.0), [], "only its own clicks on a phone");
     let between = judged(250.0, 40.0, true, 0.0, 0.2);
     assert!((14..=17).contains(&between.len()), "{between:?}");
     let near = between.iter().filter(|(_, offbeat, ms)| *offbeat && ms.abs() < 8.0).count();

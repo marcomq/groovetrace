@@ -562,12 +562,13 @@ impl Looper {
 
     /// How far a strike is off the eighth it was meant for, for whoever plays to the metronome.
     fn judge(&mut self, input: f32) {
-        let struck = self.struck.push(input);
+        let struck = self.struck.push_sure(input);
         let loop_heard = self.headphones == Some(false) && (self.voice.is_some() || self.fading.is_some());
         if !struck || !self.metronome || loop_heard {
             return;
         }
-        let Some(at) = self.grid.and_then(|grid| self.now.checked_sub(self.offset + grid)) else { return };
+        let late = self.offset + self.struck.sure_frames();
+        let Some(at) = self.grid.and_then(|grid| self.now.checked_sub(late + grid)) else { return };
         let clock = self.click_clock();
         let p = clock.position(at);
         let eighth = (2.0 * p.phase).round();

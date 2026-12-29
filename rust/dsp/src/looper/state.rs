@@ -1,18 +1,23 @@
 //! What the looper is doing, for the threads that watch it.
 
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::Ordering::{Acquire, Relaxed};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64};
 
-use super::{Looper, SLOTS};
+use super::{Looper, SLOTS, TRACKS};
 use crate::params::Param;
 
 /// What the UI shows, written by `Looper::process` once per callback. Slots are -1 for none.
 pub struct LoopState {
     /// Changes whenever the audio in a slot is replaced or cleared.
     pub slot_revision: [AtomicU64; SLOTS],
+    /// A number for each audio in a slot, its loop and then its layers, and for no other audio ever: undone and put
+    /// back, it is the same one. 0 for none; behind the `slot_layers` heard, others may still stand.
+    pub slot_audio: [[AtomicU64; TRACKS]; SLOTS],
     /// `LoopCommand::Place`s done with so far, and which of them, counted from 1, was refused last.
     pub places: AtomicU64,
     pub place_refused: AtomicU64,
+    /// `LoopCommand::Load`s and `Stack`s done with so far.
+    pub loads: AtomicU64,
     pub running: AtomicBool,
     pub playing: AtomicI32,
     /// A loop is still heard on its way out.
@@ -49,10 +54,17 @@ pub struct LoopState {
     pub undo: AtomicI32,
     /// The slot `LoopCommand::Redo` can put a layer back on now.
     pub redo: AtomicI32,
+    /// The microphone hears what plays: no headphones are known.
+    pub speaker: AtomicBool,
     /// A layer is being recorded over the loop that plays.
     pub layering: AtomicBool,
     /// Layers heard on each part.
     pub slot_layers: [AtomicU32; SLOTS],
+    /// Which tracks of each part are muted, and which are soloed: bit 0 is the loop, bit 1 its first layer.
+    pub slot_muted: [AtomicU32; SLOTS],
+    pub slot_solo: [AtomicU32; SLOTS],
+    /// How far the parts are from the pitch they were played at.
+    pub semitones: AtomicI32,
     /// Strikes to the metronome so far. The last one is `strike_ms` after (before: below 0) its beat, or the eighth that
     /// follows that beat, whichever is nearest.
     pub strikes: AtomicU32,
@@ -86,8 +98,12 @@ pub struct LoopSnapshot {
     pub song_part: Option<usize>,
     pub undo: Option<usize>,
     pub redo: Option<usize>,
+    pub speaker: bool,
     pub layering: bool,
     pub slot_layers: [u32; SLOTS],
+    pub slot_muted: [u32; SLOTS],
+    pub slot_solo: [u32; SLOTS],
+    pub semitones: i32,
     pub strikes: u32,
     pub strike_beat: u32,
     pub strike_offbeat: bool,
@@ -99,8 +115,10 @@ impl Default for LoopState {
         Self {
             running: AtomicBool::new(false),
             slot_revision: std::array::from_fn(|_| AtomicU64::new(0)),
+            slot_audio: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
             places: AtomicU64::new(0),
             place_refused: AtomicU64::new(0),
+            loads: AtomicU64::new(0),
             playing: AtomicI32::new(-1),
             fading: AtomicBool::new(false),
             queued: AtomicI32::new(-1),
@@ -122,8 +140,12 @@ impl Default for LoopState {
             song_part: AtomicI32::new(-1),
             undo: AtomicI32::new(-1),
             redo: AtomicI32::new(-1),
+            speaker: AtomicBool::new(true),
             layering: AtomicBool::new(false),
             slot_layers: std::array::from_fn(|_| AtomicU32::new(0)),
+            slot_muted: std::array::from_fn(|_| AtomicU32::new(0)),
+            slot_solo: std::array::from_fn(|_| AtomicU32::new(0)),
+            semitones: AtomicI32::new(0),
             strikes: AtomicU32::new(0),
             strike_beat: AtomicU32::new(0),
             strike_offbeat: AtomicBool::new(false),
@@ -133,6 +155,12 @@ impl Default for LoopState {
 }
 
 impl LoopState {
+    /// `slot_audio` with a `slot_revision` they are at least as new as.
+    pub fn audio(&self, slot: usize) -> (u64, [u64; TRACKS]) {
+        let revision = self.slot_revision[slot].load(Acquire);
+        (revision, std::array::from_fn(|i| self.slot_audio[slot][i].load(Relaxed)))
+    }
+
     pub fn snapshot(&self) -> LoopSnapshot {
         let slot = |a: &AtomicI32| usize::try_from(a.load(Relaxed)).ok();
         LoopSnapshot {
@@ -158,8 +186,12 @@ impl LoopState {
             song_part: slot(&self.song_part),
             undo: slot(&self.undo),
             redo: slot(&self.redo),
+            speaker: self.speaker.load(Relaxed),
             layering: self.layering.load(Relaxed),
             slot_layers: std::array::from_fn(|i| self.slot_layers[i].load(Relaxed)),
+            slot_muted: std::array::from_fn(|i| self.slot_muted[i].load(Relaxed)),
+            slot_solo: std::array::from_fn(|i| self.slot_solo[i].load(Relaxed)),
+            semitones: self.semitones.load(Relaxed),
             strikes: self.strikes.load(Relaxed),
             strike_beat: self.strike_beat.load(Relaxed),
             strike_offbeat: self.strike_offbeat.load(Relaxed),
@@ -196,9 +228,11 @@ impl Looper {
         st.grid.store(self.origin.or(self.grid).map_or(-1, |g| g as i64), Relaxed);
         st.offset.store(self.offset, Relaxed);
         st.frame.store(self.now, Relaxed);
+        st.semitones.store(self.semitones, Relaxed);
         st.song_part.store(slot(self.song.as_ref().and_then(|s| s.at)), Relaxed);
         st.undo.store(slot(self.undoable().or(self.top_layer())), Relaxed);
         st.redo.store(slot(self.undone_layer()), Relaxed);
+        st.speaker.store(self.speaker(), Relaxed);
         st.layering.store(self.layering.is_some(), Relaxed);
         for (i, s) in self.slots.iter().enumerate() {
             st.slot_bars[i].store((s.len / bar) as u32, Relaxed);
@@ -206,6 +240,9 @@ impl Looper {
             st.slot_start[i].store((s.start / bar) as u32, Relaxed);
             st.slot_gain[i].set(self.gains[i].set);
             st.slot_layers[i].store(s.heard as u32, Relaxed);
+            let shown = if s.heard > 0 { s.tracks() } else { 0 };
+            st.slot_muted[i].store((s.muted & shown).into(), Relaxed);
+            st.slot_solo[i].store((s.solo & shown).into(), Relaxed);
         }
     }
 }

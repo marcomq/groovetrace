@@ -20,7 +20,8 @@
 //! then hands to `Sink::exported`. `Song` plays slots one after another, each a number of times.
 //!
 //! `Layer` adds what is played to the loop that plays: a buffer as long as the loop, summed up pass after pass
-//! and heard with it. The recording below stays as it was, so `Undo` and `Redo` take layers off and put them back.
+//! and heard with it. The recording below stays as it was, so `Undo` and `Redo` take layers off and put them back,
+//! and `Mute` and `Solo` choose which of them are heard.
 //!
 //! What a slot held before it was deleted, recorded over or trimmed stays here, one step back, for `Undo`.
 //!
@@ -47,19 +48,21 @@ mod transfer;
 mod trim;
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::Ordering::{Relaxed, Release};
 
 use crate::clock::BarClock;
 use crate::params::Smoothed;
 use crate::strike::Strikes;
 use history::MicHistory;
 
-pub use api::{LoopCommand, LoopEvent, Refusal, Sink, Switch};
+pub use api::{Exported, Layers, LoopCommand, LoopEvent, Refusal, Sink, Switch};
 pub use state::{LoopSnapshot, LoopState};
 
-pub const SLOTS: usize = 8;
+pub const SLOTS: usize = 16;
 /// Layers on top of one loop.
 pub const LAYERS: usize = 8;
+/// The loop and its layers.
+pub const TRACKS: usize = 1 + LAYERS;
 /// 30 minutes of 2/4 at 240 BPM.
 pub const MAX_BARS: u64 = 3600;
 /// The longest take until `LoopCommand::History` sets another: 10 minutes of stereo are 230 MB at 48 kHz.
@@ -81,7 +84,7 @@ pub(crate) const CLICK_HZ: [f32; 2] = [1600.0, 1000.0];
 const CLICK_GAIN: f32 = 0.15;
 /// Frames an export or a capture copies for every frame of the callback, 10 minutes in 2 s: a callback of 2 ms has
 /// no time for more.
-const COPY_SPEED: u64 = 300;
+pub const COPY_SPEED: u64 = 300;
 /// The loudest a part can be set to, relative to how it was recorded.
 pub const MAX_GAIN: f32 = 2.0;
 /// The longest `LoopCommand::FadeOut`.
@@ -115,14 +118,34 @@ struct Slot {
     start: u64,
     held_bars: u32,
     /// As long as the loop each, stereo. The first `heard` play; `Redo` can put back the ones after them.
-    layers: [Option<Box<[f32]>>; LAYERS],
+    layers: Layers,
     heard: usize,
+    /// For `LoopState::slot_audio`.
+    audio: [u64; TRACKS],
+    /// Bit 0 is the loop, bit 1 its first layer.
+    muted: u16,
+    solo: u16,
 }
 
 impl Slot {
     /// A loop of `bars` bars, `len` frames, whose seam may follow it in `audio`.
     fn holding(audio: Box<[f32]>, len: u64, bars: u32) -> Self {
         Self { buffer: Some(audio), len, held_bars: bars, ..Self::default() }
+    }
+
+    /// A bit for the loop and each layer that is there.
+    fn tracks(&self) -> u16 {
+        (1 << (1 + self.heard)) - 1
+    }
+
+    /// The tracks that are heard; a loop without layers always is.
+    fn audible(&self) -> u16 {
+        let (all, solo) = (self.tracks(), self.solo & self.tracks());
+        match (self.heard, solo) {
+            (0, _) => 1,
+            (_, 0) => all & !self.muted,
+            _ => solo,
+        }
     }
 
     fn buffered(&self) -> u64 {
@@ -134,9 +157,11 @@ impl Slot {
 struct Undo {
     slot: usize,
     clock: BarClock,
+    semitones: i32,
     before: Before,
 }
 
+#[allow(clippy::large_enum_variant, reason = "made on the audio thread, which must not allocate")]
 enum Before {
     Loop {
         held: Slot,
@@ -158,9 +183,11 @@ struct Layering {
     offset: u64,
 }
 
-/// A loop on its way out: `done` of its `frames` copied into `into`.
+/// A loop on its way out, `frames` long with its seam, and after it its layers: `done` frames of all that are in `into`.
 struct Export {
     slot: usize,
+    /// The frame of the slot's buffer it begins at.
+    from: u64,
     into: Box<[f32]>,
     frames: u64,
     done: u64,
@@ -227,6 +254,10 @@ pub struct Looper {
     slots: [Slot; SLOTS],
     /// An emptied slot keeps its volume, so `Undo` brings it back too; a new part starts at 1.
     gains: [Gain; SLOTS],
+    /// How loud each track of a slot is on its way to being heard or muted.
+    levels: [[Smoothed; TRACKS]; SLOTS],
+    /// How far the loops are from the pitch they were played at.
+    semitones: i32,
     layering: Option<Layering>,
     voice: Option<Voice>,
     fading: Option<Fade>,
@@ -236,6 +267,8 @@ pub struct Looper {
     grid: Option<u64>,
     /// The control side waits for a take: over a loudspeaker the metronome keeps quiet for it.
     listening: bool,
+    /// The metronome came by `LoopCommand::Join`.
+    joined: bool,
     next_click: u64,
     click_beat: u64,
     click: (u64, f32),
@@ -249,6 +282,8 @@ pub struct Looper {
     capture: Option<Capture>,
     song: Option<SongPlay>,
     /// Slots to clear once their fade-out is through.
+    /// How many audios have their number.
+    numbered: u64,
     clearing: [bool; SLOTS],
     undo: Option<Undo>,
     state: Arc<LoopState>,
@@ -267,6 +302,8 @@ impl Looper {
             next_history: None,
             slots: Default::default(),
             gains: std::array::from_fn(|_| Gain { set: 1.0, now: Smoothed::new(rate, GAIN_MS, 1.0) }),
+            levels: std::array::from_fn(|_| std::array::from_fn(|_| Smoothed::new(rate, GAIN_MS, 1.0))),
+            semitones: 0,
             layering: None,
             voice: None,
             fading: None,
@@ -274,6 +311,7 @@ impl Looper {
             metronome: false,
             grid: None,
             listening: false,
+            joined: false,
             next_click: 0,
             click_beat: 0,
             click: (0, 0.0),
@@ -285,6 +323,7 @@ impl Looper {
             capture: None,
             song: None,
             clearing: [false; SLOTS],
+            numbered: 0,
             undo: None,
             state: Arc::new(LoopState::default()),
         }
@@ -343,9 +382,22 @@ impl Looper {
             LoopCommand::Undo { slot } => self.undo(slot, sink),
             LoopCommand::Layer { slot, buffer } => self.layer(slot, buffer, sink),
             LoopCommand::Redo { slot } => self.redo_layer(slot, sink),
-            LoopCommand::Export { slot, into } => self.export(slot, into, sink),
-            LoopCommand::Load { slot, audio, bars } => self.load(slot, audio, bars, sink),
-            LoopCommand::Metronome(on) => self.metronome = on,
+            LoopCommand::Export { slot, whole, into } => self.export(slot, whole, into, sink),
+            LoopCommand::Load { slot, audio, bars } => {
+                self.load(slot, audio, bars, sink);
+                self.state.loads.fetch_add(1, Release);
+            }
+            LoopCommand::Stack { slot, layers, muted } => {
+                self.stack(slot, layers, muted, sink);
+                self.state.loads.fetch_add(1, Release);
+            }
+            LoopCommand::Mute { slot, track, on } => self.choose_track(slot, track, on, |s| &mut s.muted, sink),
+            LoopCommand::Solo { slot, track, on } => self.choose_track(slot, track, on, |s| &mut s.solo, sink),
+            LoopCommand::Semitones(semitones) => self.semitones = semitones,
+            LoopCommand::Metronome(on) => (self.metronome, self.joined) = (on, false),
+            LoopCommand::Join { bpm, beats_per_bar, heard } => {
+                self.join(bpm, beats_per_bar, heard.saturating_sub(self.offset), sink)
+            }
             LoopCommand::Listening(on) => self.listening = on,
             LoopCommand::Capture { from, into } => {
                 if self.capture.is_some() {
@@ -357,7 +409,9 @@ impl Looper {
             LoopCommand::Place { slot, audio, bars, tempo, anchor, adjust } => {
                 self.place(slot, audio, bars, tempo, anchor, adjust, sink)
             }
-            LoopCommand::Retime { bpm, audio, revisions } => self.retime(bpm, audio, revisions, sink),
+            LoopCommand::Retime { bpm, semitones, audio, layers, revisions } => {
+                self.retime(bpm, semitones, audio, layers, revisions, sink)
+            }
             LoopCommand::Song { parts, len, again } => self.song(parts, len, again),
             LoopCommand::History { buffer } => {
                 if let Some(unused) = self.next_history.replace(buffer) {
@@ -369,6 +423,10 @@ impl Looper {
     }
 
     fn set_tempo(&mut self, bpm: f32, beats_per_bar: u32, sink: &mut impl Sink) {
+        // Only another meter: the bars still begin where the player did.
+        if let Some(grid) = self.grid.filter(|_| self.joined && bpm == self.clock.bpm) {
+            return self.join(bpm, beats_per_bar, grid, sink);
+        }
         if self.origin.is_some() || self.listening {
             return sink.event(LoopEvent::Refused { slot: None, why: Refusal::Tempo });
         }
@@ -380,6 +438,26 @@ impl Looper {
         self.free = None;
         self.clock = BarClock::new(self.rate, bpm, beats_per_bar);
         self.regrid(old);
+        sink.event(LoopEvent::Tempo { bpm: self.clock.bpm, beats_per_bar: self.clock.beats_per_bar });
+    }
+
+    /// The metronome runs from beat 0 at frame `grid` on, as if it always had; also during a take.
+    fn join(&mut self, bpm: f32, beats_per_bar: u32, grid: u64, sink: &mut impl Sink) {
+        if self.origin.is_some() || grid > self.now || self.slots.iter().any(|s| s.buffer.is_some()) {
+            return sink.event(LoopEvent::Refused { slot: None, why: Refusal::Tempo });
+        }
+        self.free = None;
+        self.clock = BarClock::new(self.rate, bpm, beats_per_bar);
+        let since = self.now - grid;
+        let p = self.clock.position(since);
+        let mut beat = p.bar * self.clock.beats_per_bar as u64 + p.beat as u64;
+        // One that was heard a moment ago, before the tempo was corrected, doesn't come again.
+        let last = if self.metronome { self.click.0 + (self.clock.samples_per_beat() / 2.0) as u64 } else { 0 };
+        while grid + self.clock.beat_at(beat) < self.now.max(last) {
+            beat += 1;
+        }
+        (self.metronome, self.joined) = (true, true);
+        (self.grid, self.click_beat, self.next_click) = (Some(grid), beat, grid + self.clock.beat_at(beat));
         sink.event(LoopEvent::Tempo { bpm: self.clock.bpm, beats_per_bar: self.clock.beats_per_bar });
     }
 

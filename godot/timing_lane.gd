@@ -42,6 +42,8 @@ var _away := [0, 0]
 ## [ms, colour, age in bars] of each mark still in sight.
 var _marks := []
 var _since := 0.0
+## Stands in place of the verdict.
+var says := ""
 
 
 func _init() -> void:
@@ -93,22 +95,30 @@ func advance(bars: float, delta: float) -> void:
 
 ## Where the player is, in words.
 func verdict() -> String:
+	if says != "":
+		return says
 	var last := _shown()
 	if last.size() < ENOUGH:
-		return WAITING
+		return tr(WAITING)
 	var moved := _moved(last)
 	if absf(moved) >= TREND_MS:
-		return "Slowing down against the click" if moved > 0.0 else "Speeding up against the click"
+		return tr("Slowing down against the click") if moved > 0.0 else tr("Speeding up against the click")
 	var place := _place(last)
 	var beside := 0.0
 	for ms in last:
 		beside += absf(ms - place) / last.size()
-	var steady := "Steady" if beside <= NEAR_MS else "Uneven"
-	var beat := "beat" if is_same(last, _on) else "offbeat"
+	var steady := tr("Steady") if beside <= NEAR_MS else tr("Uneven")
+	var on_beat := is_same(last, _on)
 	if absf(place) <= ON_BEAT_MS:
-		return "%s, on the %s" % [steady, beat]
-	return "%s, %s: %d ms %s the %s" % [steady, "laid back" if place > 0.0 else "pushing", roundi(absf(place)),
-		"behind" if place > 0.0 else "ahead of", beat]
+		return (tr("%s, on the beat") if on_beat else tr("%s, on the offbeat")) % steady
+	var where := ""
+	if place > 0.0:
+		where = tr("%s, laid back: %d ms behind the beat") if on_beat \
+			else tr("%s, laid back: %d ms behind the offbeat")
+	else:
+		where = tr("%s, pushing: %d ms ahead of the beat") if on_beat \
+			else tr("%s, pushing: %d ms ahead of the offbeat")
+	return where % [steady, roundi(absf(place))]
 
 
 ## What band and words are about: the beats, or the eighths between them when only those are played.
@@ -164,6 +174,6 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	var line := Vector2(12.0, 21.0)
 	var width := size.x - 2.0 * line.x
-	draw_string(font, line, "◀ early", HORIZONTAL_ALIGNMENT_LEFT, width, TEXT_SIZE, Color(Ui.CREAM, 0.7))
-	draw_string(font, line, "late ▶", HORIZONTAL_ALIGNMENT_RIGHT, width, TEXT_SIZE, Color(Ui.CREAM, 0.7))
+	draw_string(font, line, tr("◀ early"), HORIZONTAL_ALIGNMENT_LEFT, width, TEXT_SIZE, Color(Ui.CREAM, 0.7))
+	draw_string(font, line, tr("late ▶"), HORIZONTAL_ALIGNMENT_RIGHT, width, TEXT_SIZE, Color(Ui.CREAM, 0.7))
 	draw_string(font, line, verdict(), HORIZONTAL_ALIGNMENT_CENTER, width, TEXT_SIZE, Ui.CREAM)

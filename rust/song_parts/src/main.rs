@@ -4,9 +4,15 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
+use song_parts::groove::{Guess, guesses};
+use song_parts::key::{Key, KeySpan, keys};
 use song_parts::{Part, Parts, ableton};
 
 const RATE: u32 = 48_000;
+/// Wide enough for the half and the double of a usual tempo.
+const BPM: (f32, f32) = (50.0, 200.0);
+const GUESSES: usize = 5;
+const KEYS: usize = 3;
 
 /// Finds the parts of a song: verse, chorus, bridge, ... The names are guesses; the same name is the same part.
 #[derive(Parser)]
@@ -17,6 +23,12 @@ struct Args {
     /// Beats in a bar
     #[arg(long, value_name = "N", default_value_t = 4, value_parser = clap::value_parser!(u32).range(2..=12))]
     meter: u32,
+    /// Only the tempo and the meter, as several guesses with scores; a few bars are enough
+    #[arg(long, conflicts_with_all = ["meter", "set"])]
+    beat: bool,
+    /// Only the key: a major key and its relative minor, as several guesses with scores, anew where the key changes
+    #[arg(long, conflicts_with_all = ["beat", "meter", "set"])]
+    key: bool,
     /// JSON instead of a table
     #[arg(long)]
     json: bool,
@@ -48,6 +60,31 @@ fn main() -> ExitCode {
 
 fn run(args: Args) -> Result<(), String> {
     let stereo = song_parts::decode(&args.song, RATE).map_err(|e| format!("{}: {e}", args.song.display()))?;
+    let mono = || -> Vec<f32> { stereo.as_chunks::<2>().0.iter().map(|[l, r]| 0.5 * (l + r)).collect() };
+    if args.key {
+        let found = keys(&mono(), RATE as f32, KEYS);
+        if found.is_empty() {
+            return Err("no chords were found".into());
+        }
+        if args.json {
+            println!("{}", serde_json::to_string_pretty(&found).map_err(|e| e.to_string())?);
+        } else {
+            print!("{}", found.iter().map(key_row).collect::<String>());
+        }
+        return Ok(());
+    }
+    if args.beat {
+        let found = guesses(&mono(), RATE as f32, BPM.0, BPM.1, GUESSES);
+        if found.is_empty() {
+            return Err("no beat was found".into());
+        }
+        if args.json {
+            println!("{}", serde_json::to_string_pretty(&found).map_err(|e| e.to_string())?);
+        } else {
+            print!("{}", found.iter().map(guess).collect::<String>());
+        }
+        return Ok(());
+    }
     let found = song_parts::find(&stereo, RATE, args.meter).ok_or("no steady beat was found in this song")?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&found).map_err(|e| e.to_string())?);
@@ -67,11 +104,31 @@ fn run(args: Args) -> Result<(), String> {
     Ok(())
 }
 
-fn table(found: &Parts) -> String {
-    let clock = |s: f64| {
-        let tenths = (s * 10.0).round() as u32;
-        format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
+fn guess(g: &Guess) -> String {
+    let meters: Vec<String> = g.meters.iter().map(|m| format!("{} ({:.2})", m.beats_per_bar, m.score)).collect();
+    let meters = meters.join(", ");
+    format!("{:6.1} BPM ({:.2})  a bar begins at {:.2} s  beats in a bar: {meters}\n", g.bpm, g.score, g.start_s)
+}
+
+fn clock(s: f64) -> String {
+    let tenths = (s * 10.0).round() as u32;
+    format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
+}
+
+fn key_row(span: &KeySpan) -> String {
+    let guess = |k: &Key| {
+        let home = match k.minor_share {
+            ..0.4 => format!("rather {}", k.major),
+            0.6.. => format!("rather {}", k.minor),
+            _ => "either".into(),
+        };
+        format!("{} / {}, {home} ({:.2})", k.major, k.minor, k.score)
     };
+    let keys: Vec<String> = span.keys.iter().map(guess).collect();
+    format!("{:>7} - {:>6}  {}\n", clock(span.start_s), clock(span.end_s), keys.join("   or "))
+}
+
+fn table(found: &Parts) -> String {
     let row = |(i, p): (usize, &Part)| {
         let again = if found.parts[..i].iter().any(|o| o.name == p.name) { "  (again)" } else { "" };
         format!("{:>7} - {:>6}  {:>3} bars  {}{again}\n", clock(p.start_s), clock(p.end_s), p.bars, p.name)
@@ -100,6 +157,8 @@ mod tests {
             &["a", "--nope"],
             &["a", "--at", "2"],
             &["a", "--als"],
+            &["a", "--beat", "--meter", "3"],
+            &["a", "--key", "--beat"],
             &["a", "--als", "s", "--at", "inf"],
         ] {
             assert!(parsed(wrong).is_err(), "{wrong:?}");

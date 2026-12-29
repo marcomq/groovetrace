@@ -13,7 +13,7 @@ impl Looper {
         self.drop_undone(slot, sink);
         if !self.keeps_loop(slot) {
             let before = Before::Range { start: self.slots[slot].start, len: self.slots[slot].len };
-            self.set_undo(Some(Undo { slot, clock: self.clock, before }), sink);
+            self.set_undo(Some(self.undo_to(slot, before)), sink);
         }
         let bar = self.clock.samples_per_bar();
         let s = &mut self.slots[slot];

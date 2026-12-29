@@ -24,7 +24,7 @@ var _controls := {}
 class QuietExporter extends Exporter:
 	var path := ""
 
-	func _ask_where(_name: String, write: Callable) -> void: write_to(path, write)
+	func _ask_where(_name: String, write: Callable, layers := false) -> void: write_to(path, write, layers)
 
 
 class QuietImporter extends Importer:
@@ -37,6 +37,7 @@ class QuietImporter extends Importer:
 ## `run` tells apart runs at the same time.
 func own_folder(run: String) -> bool:
 	var name := "guitar_pal_apptest" + run
+	ProjectSettings.set_setting("application/config/use_custom_user_dir", false)
 	ProjectSettings.set_setting("application/config/name", name)
 	var folder := OS.get_user_data_dir()
 	if folder.get_file() != name or ProjectSettings.globalize_path("user://") != folder + "/":

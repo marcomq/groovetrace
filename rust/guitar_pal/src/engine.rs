@@ -11,7 +11,7 @@ use dsp::Params;
 use dsp::backing::BackingCommand;
 use dsp::clock::BarClock;
 use dsp::display::Display;
-use dsp::looper::{LoopCommand, LoopSnapshot, SLOTS};
+use dsp::looper::{Exported, LAYERS, LoopCommand, LoopSnapshot, SLOTS};
 
 use crate::audio::{Audio, AudioOptions, headphones_connected};
 use crate::backing_control::BackingControl;
@@ -20,20 +20,22 @@ use crate::export::{Export, LoopCopy, Recording};
 use crate::fine_cut::FineCut;
 use crate::headphones::Headphones;
 use crate::latency_control::LatencyControl;
-use crate::loop_control::{LoopAction, LoopControl, LoopStatus, Reporter, TrimRange};
+use crate::loop_control::{LoopAction, LoopControl, LoopStatus, Reporter, TrimRange, filled_up};
 use crate::mic_analysis::MicAnalysis;
 use crate::music::Music;
-use crate::record_trigger::RecordTrigger;
-use crate::song::{self, SavedLoop, Song};
-use crate::{Error, Result};
+use crate::originals::Original;
+use crate::record_trigger::{Job, RecordTrigger};
+use crate::song::{self, SavedLayer, SavedLoop, SavedOriginal, Song};
+use crate::song_key::{SongKey, heard};
+use crate::{Error, Key, Result};
 
 /// One second of microphone for the listening thread, which reads it every few ms, so it never fills up.
 const TAP_SECONDS: usize = 1;
 /// A quarter second of (microphone, output) pairs for the display; the UI reads it every frame, and drops what
 /// it missed.
 const DISPLAY_SECONDS: f32 = 0.25;
-/// The looper copies 300 times as fast as it plays: a part of 30 minutes takes 6 s, with all its layers 54 s.
-const EXPORT_WAIT: Duration = Duration::from_secs(100);
+/// An export may take twice as long as the looper needs to copy it, and this much more.
+const EXPORT_WAIT: Duration = Duration::from_secs(10);
 // There is one export ring per running engine. Saving and exporting use the same ring.
 static EXPORT: Mutex<()> = Mutex::new(());
 
@@ -61,6 +63,7 @@ pub struct Guitar {
     _reporter: Reporter,
     control: Control,
     loop_control: Arc<Mutex<LoopControl>>,
+    song_key: SongKey,
     backing: Mutex<BackingControl>,
     latency: Arc<Mutex<LatencyControl>>,
     params: Arc<Params>,
@@ -87,7 +90,7 @@ impl Guitar {
             // Known before the first sound: the microphone must not reach the loudspeaker even for a moment.
             params.set_headphones(headphones_connected());
         }
-        let emulated = opts.emulated;
+        let (emulated, temp_dir) = (opts.emulated, opts.temp_dir.clone());
         let audio =
             Audio::start(opts, params.clone(), listen_tap, display_tx, loop_audio, backing_audio, latency_audio)?;
         loop_control
@@ -95,7 +98,7 @@ impl Guitar {
             .unwrap_or_else(|e| e.into_inner())
             .attach(audio.sample_rate as f32, audio.loop_state.clone());
         let reporter = Reporter::start(loop_reports, control.loop_publisher());
-        let record_trigger = RecordTrigger::start(loop_control.clone(), control.loop_publisher());
+        let record_trigger = RecordTrigger::start(loop_control.clone(), control.loop_publisher(), temp_dir);
         let headphones = (!emulated).then(|| Headphones::watch(control.command_publisher()));
         let mic_analysis = MicAnalysis::start(audio.sample_rate, listening);
         let rate = audio.sample_rate as f32;
@@ -107,6 +110,7 @@ impl Guitar {
             _reporter: reporter,
             control,
             loop_control,
+            song_key: SongKey::start(rate),
             backing: Mutex::new(backing),
             latency: Arc::new(Mutex::new(latency)),
             params,
@@ -151,6 +155,11 @@ impl Guitar {
         self.audio.loop_state.snapshot()
     }
 
+    /// The key of the part playing, else of the song, some time after it was saved or loaded; `None` when it is unsure.
+    pub fn key(&self) -> Option<Key> {
+        self.song_key.now(&self.loop_state())
+    }
+
     /// What the looper did since the last call, from `[loop.status]`.
     pub fn loop_events(&self) -> Vec<LoopStatus> {
         self.control.drain_loop()
@@ -165,7 +174,13 @@ impl Guitar {
         self.loop_control().trim_range(slot)
     }
 
-    /// How the part in `slot` is cut out of the last take, for `Command::CutTake`; `None` once that is gone.
+    /// The slowest and fastest whole BPM that `Command::Retime` can bring all parts to.
+    pub fn tempo_range(&self) -> (u32, u32) {
+        self.loop_control().tempo_range()
+    }
+
+    /// How the part in `slot` is cut out of the last take, for `Command::CutTake`; `None` once that is gone, until
+    /// `Command::OpenCut`.
     pub fn fine_cut(&self, slot: usize) -> Option<FineCut> {
         self.loop_control().fine_cut(slot)
     }
@@ -197,7 +212,9 @@ impl Guitar {
     /// Saves the loops, their names and the tempo as the song `name` in `dir`, over one of that name.
     pub fn save_song(&self, dir: &Path, name: &str) -> Result<()> {
         let folder = song::folder(dir, name)?;
-        let st = self.loop_state();
+        let state = &self.audio.loop_state;
+        let revisions: [u64; SLOTS] = std::array::from_fn(|s| state.slot_revision[s].load(Ordering::Relaxed));
+        let st = state.snapshot();
         if st.layering {
             return Err(Error::Song("stop the recording first".into()));
         }
@@ -206,12 +223,39 @@ impl Guitar {
             return Err(Error::Song("nothing recorded yet".into()));
         }
         let names = self.slot_names();
-        let (mut audio, mut loops) = (Vec::new(), Vec::new());
+        let bar = |bpm| BarClock::new(self.audio.sample_rate as f32, bpm, st.beats_per_bar).samples_per_bar();
+        let (mut audio, mut loops, mut originals) = (Vec::new(), Vec::new(), Vec::new());
         for slot in full {
-            let (pcm, frames, _) = Self::export(&self.loop_control, slot)?;
-            audio.push((pcm, frames as usize));
+            let copy = Self::export(&self.loop_control, slot, false)?;
+            let now = state.snapshot();
+            let same_grid = (now.bpm, now.beats_per_bar, now.semitones) == (st.bpm, st.beats_per_bar, st.semitones);
+            if copy.revision != revisions[slot] || now.slot_bars[slot] != st.slot_bars[slot] || !same_grid {
+                return Err(Error::Song("a part changed meanwhile, please save again".into()));
+            }
+            let muted = |track: usize| st.slot_muted[slot] >> track & 1 == 1;
+            let layer = |i| SavedLayer { file: song::layer_file_name(slot, &names[slot], i), muted: muted(1 + i) };
             let file = song::file_name(slot, &names[slot]);
-            loops.push(SavedLoop { slot, bars: st.slot_bars[slot], file, gain: st.slot_gain[slot] });
+            let layers: Vec<SavedLayer> = (0..copy.layers().count()).map(layer).collect();
+            let mut saved = Vec::new();
+            for (track, file) in std::iter::once(&file).chain(layers.iter().map(|l| &l.file)).enumerate() {
+                let original = self.loop_control().original(copy.numbers[track]);
+                let Some(o) = original.filter(|o| (o.bpm, o.semitones) != (st.bpm, st.semitones)) else { continue };
+                let trimmed = if track == 0 { copy.from / bar(st.bpm) * bar(o.bpm) } else { 0 };
+                let (file, (bpm, semitones)) = (song::original_file_name(file), (o.bpm, o.semitones));
+                let frames = st.slot_bars[slot] as u64 * bar(bpm);
+                originals.push((file.clone(), o.cut(trimmed as usize, usize::MAX, bpm), frames as usize));
+                saved.push(SavedOriginal { track, file, bpm, semitones });
+            }
+            loops.push(SavedLoop {
+                slot,
+                bars: st.slot_bars[slot],
+                file,
+                gain: st.slot_gain[slot],
+                muted: muted(0),
+                layers,
+                originals: saved,
+            });
+            audio.push(copy);
         }
         let song = Song {
             bpm: st.bpm,
@@ -219,9 +263,16 @@ impl Guitar {
             rate: self.audio.sample_rate,
             names: names.to_vec(),
             loops,
+            semitones: st.semitones,
         };
-        let pcm: Vec<&[f32]> = audio.iter().map(|(p, frames)| &p[..2 * frames]).collect();
-        song::write(&folder, &song, &pcm)
+        let pcm: Vec<Vec<&[f32]>> =
+            audio.iter().map(|copy| std::iter::once(copy.audio()).chain(copy.layers()).collect()).collect();
+        let part = |(l, tracks): (&SavedLoop, &Vec<&[f32]>)| {
+            let samples = 2 * (l.bars as u64 * bar(st.bpm)) as usize;
+            (l.slot, heard(tracks.iter().copied(), st.slot_muted[l.slot], samples))
+        };
+        self.song_key.listen(song.loops.iter().zip(&pcm).map(part).collect());
+        song::write_all(&folder, &song, &pcm, &originals)
     }
 
     /// The slots the song `name` in `dir` has loops for.
@@ -241,16 +292,45 @@ impl Guitar {
         let song = song::read(&folder)?;
         let rate = self.audio.sample_rate;
         let bar = BarClock::new(rate as f32, song.bpm, song.beats_per_bar).samples_per_bar() as usize;
-        let names: [String; SLOTS] =
-            song.names.clone().try_into().map_err(|_| Error::Song(format!("{name}: needs {SLOTS} names")))?;
-        let mut loops = Vec::new();
+        if song.names.len() > SLOTS {
+            return Err(Error::Song(format!("{name}: has more than {SLOTS} parts")));
+        }
+        if song.loops.iter().any(|l| l.layers.len() > LAYERS) {
+            return Err(Error::Song(format!("{name}: a part has at most {LAYERS} layers")));
+        }
+        // Songs saved before 2026-12-28 have 8 names.
+        let names = filled_up(song.names.clone());
+        let (mut loops, mut parts) = (Vec::new(), Vec::new());
+        let read = |file: &str| {
+            let (from, pcm) = song::read_wav(&folder.join(file))?;
+            Ok::<_, Error>(if from == rate { pcm } else { song::resample(&pcm, from, rate) })
+        };
         for l in &song.loops {
-            let (from, mut pcm) = song::read_wav(&folder.join(&l.file))?;
-            if from != rate {
-                pcm = song::resample(&pcm, from, rate);
+            let samples = 2 * l.bars as usize * bar;
+            let mut pcm = read(&l.file)?;
+            pcm.resize(pcm.len().max(samples), 0.0);
+            let layer = |saved: &SavedLayer| {
+                let mut pcm = read(&saved.file)?;
+                pcm.resize(samples, 0.0);
+                Ok(pcm.into_boxed_slice())
+            };
+            let layers = l.layers.iter().map(layer).collect::<Result<Vec<_>>>()?;
+            let tracks = std::iter::once(&pcm[..]).chain(layers.iter().map(|l| &**l));
+            parts.push((l.slot, heard(tracks, l.muted_tracks().into(), samples)));
+            let mut originals = Vec::new();
+            for o in l.originals.iter().filter(|o| o.track <= layers.len()) {
+                let bar = BarClock::new(rate as f32, o.bpm, song.beats_per_bar).samples_per_bar() as usize;
+                match read(&o.file) {
+                    Ok(mut pcm) if (0.5..=2.0).contains(&(song.bpm / o.bpm)) => {
+                        pcm.resize(pcm.len().max(2 * l.bars as usize * bar), 0.0);
+                        originals.push((o.track, Original::new(pcm.into(), o.bpm, o.semitones)));
+                    }
+                    // The part plays without it too.
+                    Ok(_) => eprintln!("guitar_pal: {name}: {}: not at {} BPM", o.file, o.bpm),
+                    Err(e) => eprintln!("guitar_pal: {name}: a recording is lost: {e}"),
+                }
             }
-            pcm.resize(pcm.len().max(2 * l.bars as usize * bar), 0.0);
-            loops.push((l.slot, pcm.into_boxed_slice(), l.bars, l.gain));
+            loops.push((l, pcm.into_boxed_slice(), layers, originals));
         }
         let mut loop_control = self.loop_control();
         if !loop_control.set_names(names) {
@@ -258,14 +338,21 @@ impl Guitar {
         }
         loop_control.act(LoopAction::Reset, None).map_err(Error::Song)?;
         loop_control.tempo(song.bpm, song.beats_per_bar).map_err(Error::Song)?;
-        for (slot, audio, bars, gain) in loops {
-            loop_control.load(slot, audio, bars).map_err(Error::Song)?;
-            loop_control.volume(slot, gain).map_err(Error::Song)?;
+        loop_control.send(LoopCommand::Semitones(song.semitones)).map_err(Error::Song)?;
+        for (l, audio, layers, originals) in loops {
+            loop_control.load(l.slot, audio, l.bars).map_err(Error::Song)?;
+            if !layers.is_empty() {
+                loop_control.stack(l.slot, layers, l.muted_tracks()).map_err(Error::Song)?;
+            }
+            loop_control.load_originals(l.slot, originals);
+            loop_control.volume(l.slot, l.gain).map_err(Error::Song)?;
         }
+        let _ = loop_control.job(Job::Loaded);
+        self.song_key.listen(parts);
         Ok(())
     }
 
-    /// Writes a part or the song to `path` as WAV, on a thread of its own: the result comes when it is done.
+    /// Writes a part or the song to `path` as WAV, or the layers of a part into that folder, on a thread of its own: the result comes when it is done.
     pub fn export_wav(&self, what: Export, path: PathBuf) -> mpsc::Receiver<Result<()>> {
         let (done, result) = mpsc::channel();
         let (loop_control, params, rate) = (self.loop_control.clone(), self.params(), self.audio.sample_rate);
@@ -278,13 +365,20 @@ impl Guitar {
                 if bars == 0 {
                     return Err(Error::Song(format!("slot {} is empty", slot + 1)));
                 }
-                let (pcm, frames, revision) = Self::export(&loop_control, slot)?;
+                let copy = Self::export(&loop_control, slot, false)?;
                 let now = state.snapshot();
                 let same_grid = (now.bpm, now.beats_per_bar) == (st.bpm, st.beats_per_bar);
-                if revision != revisions[slot] || now.slot_bars[slot] != bars || !same_grid {
+                if copy.revision != revisions[slot] || now.slot_bars[slot] != bars || !same_grid {
                     return Err(Error::Song("a part changed meanwhile, please export again".into()));
                 }
-                Ok(LoopCopy { slot, audio: pcm[..2 * frames as usize].into(), bars, gain: now.slot_gain[slot] })
+                Ok(LoopCopy {
+                    slot,
+                    audio: copy.audio().into(),
+                    layers: copy.layers().map(Into::into).collect(),
+                    muted: now.slot_muted[slot] as u16,
+                    bars,
+                    gain: now.slot_gain[slot],
+                })
             };
             let loops: Result<Vec<LoopCopy>> = what.slots().into_iter().map(copy).collect();
             let written = loops.and_then(|loops| {
@@ -312,26 +406,26 @@ impl Guitar {
         result
     }
 
-    /// A copy of the loop, its frame count, and the slot revision of the copied audio.
-    pub(crate) fn export(loop_control: &Mutex<LoopControl>, slot: usize) -> Result<(Box<[f32]>, u64, u64)> {
+    /// A copy of the loop with its layers, or with `whole` of all bars the slot holds.
+    pub(crate) fn export(loop_control: &Mutex<LoopControl>, slot: usize, whole: bool) -> Result<Exported> {
         let _guard = EXPORT.lock().unwrap_or_else(|e| e.into_inner());
         let lock = || loop_control.lock().unwrap_or_else(|e| e.into_inner());
-        let generation = {
+        let (generation, copying) = {
             let mut loop_control = lock();
             // The answer to one that was given up may still be there.
             while loop_control.take_export().is_some() {}
-            loop_control.export(slot).map_err(Error::Song)?;
-            loop_control.generation()
+            let copying = loop_control.export(slot, whole).map_err(Error::Song)?;
+            (loop_control.generation(), copying)
         };
         let start = Instant::now();
-        while start.elapsed() < EXPORT_WAIT {
-            if let Some((got, pcm, frames, revision)) = lock().take_export()
-                && got == slot
+        while start.elapsed() < EXPORT_WAIT + 2 * copying {
+            if let Some(copy) = lock().take_export()
+                && copy.slot == slot
             {
-                if frames == 0 {
+                if copy.frames == 0 {
                     return Err(Error::Song(format!("slot {} is empty or in use", slot + 1)));
                 }
-                return Ok((pcm, frames, revision));
+                return Ok(copy);
             }
             if lock().generation() != generation {
                 return Err(Error::Song("the parts were deleted meanwhile".into()));

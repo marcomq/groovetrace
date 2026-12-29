@@ -14,6 +14,7 @@
 //! stretch   another tempo for a loop, at the same pitch
 //! clock     the bar grid: sample position ↔ bar, beat and phase at a set tempo and meter
 //! repeat    finds the loop in a take: period, start, bars and tempo, or whole bars of one pass
+//! groove    tempo, meter and first beat from the first bars, for a metronome that joins in (from song_parts)
 //! backing   a finished song to play along with: from any section, or one section over and over
 //! latency   test tones out, and how late the microphone hears them
 //! looper    the microphone's history and the named loops cut from it, played on the bar grid
@@ -41,4 +42,4 @@ pub mod strike;
 
 pub use chain::Chain;
 pub use params::Params;
-pub use song_parts::{chord, rhythm};
+pub use song_parts::{chord, groove, rhythm};

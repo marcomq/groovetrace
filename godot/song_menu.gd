@@ -19,15 +19,24 @@ signal endless_toggled(on: bool)
 func setup(song: Song, name_of: Callable) -> void:
 	_song = song
 	_name_of = name_of
-	title = "Song order"
+	title = "Arrange"
 	ok_button_text = "Done"
 	var box := Ui.column(self, 14)
 	Ui.dialog_label(box, "Tap: more often (×1 … ×4).  Hold: remove.", 20)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 560)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	var list := Ui.column(scroll, 14)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_entries = HFlowContainer.new()
-	box.add_child(_entries)
-	Ui.dialog_label(box, "Add:", 20)
+	list.add_child(_entries)
+	Ui.dialog_label(list, "Add:", 20)
 	_add = HFlowContainer.new()
-	box.add_child(_add)
+	list.add_child(_add)
+	for flow in [_entries, _add]:
+		flow.add_theme_constant_override("h_separation", 12)
+		flow.add_theme_constant_override("v_separation", 12)
 	Ui.button(box, "As recorded", func() -> void:
 		_song.arranged.clear()
 		_refresh())
@@ -47,6 +56,7 @@ func open(endless: bool) -> void:
 
 func _refresh() -> void:
 	for c in _entries.get_children() + _add.get_children():
+		c.hide() # until it is gone, it would still take up room
 		c.queue_free()
 	var entries := _song.entries()
 	for k in entries.size():

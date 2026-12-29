@@ -40,7 +40,7 @@ func setup(guitar: Node, slot: int, name: String, cut: Dictionary) -> void:
 	_whole_bars = not cut.free
 	_start = cut.start
 	_end = cut.end
-	title = "Fine cut: " + name
+	title = tr("Fine cut: %s") % name
 	ok_button_text = "Apply and play"
 	var box := Ui.column(self, 12)
 	_status = Ui.dialog_label(box, "")
@@ -126,8 +126,8 @@ func _show() -> void:
 	if cut.is_empty():
 		_status.text = "The take is gone."
 	else:
-		var bars := "%d bar%s" % [cut.bars, "" if cut.bars == 1 else "s"]
-		_status.text = "%.2f s to %.2f s: %s, %.1f BPM" % [_start / _rate, _end / _rate, bars, cut.bpm]
+		var bars := tr_n("%d bar", "%d bars", cut.bars) % cut.bars
+		_status.text = tr("%.2f s to %.2f s: %s, %.1f BPM") % [_start / _rate, _end / _rate, bars, cut.bpm]
 	_take.queue_redraw()
 	_close.queue_redraw()
 

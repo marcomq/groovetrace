@@ -3,14 +3,18 @@
 //! ```text
 //!   songs/My Song/song.json     tempo, meter, sample rate, the slot names, which slot holds which file
 //!   songs/My Song/2 Verse.wav   32-bit float stereo: the loop and the few ms of its seam
+//!   songs/My Song/2 Verse layer 1.wav   what was played over it, exactly as long as the loop
+//!   songs/My Song/2 Verse recorded.wav   the same loop as it was recorded, once it plays at another tempo or pitch
 //! ```
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use dsp::looper::seam_frames;
 use hound::{SampleFormat, WavSpec, WavWriter};
 use serde::{Deserialize, Serialize};
 
+use crate::originals::Original;
 use crate::{Error, Result};
 
 const FILE: &str = "song.json";
@@ -25,6 +29,9 @@ pub struct Song {
     pub rate: u32,
     pub names: Vec<String>,
     pub loops: Vec<SavedLoop>,
+    /// How far the loops were moved from the pitch they were played at.
+    #[serde(default)]
+    pub semitones: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,6 +42,39 @@ pub struct SavedLoop {
     /// The part's volume, 1 as recorded; songs saved before 2026-12-21 have none.
     #[serde(default = "as_recorded")]
     pub gain: f32,
+    /// The loop itself, without its layers.
+    #[serde(default)]
+    pub muted: bool,
+    /// The oldest first; songs saved before 2026-12-28 have them mixed into the loop.
+    #[serde(default)]
+    pub layers: Vec<SavedLayer>,
+    /// What the tracks were made from that are not as recorded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub originals: Vec<SavedOriginal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedOriginal {
+    /// 0 is the loop, 1 its first layer.
+    pub track: usize,
+    pub file: String,
+    pub bpm: f32,
+    pub semitones: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedLayer {
+    pub file: String,
+    #[serde(default)]
+    pub muted: bool,
+}
+
+impl SavedLoop {
+    /// Which tracks are muted, as in `LoopSnapshot::slot_muted`.
+    pub(crate) fn muted_tracks(&self) -> u16 {
+        let tracks = std::iter::once(self.muted).chain(self.layers.iter().map(|l| l.muted));
+        tracks.enumerate().fold(0, |bits, (track, muted)| bits | u16::from(muted) << track)
+    }
 }
 
 pub(crate) fn as_recorded() -> f32 {
@@ -77,18 +117,44 @@ pub fn file_name(slot: usize, name: &str) -> String {
     format!("{} {}.wav", slot + 1, name.trim())
 }
 
+/// The same for a layer over it, `i` from 0: "2 Verse layer 1.wav".
+pub fn layer_file_name(slot: usize, name: &str, i: usize) -> String {
+    format!("{} layer {}.wav", file_name(slot, name).trim_end_matches(".wav"), i + 1)
+}
+
+/// The same for what the loop or layer in `file` was made from: "2 Verse recorded.wav".
+pub fn original_file_name(file: &str) -> String {
+    format!("{} recorded.wav", file.trim_end_matches(".wav"))
+}
+
 pub fn read(folder: &Path) -> Result<Song> {
     let text = fs::read_to_string(folder.join(FILE)).map_err(|e| err(format!("{}: {e}", folder.display())))?;
     serde_json::from_str(&text).map_err(|e| err(format!("{}: {e}", folder.display())))
 }
 
-/// Writes `song` with its loops, `audio[i]` the stereo of `song.loops[i]`, replacing the song in `folder`.
-pub fn write(folder: &Path, song: &Song, audio: &[&[f32]]) -> Result<()> {
+/// Writes `song` with its loops, `audio[i]` the stereo of `song.loops[i]` and then of its layers, replacing
+/// the song in `folder`.
+pub fn write(folder: &Path, song: &Song, audio: &[Vec<&[f32]>]) -> Result<()> {
+    write_all(folder, song, audio, &[])
+}
+
+/// As `write`, with the first so many frames of `originals` in their files.
+pub(crate) fn write_all(
+    folder: &Path,
+    song: &Song,
+    audio: &[Vec<&[f32]>],
+    originals: &[(String, Original, usize)],
+) -> Result<()> {
     let part = PathBuf::from(format!("{}{PART}", folder.display()));
     let _ = fs::remove_dir_all(&part);
     fs::create_dir_all(&part).map_err(io)?;
-    for (l, pcm) in song.loops.iter().zip(audio) {
-        write_wav(&part.join(&l.file), song.rate, pcm)?;
+    for (l, tracks) in song.loops.iter().zip(audio) {
+        let files = std::iter::once(&l.file).chain(l.layers.iter().map(|l| &l.file));
+        files.zip(tracks).try_for_each(|(file, pcm)| write_wav(&part.join(file), song.rate, pcm))?;
+    }
+    for (file, original, frames) in originals {
+        let pcm = original.read(*frames, seam_frames(song.rate as f32) as usize).map_err(io)?;
+        write_wav(&part.join(file), song.rate, &pcm)?;
     }
     fs::write(part.join(FILE), serde_json::to_string_pretty(song).map_err(|e| err(e.to_string()))?).map_err(io)?;
     if folder.exists() {
@@ -167,7 +233,7 @@ mod tests {
     #[test]
     fn a_song_from_before_volumes_plays_as_recorded() {
         let old: SavedLoop = serde_json::from_str(r#"{"slot":1,"bars":2,"file":"2 Verse.wav"}"#).unwrap();
-        assert_eq!(old.gain, 1.0);
+        assert_eq!((old.gain, old.muted_tracks(), old.layers.len()), (1.0, 0, 0));
     }
 
     #[test]
@@ -201,15 +267,27 @@ mod tests {
             beats_per_bar: 3,
             rate: 8_000,
             names: crate::loop_control::DEFAULT_NAMES.map(String::from).to_vec(),
-            loops: vec![SavedLoop { slot: 1, bars: 2, file: file_name(1, "Verse"), gain: 0.5 }],
+            loops: vec![SavedLoop {
+                slot: 1,
+                bars: 2,
+                file: file_name(1, "Verse"),
+                gain: 0.5,
+                muted: false,
+                layers: vec![SavedLayer { file: layer_file_name(1, "Verse", 0), muted: true }],
+                originals: Vec::new(),
+            }],
+            semitones: -3,
         };
         let pcm: Vec<f32> = (0..200).map(|i| i as f32 / 200.0).collect();
         let at = folder(&dir, "Test").unwrap();
-        write(&at, &song, &[&pcm]).unwrap();
-        write(&at, &song, &[&pcm]).unwrap();
+        let over = [0.25; 100];
+        write(&at, &song, &[vec![&pcm, &over]]).unwrap();
+        write(&at, &song, &[vec![&pcm, &over]]).unwrap();
         assert_eq!(list(&dir), ["Test"]);
         assert_eq!(read(&at).unwrap(), song);
         assert_eq!(read_wav(&at.join("2 Verse.wav")).unwrap(), (8_000, pcm));
+        assert_eq!(read_wav(&at.join("2 Verse layer 1.wav")).unwrap(), (8_000, over.to_vec()));
+        assert_eq!(song.loops[0].muted_tracks(), 0b10);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

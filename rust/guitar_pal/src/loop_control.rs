@@ -14,26 +14,32 @@ mod status;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
+use dsp::clock::BarClock;
 use dsp::looper::{
-    DEFAULT_TAKE_S, LoopCommand, LoopState, MAX_FADE_S, SLOTS, SONG_PARTS, Switch, history_buffer, layer_buffer,
+    COPY_SPEED, DEFAULT_TAKE_S, Exported, LAYERS, LoopCommand, LoopState, MAX_FADE_S, SLOTS, SONG_PARTS, Switch,
+    history_buffer, layer_buffer,
 };
 
 use crate::fine_cut::FineCut;
+use crate::originals::{Original, Tape};
 use crate::record_trigger::{Job, alone};
 
 pub(crate) use ends::Reporter;
-pub use ends::{Exported, LoopAudio, LoopReports};
+pub use ends::{LoopAudio, LoopReports};
+pub(crate) use names::filled_up;
 use names::same;
 pub use names::{DEFAULT_NAMES, PART_NAMES, Slots};
 pub use status::{LoopAction, LoopStatus};
 
-/// Commands waiting for the audio thread; a few at a time are plenty.
-const COMMANDS: usize = 32;
+/// Commands waiting for the audio thread: opening a song sends up to three for every slot, and a few more.
+const COMMANDS: usize = 4 * SLOTS;
 /// Events and returned buffers: room for more than the commands can cause between two looks.
-const EVENTS: usize = 256;
+const EVENTS: usize = 512;
 
 /// What `Command::TrimTake` can choose from in a slot: the loop starts at bar `start` of the `available` ones.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -50,6 +56,15 @@ struct KeptTake {
     edits: u64,
     range: TrimRange,
     cut: FineCut,
+}
+
+/// The originals of the tracks just loaded into `slot`. Their numbers are known once the looper has done so many
+/// `LoopState::loads`.
+struct Loaded {
+    slot: usize,
+    loads: u64,
+    /// Track 0 is the loop.
+    originals: Vec<(usize, Original)>,
 }
 
 /// Where `Command::Loop` goes: names to slots, allocation, the queue to the audio thread.
@@ -74,9 +89,16 @@ pub struct LoopControl {
     /// Samples of the largest loop sent to each slot since the last reset: an export of it fits in as many, also
     /// while the looper still has edits before it to do.
     largest: [usize; SLOTS],
+    /// The most layers each slot can have had since then.
+    stacked: [usize; SLOTS],
     /// `LoopCommand::Place`s sent, for `LoopState::places`.
     places: u64,
     kept_take: Option<KeptTake>,
+    /// `LoopCommand::Load`s and `Stack`s sent, for `LoopState::loads`.
+    loads: u64,
+    /// What the tracks were made from that are not as recorded, by their `LoopState::slot_audio`.
+    originals: HashMap<u64, Original>,
+    loaded: Vec<Loaded>,
     /// The name each slot's loop had before it was deleted or replaced, for `undo`: another part may take the
     /// name meanwhile.
     deleted: [Option<String>; SLOTS],
@@ -104,8 +126,12 @@ impl LoopControl {
             generation: 0,
             slot_edits: [0; SLOTS],
             largest: [0; SLOTS],
+            stacked: [0; SLOTS],
             places: 0,
             kept_take: None,
+            loads: 0,
+            originals: HashMap::new(),
+            loaded: Vec::new(),
             deleted: Default::default(),
             replacing: Default::default(),
         };
@@ -121,6 +147,7 @@ impl LoopControl {
 
     pub fn attach(&mut self, rate: f32, state: Arc<LoopState>) {
         self.attached = Some((rate, state));
+        self.forget_originals();
     }
 
     pub fn slots(&self) -> &Slots {
@@ -175,6 +202,73 @@ impl LoopControl {
             let st = state.snapshot();
             TrimRange { start: st.slot_start[slot], available: st.slot_available[slot], suggested: None }
         })
+    }
+
+    /// What the track of this number (`LoopState::slot_audio`) was made from; `None` when it is as recorded.
+    pub(crate) fn original(&mut self, number: u64) -> Option<Original> {
+        self.settle_loaded();
+        self.originals.get(&number).cloned()
+    }
+
+    pub(crate) fn add_originals(&mut self, originals: HashMap<u64, Original>) {
+        self.originals.extend(originals);
+    }
+
+    /// Drops all others.
+    pub(crate) fn set_originals(&mut self, originals: HashMap<u64, Original>) {
+        self.forget_originals();
+        self.originals = originals;
+    }
+
+    /// For tracks of the part just loaded into `slot`.
+    pub(crate) fn load_originals(&mut self, slot: usize, originals: Vec<(usize, Original)>) {
+        self.loaded.push(Loaded { slot, loads: self.loads, originals });
+    }
+
+    fn settle_loaded(&mut self) {
+        let Some((_, state)) = &self.attached else { return };
+        let done = state.loads.load(Ordering::Acquire);
+        for l in self.loaded.extract_if(.., |l| l.loads <= done) {
+            let (_, numbers) = state.audio(l.slot);
+            self.originals.extend(l.originals.into_iter().map(|(track, original)| (numbers[track], original)));
+        }
+        self.originals.remove(&0);
+    }
+
+    fn forget_originals(&mut self) {
+        self.originals.clear();
+        self.loaded.clear();
+    }
+
+    /// What the originals are on, each once.
+    pub(crate) fn tapes(&mut self) -> Vec<Arc<Tape>> {
+        self.settle_loaded();
+        let mut tapes: Vec<Arc<Tape>> = self.originals.values().map(|o| o.tape().clone()).collect();
+        tapes.sort_by_key(Arc::as_ptr);
+        tapes.dedup_by(|a, b| Arc::ptr_eq(a, b));
+        tapes
+    }
+
+    /// The slowest and fastest whole BPM that all parts can play at: from half to double what each track was
+    /// recorded at.
+    pub fn tempo_range(&mut self) -> (u32, u32) {
+        let (mut slowest, mut fastest) = (BarClock::MIN_BPM, BarClock::MAX_BPM);
+        let Some((_, state)) = self.attached() else { return (slowest as u32, fastest as u32) };
+        let st = state.snapshot();
+        for slot in (0..SLOTS).filter(|&s| st.slot_bars[s] > 0) {
+            let (_, numbers) = state.audio(slot);
+            for number in &numbers[..=st.slot_layers[slot] as usize] {
+                let bpm = self.original(*number).map_or(st.bpm, |original| original.bpm);
+                (slowest, fastest) = (slowest.max(bpm / 2.0), fastest.min(bpm * 2.0));
+            }
+        }
+        // Rounded, the tempo now may lie just outside.
+        let now = st.bpm.round() as u32;
+        if alone(&st, None) {
+            (slowest as u32, fastest as u32)
+        } else {
+            (now.min(slowest.ceil() as u32), now.max(fastest as u32))
+        }
     }
 
     pub(crate) fn set_jobs(&mut self, jobs: std::sync::mpsc::Sender<Job>) {
@@ -307,12 +401,12 @@ impl LoopControl {
     }
 
     /// Asks the looper for a copy of `slot`; it comes back through `take_export`.
-    pub fn export(&mut self, slot: usize) -> Result<(), String> {
-        if self.attached.is_none() {
-            return Err("the looper is not running".into());
-        }
-        let samples = self.largest.get(slot).copied().unwrap_or(0);
-        self.send(LoopCommand::Export { slot, into: vec![0.0; samples].into() })
+    /// Returns how long the looper copies at most.
+    pub fn export(&mut self, slot: usize, whole: bool) -> Result<Duration, String> {
+        let Some((rate, _)) = self.attached else { return Err("the looper is not running".into()) };
+        let samples = self.largest.get(slot).map_or(0, |loop_samples| loop_samples * (1 + self.stacked[slot]));
+        self.send(LoopCommand::Export { slot, whole, into: vec![0.0; samples].into() })?;
+        Ok(Duration::from_secs_f32(samples as f32 / 2.0 / (COPY_SPEED as f32 * rate)))
     }
 
     /// Whether the audio is gone, which would answer an export.
@@ -327,6 +421,15 @@ impl LoopControl {
     /// Puts `bars` bars of stereo audio at the looper's tempo into `slot`.
     pub fn load(&mut self, slot: usize, audio: Box<[f32]>, bars: u32) -> Result<(), String> {
         self.send(LoopCommand::Load { slot, audio, bars })
+    }
+
+    /// Puts `layers` over the loop just loaded into `slot`; `muted` as in `LoopSnapshot::slot_muted`.
+    pub fn stack(&mut self, slot: usize, layers: Vec<Box<[f32]>>, muted: u16) -> Result<(), String> {
+        if layers.len() > LAYERS {
+            return Err(format!("a part has at most {LAYERS} layers"));
+        }
+        let mut layers = layers.into_iter();
+        self.send(LoopCommand::Stack { slot, layers: std::array::from_fn(|_| layers.next()), muted })
     }
 
     /// Names every slot at once; `false`, and nothing changed, for an empty name or one used twice.
@@ -377,35 +480,47 @@ impl LoopControl {
             | LoopCommand::Trim { slot, .. } => Some(*slot),
             _ => None,
         };
-        let mut largest = self.largest;
+        let (mut largest, mut stacked) = (self.largest, self.stacked);
         match &cmd {
             LoopCommand::Load { slot, audio, .. } | LoopCommand::Place { slot, audio, .. } if *slot < SLOTS => {
                 largest[*slot] = largest[*slot].max(audio.len());
+            }
+            LoopCommand::Layer { slot, buffer } if *slot < SLOTS && !buffer.is_empty() => {
+                stacked[*slot] = LAYERS.min(stacked[*slot] + 1);
+            }
+            LoopCommand::Stack { slot, layers, .. } if *slot < SLOTS => {
+                stacked[*slot] = stacked[*slot].max(layers.iter().flatten().count());
             }
             LoopCommand::Retime { audio, .. } => {
                 for (most, audio) in largest.iter_mut().zip(audio) {
                     *most = (*most).max(audio.as_ref().map_or(0, |a| a.len()));
                 }
             }
-            LoopCommand::Reset => largest = [0; SLOTS],
+            LoopCommand::Reset => (largest, stacked) = Default::default(),
             _ => {}
         }
         let place = matches!(cmd, LoopCommand::Place { .. });
+        let load = matches!(cmd, LoopCommand::Load { .. } | LoopCommand::Stack { .. });
         // Read before the audio thread gets the command: a delete or a retake empties the slot.
         let edit = edit.filter(|&slot| slot < SLOTS);
         let (held, revision) = edit.map_or((false, 0), |slot| self.slot_now(slot));
         if let Some(slot) = edit {
             self.settle_name(slot);
+            // From here on the slot may hold something else than what was loaded.
+            self.settle_loaded();
+            self.loaded.retain(|l| l.slot != slot);
         }
         self.commands.push(cmd).map_err(|_| "the looper's queue is full".to_string())?;
-        self.largest = largest;
+        (self.largest, self.stacked) = (largest, stacked);
         self.places += u64::from(place);
+        self.loads += u64::from(load);
         if reset {
             self.generation += 1;
             self.kept_take = None;
         }
         if reset {
             (self.deleted, self.replacing) = Default::default();
+            self.forget_originals();
         }
         if retime {
             self.slot_edits.iter_mut().for_each(|edits| *edits += 1);

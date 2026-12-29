@@ -3,18 +3,19 @@
 //!
 //! ```text
 //! part   dry, exactly its bars: put end to end it loops without a click, and a DAW adds its own effects
+//! layers a part as its loop and each layer over it, dry and equally long: played together they are the part
 //! song   the whole arrangement once, with echo and reverb, until they have died away
 //! ```
 
 use std::path::Path;
 use std::sync::Arc;
 
-use dsp::looper::{LoopCommand, LoopEvent, Looper, SONG_PARTS, Sink, Switch};
+use dsp::looper::{LAYERS, LoopCommand, LoopEvent, Looper, SONG_PARTS, Sink, Switch};
 use dsp::params::KNOBS;
 use dsp::{Chain, Params};
 use hound::{SampleFormat, WavSpec, WavWriter};
 
-use crate::song::wav;
+use crate::song::{io, wav};
 use crate::{Error, Result};
 
 const BLOCK: usize = 512;
@@ -31,6 +32,8 @@ const QUIET: f32 = 0.001;
 pub enum Export {
     /// The part in this slot.
     Part(usize),
+    /// The loop in this slot and its layers, muted or not, a file each.
+    Layers(usize),
     /// Parts one after another: (slot, times).
     Song(Vec<(usize, u32)>),
 }
@@ -39,7 +42,7 @@ impl Export {
     /// The slots it needs, each once.
     pub(crate) fn slots(&self) -> Vec<usize> {
         let mut slots = match self {
-            Export::Part(slot) => vec![*slot],
+            Export::Part(slot) | Export::Layers(slot) => vec![*slot],
             Export::Song(parts) => parts.iter().map(|p| p.0).collect(),
         };
         slots.sort_unstable();
@@ -52,6 +55,9 @@ impl Export {
 pub(crate) struct LoopCopy {
     pub slot: usize,
     pub audio: Box<[f32]>,
+    pub layers: Vec<Box<[f32]>>,
+    /// As in `LoopSnapshot::slot_muted`.
+    pub muted: u16,
     pub bars: u32,
     pub gain: f32,
 }
@@ -68,6 +74,7 @@ impl Recording {
     pub fn write(self, what: &Export, params: &Params, path: &Path) -> Result<()> {
         match what {
             Export::Part(slot) => self.write_part(*slot, path),
+            Export::Layers(slot) => self.write_layers(*slot, path),
             Export::Song(parts) => self.write_song(parts, params, path),
         }
     }
@@ -88,6 +95,33 @@ impl Recording {
         let mut file = Wav::create(path, rate)?;
         file.write(audio.iter().map(|s| s * scale))?;
         file.finish()
+    }
+
+    /// `Loop.wav`, `Layer 1.wav`, ... in `folder`, all turned down alike if one were too loud.
+    fn write_layers(self, slot: usize, folder: &Path) -> Result<()> {
+        let (rate, frames) = (self.rate, self.frames(slot)?);
+        let part = self.loops.iter().find(|l| l.slot == slot);
+        let tracks = part.map_or(0, |l| 1 + l.layers.len());
+        let samples = part.into_iter().flat_map(|l| std::iter::once(&l.audio).chain(&l.layers).flat_map(|a| a.iter()));
+        let peak = samples.fold(0.0f32, |p, s| p.max(s.abs())) * part.map_or(1.0, |l| l.gain);
+        let scale = if peak > 1.0 { 1.0 / peak } else { 1.0 };
+        let mut looper = self.into_looper();
+        looper.command(LoopCommand::Play { slot, switch: Switch::NextBar }, &mut Nowhere);
+        std::fs::create_dir_all(folder).map_err(io)?;
+        for track in 0..tracks {
+            for t in 0..tracks {
+                looper.command(LoopCommand::Solo { slot, track: t, on: t == track }, &mut Nowhere);
+            }
+            play(&mut looper, frames, |_, _| Ok(()))?;
+            let name = if track == 0 { "Loop.wav".into() } else { format!("Layer {track}.wav") };
+            let mut file = Wav::create(&folder.join(name), rate)?;
+            play(&mut looper, frames, |l, r| {
+                l.iter_mut().chain(r.iter_mut()).for_each(|s| *s *= scale);
+                file.write_channels(l, r)
+            })?;
+            file.finish()?;
+        }
+        Ok(())
     }
 
     fn write_song(self, parts: &[(usize, u32)], params: &Params, path: &Path) -> Result<()> {
@@ -145,8 +179,13 @@ impl Recording {
         let mut looper = Looper::new(self.rate as f32);
         looper.set_monitor(false);
         looper.command(LoopCommand::Tempo { bpm: self.bpm, beats_per_bar: self.beats_per_bar }, &mut Nowhere);
-        for LoopCopy { slot, audio, bars, gain } in self.loops {
+        for LoopCopy { slot, audio, layers, muted, bars, gain } in self.loops {
             looper.command(LoopCommand::Load { slot, audio, bars }, &mut Nowhere);
+            if !layers.is_empty() {
+                let mut layers = layers.into_iter();
+                let layers = std::array::from_fn::<_, LAYERS, _>(|_| layers.next());
+                looper.command(LoopCommand::Stack { slot, layers, muted }, &mut Nowhere);
+            }
             looper.command(LoopCommand::Volume { slot, gain }, &mut Nowhere);
         }
         looper
@@ -221,7 +260,8 @@ mod tests {
 
     /// `bars` bars at the constant `level`, seam included.
     fn flat(slot: usize, bars: u32, level: f32, gain: f32) -> LoopCopy {
-        LoopCopy { slot, audio: vec![level; 2 * (bars as usize * BAR + SEAM)].into(), bars, gain }
+        let audio = vec![level; 2 * (bars as usize * BAR + SEAM)].into();
+        LoopCopy { slot, audio, layers: Vec::new(), muted: 0, bars, gain }
     }
 
     fn recording(loops: Vec<LoopCopy>) -> Recording {
@@ -250,7 +290,7 @@ mod tests {
         let frames = 2 * BAR;
         let ramp = |i: usize| 0.5 * i as f32 / frames as f32;
         let audio = (0..frames + SEAM).flat_map(|i| [ramp(i), -ramp(i)]).collect();
-        let part = LoopCopy { slot: 3, audio, bars: 2, gain: 1.0 };
+        let part = LoopCopy { slot: 3, audio, layers: Vec::new(), muted: 0, bars: 2, gain: 1.0 };
         let v = written("part", recording(vec![part]), Export::Part(3), &Params::default());
         assert_eq!(v.len(), 2 * frames);
         let (first, last) = (v[0], v[v.len() - 2]);
@@ -265,6 +305,36 @@ mod tests {
         assert!((quiet[BAR] - 0.2).abs() < 1e-3, "{}", quiet[BAR]);
         let loud = written("loud", recording(vec![flat(0, 1, 0.9, 2.0)]), Export::Part(0), &dry());
         assert!((loud[BAR] - 1.0).abs() < 1e-3, "{}", loud[BAR]);
+    }
+
+    #[test]
+    fn a_part_leaves_out_what_is_muted_but_its_layers_are_all_there() {
+        let part = |loud: f32, gain| {
+            let layers = [0.25, 0.5].map(|level| vec![loud * level; 2 * BAR].into()).to_vec();
+            LoopCopy { layers, muted: 0b010, ..flat(2, 1, loud * 0.125, gain) }
+        };
+        let mixed = written("muted", recording(vec![part(1.0, 1.0)]), Export::Part(2), &dry());
+        assert!((mixed[BAR] - 0.625).abs() < 1e-3, "{}", mixed[BAR]);
+        let folder = std::env::temp_dir().join(format!("guitar_pal_layers_{}", std::process::id()));
+        for (loud, gain, levels) in [(1.0, 1.0, [0.125, 0.25, 0.5]), (1.8, 2.0, [0.25, 0.5, 1.0])] {
+            recording(vec![part(loud, gain)]).write(&Export::Layers(2), &dry(), &folder).unwrap();
+            for (file, level) in ["Loop.wav", "Layer 1.wav", "Layer 2.wav"].iter().zip(levels) {
+                let (_, v) = read_wav(&folder.join(file)).unwrap();
+                assert_eq!(v.len(), 2 * BAR);
+                assert!(v.iter().all(|s| (s - level).abs() < 1e-3), "{file} at volume {gain}: {}", v[0]);
+            }
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_song_has_the_layers_that_are_not_muted() {
+        for (muted, want) in [(0b000, 0.75), (0b010, 0.5)] {
+            let layers = [0.25, 0.5].map(|level| vec![level; 2 * BAR].into()).to_vec();
+            let part = LoopCopy { layers, muted, ..flat(2, 1, 0.0, 1.0) };
+            let v = written("song_layers", recording(vec![part]), Export::Song(vec![(2, 1)]), &dry());
+            assert!((v[BAR] - want).abs() < 1e-3, "muted {muted:b}: {}", v[BAR]);
+        }
     }
 
     #[test]
@@ -290,7 +360,7 @@ mod tests {
             noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             0.5 * (noise as f32 / u32::MAX as f32 - 0.5)
         });
-        let part = LoopCopy { slot: 0, audio: audio.collect(), bars: 1, gain: 1.0 };
+        let part = LoopCopy { slot: 0, audio: audio.collect(), layers: Vec::new(), muted: 0, bars: 1, gain: 1.0 };
         let v = written("tail", recording(vec![part]), Export::Song(vec![(0, 1)]), &params);
         let tail_s = (v.len() / 2 - BAR) as f32 / RATE as f32;
         assert!((0.5..5.0).contains(&tail_s), "{tail_s} s");

@@ -54,6 +54,26 @@ fn new_parts_are_named_in_turn_and_a_taken_name_gets_a_number() {
     assert!(matches!(audio.next_command(), Some(LoopCommand::Song { len: 2, again: 0, .. })));
 }
 
+#[test]
+fn all_parts_have_to_reach_a_tempo() {
+    let (mut control, _audio, _) = LoopControl::new();
+    let state = Arc::new(LoopState::default());
+    control.attach(8_000.0, state.clone());
+    assert_eq!(control.tempo_range(), (30, 300), "without parts");
+    state.bpm.set(150.0);
+    state.slot_bars[1].store(4, Ordering::Relaxed);
+    assert_eq!(control.tempo_range(), (75, 300));
+    state.slot_audio[1][0].store(7, Ordering::Relaxed);
+    control.add_originals(HashMap::from([(7, Original::new(Box::default(), 100.5, 0))]));
+    assert_eq!(control.tempo_range(), (51, 201), "recorded slower than it plays now");
+    state.slot_bars[3].store(4, Ordering::Relaxed);
+    assert_eq!(control.tempo_range(), (75, 201), "with one recorded at the tempo now");
+    state.slot_layers[1].store(1, Ordering::Relaxed);
+    assert_eq!(control.tempo_range(), (75, 201), "with a layer at the tempo now");
+    state.slot_audio[1][0].store(8, Ordering::Relaxed);
+    assert_eq!(control.tempo_range(), (75, 300), "recorded anew");
+}
+
 /// A new loop goes into `slot`.
 fn placed(control: &mut LoopControl, slot: usize) {
     let place = LoopCommand::Place { slot, audio: Box::default(), bars: 4, tempo: None, anchor: 0, adjust: false };
@@ -157,18 +177,22 @@ fn a_loaded_loop_comes_back_as_an_export() {
     // 120 BPM in 4/4 at 8 kHz: 16 000 frames a bar, and 40 of seam.
     let frames = 2 * 16_000 + 40;
     control.load(2, vec![0.25; 2 * frames].into(), 2).unwrap();
+    let layers = [0.5, 0.75].map(|level| vec![level; 2 * 32_000].into()).to_vec();
+    control.stack(2, layers, 0).unwrap();
     let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
     // The looper has not loaded it yet.
-    control.export(2).unwrap();
+    control.export(2, false).unwrap();
     for _ in 0..10 {
         while let Some(cmd) = audio.next_command() {
             looper.command(cmd, &mut audio);
         }
         looper.process(&mut left, &mut right, &mut [0.0; 256], &mut audio);
     }
-    let (slot, pcm, got, _) = control.take_export().expect("the export");
-    assert_eq!((slot, got), (2, frames as u64));
-    assert!(pcm[..2 * frames].iter().all(|&v| v == 0.25));
+    let copy = control.take_export().expect("the export");
+    assert_eq!((copy.slot, copy.frames), (2, frames as u64));
+    assert!(copy.audio().iter().all(|&v| v == 0.25));
+    let layers: Vec<&[f32]> = copy.layers().collect();
+    assert_eq!(layers, [&vec![0.5; 2 * 32_000][..], &vec![0.75; 2 * 32_000]]);
 }
 
 #[test]
@@ -180,7 +204,7 @@ fn an_export_ends_at_once_when_the_parts_are_deleted() {
     let control = std::sync::Mutex::new(control);
     let start = std::time::Instant::now();
     std::thread::scope(|s| {
-        let export = s.spawn(|| crate::Guitar::export(&control, 0));
+        let export = s.spawn(|| crate::Guitar::export(&control, 0, false));
         while audio.next_command().is_none() {
             assert!(start.elapsed().as_secs() < 5, "the looper is never asked");
             std::thread::yield_now();
@@ -199,7 +223,7 @@ fn an_export_ends_at_once_when_it_is_refused() {
     let control = std::sync::Mutex::new(control);
     let start = std::time::Instant::now();
     std::thread::scope(|s| {
-        let export = s.spawn(|| crate::Guitar::export(&control, 0));
+        let export = s.spawn(|| crate::Guitar::export(&control, 0, false));
         while !export.is_finished() && start.elapsed().as_secs() < 5 {
             if let Some(cmd) = audio.next_command() {
                 looper.command(cmd, &mut audio);
@@ -219,6 +243,6 @@ fn an_export_ends_at_once_when_the_audio_stops() {
     control.attach(8_000.0, state);
     drop(audio);
     let start = std::time::Instant::now();
-    assert!(crate::Guitar::export(&std::sync::Mutex::new(control), 0).is_err());
+    assert!(crate::Guitar::export(&std::sync::Mutex::new(control), 0, false).is_err());
     assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
 }

@@ -16,7 +16,10 @@
 //!
 //! Runs off the audio thread: it allocates.
 
-use song_parts::features::{DECIMATE, Features, HOP, autocorr, chords_at, envelope, features, match_at, sample_of};
+use song_parts::features::{
+    DECIMATE, Features, HOP, autocorr, chords_at, envelope, features, first_strum, match_at, sample_of, snap_to_attack,
+};
+use song_parts::groove;
 
 use crate::looper::CLICK_HZ;
 use crate::strike::Strikes;
@@ -33,8 +36,6 @@ const CHORDS_MULTIPLE: f32 = 0.95;
 const MIN_MATCH: f32 = 0.55;
 /// And how well its chords must match (measured: repetitions 0.91 and more, single passes 0.61 and less).
 const MIN_CHORDS: f32 = 0.8;
-/// Strums softer than this, relative to the loudest flux, are not the first one (noise, touching a string).
-const FIRST_STRUM: f32 = 0.15;
 /// A length within this many bars of a whole bar count is that bar count.
 const SNAP_BARS: f32 = 0.15;
 /// How far, in beats, a pass may be from whole bars of the take's beat.
@@ -56,10 +57,6 @@ const ATTACK_BEFORE_S: f32 = 0.02;
 const ATTACK_AFTER_S: f32 = 0.04;
 /// How far a downbeat may be from the pattern of its pass; other strums lie further apart.
 const ATTACK_REACH_S: f32 = 0.06;
-/// The start of the window around an attack that shows the noise before it.
-const NOISE_S: f32 = 0.0025;
-/// The quietest tenth of the take is the noise floor; a strum is this many times louder.
-const OVER_NOISE: f32 = 0.5;
 
 /// What the record trigger may choose from; `bpm` depends on it only for a free length.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -161,21 +158,6 @@ impl Default for Search {
     fn default() -> Self {
         Self { beats_per_bar: 4, min_bpm: 80.0, max_bpm: 160.0, repeats: true }
     }
-}
-
-/// The first hop with a strum: its flux is a good part of the loudest, and it stands out of the noise floor.
-fn first_strum(f: &Features) -> Option<usize> {
-    let loudest = f.flux.iter().copied().fold(0.0, f32::max);
-    if loudest <= 0.0 {
-        return None;
-    }
-    let mut sorted = f.energy.clone();
-    sorted.sort_by(f32::total_cmp);
-    let floor = sorted[sorted.len() / 2] * OVER_NOISE;
-    // The energy frame covers a strum fully a few hops after its flux.
-    (0..f.flux.len()).find(|&h| {
-        f.flux[h] >= loudest * FIRST_STRUM && f.energy[h..(h + 6).min(f.energy.len())].iter().any(|&e| e >= floor)
-    })
 }
 
 /// The peak around `h` of `score`, to a fraction of a hop.
@@ -361,11 +343,14 @@ fn single_pass(f: &Features, scores: &[f32], lo: usize, best: f32, best_lag: usi
 /// Played once, with a steady beat: whole bars at that tempo, two choices when the end is between bar lines.
 fn by_beat(f: &Features, first: usize, start: usize, end: usize, s: &Search) -> Option<Analysis> {
     let hops = f.flux.len();
-    let beat = beat_of(f, s, first, hops)?;
+    // Whether there is a beat; `groove` tells its tempo from the half and the dotted one more often.
+    let steady = beat_of(f, s, first, hops)?;
+    let (beat, near) = groove::beat(f, s.min_bpm, s.max_bpm).map_or((steady, 0.1), |beat| (beat, 0.03));
     // The rhythm repeats every bar: the bar, over all of them, gives the tempo more precisely than a beat.
     let guess = beat * s.beats_per_bar as f32;
     let flux_at = |lag: usize| autocorr(&f.flux, lag, first, hops);
-    let bar = ((guess * 0.9) as usize..=(guess * 1.1) as usize).max_by(|&a, &b| flux_at(a).total_cmp(&flux_at(b)));
+    let bar = ((guess * (1.0 - near)) as usize..=(guess * (1.0 + near)) as usize)
+        .max_by(|&a, &b| flux_at(a).total_cmp(&flux_at(b)));
     let bar = bar.map_or(guess, |b| parabolic(&flux_at, b));
     let bar_len = refine(f, start, bar * f.hop) as f32;
     let bpm = f.hops_per_min * f.hop * s.beats_per_bar as f32 / bar_len;
@@ -433,23 +418,6 @@ pub fn strikes(take: &[f32], rate: f32) -> Vec<usize> {
         }
     }
     at
-}
-
-/// Moves `at` back to where the strum's attack begins: the last quiet sample within 30 ms before the peak.
-pub(crate) fn snap_to_attack(take: &[f32], at: usize, rate: f32) -> usize {
-    let w = (0.03 * rate) as usize;
-    let from = at.saturating_sub(w);
-    let to = (at + w).min(take.len());
-    if to <= from {
-        return at;
-    }
-    let loudest = |x: &[f32]| x.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-    let peak = loudest(&take[from..to]);
-    // Only a window that starts before the strum shows the noise; a take may begin with it.
-    let noise = if at >= w { loudest(&take[from..(from + (NOISE_S * rate) as usize).min(to)]) } else { 0.0 };
-    let quiet = (peak * 0.1).max(noise * 2.0);
-    // The first sample of the window that rises above a tenth of the strum's peak, and above the noise before it.
-    take[from..to].iter().position(|s| s.abs() >= quiet).map_or(at, |i| from + i)
 }
 
 #[cfg(test)]

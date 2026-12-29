@@ -1,5 +1,7 @@
 //! What the slots hold: emptying them, and the one step back that `Undo` can take.
 
+use std::sync::atomic::Ordering::Release;
+
 use super::*;
 
 impl Looper {
@@ -46,6 +48,7 @@ impl Looper {
                 sink.event(LoopEvent::Cleared { slot });
             }
         }
+        self.semitones = 0;
         sink.event(LoopEvent::Stopped);
     }
 
@@ -73,7 +76,7 @@ impl Looper {
             return self.empty(slot, sink);
         }
         let held = std::mem::take(&mut self.slots[slot]);
-        self.set_undo(Some(Undo { slot, clock: self.clock, before: Before::Loop { held, deleted } }), sink);
+        self.set_undo(Some(self.undo_to(slot, Before::Loop { held, deleted })), sink);
     }
 
     /// A new loop is about to go into `slot`: the loop there is kept, but one deleted earlier is not its past.
@@ -101,13 +104,17 @@ impl Looper {
         }
     }
 
+    pub(super) fn undo_to(&self, slot: usize, before: Before) -> Undo {
+        Undo { slot, clock: self.clock, semitones: self.semitones, before }
+    }
+
     pub(super) fn set_undo(&mut self, next: Option<Undo>, sink: &mut impl Sink) {
         if let Some(Undo { before: Before::Loop { held, .. }, .. }) = std::mem::replace(&mut self.undo, next) {
             Self::free(held, sink);
         }
     }
 
-    /// Whether the tempo has to stay for the loops in other slots than `slot`.
+    /// Whether the tempo and the pitch have to stay for the loops in other slots than `slot`.
     pub(super) fn tempo_fixed(&self, slot: usize) -> bool {
         self.slots.iter().enumerate().any(|(i, s)| i != slot && s.len > 0)
     }
@@ -116,7 +123,7 @@ impl Looper {
     pub(super) fn undo_refusal(&self, u: &Undo) -> Option<Refusal> {
         if self.in_use(u.slot) || self.clearing[u.slot] {
             Some(Refusal::Busy)
-        } else if u.clock != self.clock && self.tempo_fixed(u.slot) {
+        } else if (u.clock, u.semitones) != (self.clock, self.semitones) && self.tempo_fixed(u.slot) {
             Some(Refusal::Tempo)
         } else {
             None
@@ -140,8 +147,9 @@ impl Looper {
         if let Some(why) = why {
             return sink.event(LoopEvent::Refused { slot: Some(slot), why });
         }
-        let Some(Undo { clock, before, .. }) = self.undo.take() else { return };
+        let Some(Undo { clock, semitones, before, .. }) = self.undo.take() else { return };
         let newer_clock = std::mem::replace(&mut self.clock, clock);
+        let newer_semitones = std::mem::replace(&mut self.semitones, semitones);
         let s = &mut self.slots[slot];
         let newer = match before {
             Before::Range { start, len } => {
@@ -154,7 +162,7 @@ impl Looper {
                 (held.len > 0).then_some(Before::Loop { held, deleted: false })
             }
         };
-        self.undo = newer.map(|before| Undo { slot, clock: newer_clock, before });
+        self.undo = newer.map(|before| Undo { slot, clock: newer_clock, semitones: newer_semitones, before });
         self.invalidate_slot(slot);
         if self.fades(slot) {
             self.fading = None;
@@ -178,8 +186,22 @@ impl Looper {
         }
     }
 
+    /// The number of a new audio, for `LoopState::slot_audio`.
+    pub(super) fn number(&mut self) -> u64 {
+        self.numbered += 1;
+        self.numbered
+    }
+
+    /// The same for a loop and the `layers` over it.
+    pub(super) fn numbers(&mut self, layers: usize) -> [u64; TRACKS] {
+        std::array::from_fn(|i| if i <= layers { self.number() } else { 0 })
+    }
+
     pub(super) fn invalidate_slot(&self, slot: usize) {
-        self.state.slot_revision[slot].fetch_add(1, Relaxed);
+        for (shown, audio) in self.state.slot_audio[slot].iter().zip(self.slots[slot].audio) {
+            shown.store(audio, Relaxed);
+        }
+        self.state.slot_revision[slot].fetch_add(1, Release);
     }
 
     /// Whether `slot` holds a loop that is not about to be cleared.

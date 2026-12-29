@@ -1,6 +1,6 @@
 # Notices
 
-Guitar Pal, Copyright (c) 2026 Marco Mengelkoch, is licensed under MIT OR Apache-2.0 (see `LICENSE-MIT`,
+GrooveTrace, Copyright (c) 2026 Marco Mengelkoch, is licensed under MIT OR Apache-2.0 (see `LICENSE-MIT`,
 `LICENSE-APACHE`).
 
 ## Origin of reused code
@@ -29,3 +29,6 @@ tracking by dynamic programming", JNMR 2007).
 | mq-bridge, tokio, serde, rtrb, realfft/rustfft, rubato, hound, async-trait, thiserror and other crates | MIT and/or Apache-2.0 |
 
 `cargo deny check licenses bans sources` (config in `rust/deny.toml`) checks that no GPL dependency comes in.
+
+The app shows the full license texts under **Settings → Licenses**. `./build.sh licenses` collects those of the Rust
+crates with `cargo about` (config in `rust/about.toml`).

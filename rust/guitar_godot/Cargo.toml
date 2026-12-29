@@ -3,6 +3,7 @@ name = "guitar_godot"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [lib]
 name = "guitar_pal_godot"

@@ -1,7 +1,8 @@
-//! The parts of a finished song (verse, chorus, bridge, ...) from a WAV or MP3 file, for Guitar Pal's import, for
+//! The parts of a finished song (verse, chorus, bridge, ...) from a WAV or MP3 file, for GrooveTrace's import, for
 //! the command line (`main.rs`), and as locators in an Ableton Live Set.
 //!
-//! `structure` does the analysis. Without the feature `files`, only that and what it is built on is there.
+//! `structure` does the analysis; `groove` finds the tempo and the meter of a few bars, `key` the key. Without the
+//! feature `files`, only that and what it is built on is there.
 
 #[cfg(feature = "files")]
 pub mod ableton;
@@ -9,6 +10,8 @@ pub mod chord;
 #[cfg(feature = "files")]
 mod decode;
 pub mod features;
+pub mod groove;
+pub mod key;
 pub mod rhythm;
 pub mod structure;
 
@@ -75,7 +78,9 @@ mod tests {
     #[test]
     fn a_meter_of_no_beats_is_reported_as_it_was_used() {
         // A click every half second.
-        let click = |i: usize| if i % 4_000 < 200 { 0.8 * (i as f32 * 0.7).sin() } else { 0.0 };
+        let click = |i: usize| {
+            if i % 4_000 < 200 { 0.8 * (i as f32 * 0.7).sin() } else { 0.0 }
+        };
         let stereo: Vec<f32> = (0..8_000 * 40).flat_map(|i| [click(i), click(i)]).collect();
         assert_eq!(super::find(&stereo, 8_000, 0).unwrap().beats_per_bar, 1);
     }

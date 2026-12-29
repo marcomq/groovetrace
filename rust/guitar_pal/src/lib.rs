@@ -1,4 +1,4 @@
-//! Guitar Pal: a guitar effect for the phone, microphone in, loudspeaker or headphones out.
+//! GrooveTrace: a guitar effect for the phone, microphone in, loudspeaker or headphones out.
 //!
 //! ```text
 //! engine           Guitar::start: audio, control routes and the threads beside them   ← start reading here
@@ -8,9 +8,11 @@
 //! mic_analysis     the listening thread: dry microphone → 16 kHz chunks on [audio.mic]
 //! loop_control     the looper's control side: slot names, buffers, reports on [loop.status]
 //! record_trigger   the record button: listen, find the loop (dsp::repeat), cut it, play it on in time
+//! originals        the parts as recorded, for another tempo or pitch; on disk when they are long
 //! fine_cut         start and end of the last take, to the millisecond
 //! latency_control  measures how late the microphone hears the output
 //! song             songs on disk: a folder with song.json and one WAV per loop
+//! song_key         the key of the song, for the circle of fifths
 //! export           a part or the whole song as a WAV file, rendered faster than it plays
 //! import           a finished song from a WAV or MP3 file: its sections, kept whole or turned into parts
 //! backing_control  plays such a song beside the loops: commands to the audio thread, old songs back
@@ -33,9 +35,11 @@ mod latency_control;
 pub mod loop_control;
 mod mic_analysis;
 pub mod music;
+mod originals;
 mod platform;
 mod record_trigger;
 pub mod song;
+mod song_key;
 
 pub use control::Command;
 pub use dsp::Params;
@@ -48,6 +52,7 @@ pub use import::{Import, Part, Sheet};
 pub use loop_control::{LoopAction, LoopStatus};
 pub use music::Music;
 pub use record_trigger::TakeSettings;
+pub use song_parts::key::Key;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

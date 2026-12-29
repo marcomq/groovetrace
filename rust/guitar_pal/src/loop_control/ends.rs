@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use dsp::looper::{LoopCommand, LoopEvent, Sink};
+use dsp::looper::{Exported, LoopCommand, LoopEvent, Sink};
 use mq_bridge::Publisher;
 
 use super::LoopStatus;
@@ -20,9 +20,6 @@ pub struct LoopAudio {
     pub(super) exported: rtrb::Producer<Exported>,
     pub(super) captured: rtrb::Producer<(u64, Box<[f32]>)>,
 }
-
-/// A loop copied out of the looper: its slot, the stereo audio and how many frames of it hold the loop.
-pub type Exported = (usize, Box<[f32]>, u64, u64);
 
 impl LoopAudio {
     /// The commands that came in since the last callback.
@@ -43,9 +40,9 @@ impl Sink for LoopAudio {
         }
     }
 
-    fn exported(&mut self, slot: usize, audio: Box<[f32]>, frames: u64, revision: u64) {
-        if let Err(rtrb::PushError::Full((_, b, _, _))) = self.exported.push((slot, audio, frames, revision)) {
-            std::mem::forget(b);
+    fn exported(&mut self, copy: Exported) {
+        if let Err(rtrb::PushError::Full(copy)) = self.exported.push(copy) {
+            std::mem::forget(copy);
         }
     }
 

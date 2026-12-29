@@ -23,9 +23,13 @@ impl Looper {
         };
         self.set_undo(None, sink);
         self.drop_undone(slot, sink);
+        let audio = self.number();
         let s = &mut self.slots[slot];
-        s.layers[s.heard] = Some(buffer);
+        (s.layers[s.heard], s.audio[1 + s.heard]) = (Some(buffer), audio);
+        s.muted &= if s.heard == 0 { 0 } else { s.tracks() };
+        s.solo = 0;
         s.heard += 1;
+        self.levels[slot][s.heard].reset(1.0);
         let from = self.now.max(v.start + self.offset);
         self.layering = Some(Layering { slot, start: v.start, from, end: None, offset: self.offset });
     }
@@ -57,6 +61,22 @@ impl Looper {
             layer[k] += left * g;
             layer[k + 1] += right * g;
         }
+    }
+
+    /// Mutes or soloes a track of `slot`, whichever `tracks` has the bits of.
+    pub(super) fn choose_track(
+        &mut self,
+        slot: usize,
+        track: usize,
+        on: bool,
+        tracks: fn(&mut Slot) -> &mut u16,
+        sink: &mut impl Sink,
+    ) {
+        let Some(s) = self.slots.get_mut(slot).filter(|s| s.heard > 0 && track <= s.heard) else {
+            return sink.event(LoopEvent::Refused { slot: Some(slot), why: Refusal::Slot });
+        };
+        let bits = tracks(s);
+        *bits = if on { *bits | 1 << track } else { *bits & !(1 << track) };
     }
 
     /// The slot whose newest layer `Undo` takes off now: the one that plays.

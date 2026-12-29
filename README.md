@@ -1,4 +1,4 @@
-# Guitar Pal
+# GrooveTrace
 
 An Android and macOS guitar looper with reverb, echo and a display for notes, chords and tempo.
 
@@ -6,12 +6,24 @@ An Android and macOS guitar looper with reverb, echo and a display for notes, ch
 
 ## First session
 
-1. Build with the [commands below](#build). Allow microphone access for recording. Start at low volume.
+1. Build with the [commands below](#build). Allow microphone access for recording. Start at low volume. Use headphones,
+   turn on the metronome and play the loop twice: that way its start and end are found best.
 2. Tap **Record**, play a repeating phrase, then tap **Done**. Listen to the detected loop and choose
-   another length if needed. Hold a part, or tap **Edit**, to rename or trim it or to change the tempo. Arrange parts in **Song**.
-3. To get a part or the song onto a computer, export it as a WAV file: hold the part, or open **Songs**.
+   another length if needed. Hold a part, or tap **Edit**, to rename or trim it, or to change the tempo or the pitch.
+   Put the parts in order under **Arrange**.
+3. To get a part or the song onto a computer, export it as a WAV file: hold the part, or open **Library**.
 
 No account or network is required.
+
+### The key in the circle of fifths
+
+The circle of fifths shows the key of the parts as a pair: the major key in orange and its relative minor in turquoise,
+which have the same notes. The likelier one is stronger, and both are alike when it stays open. It appears a few seconds
+after a part is recorded and follows the part that plays. While the key is unsure, the bar number is there instead.
+
+A tap on the circle, or **FRETBOARD** at the bottom, shows where the notes of that key lie on the guitar or the bass, with
+the root, third and fifth in colour. It follows the parts, or stays on a key chosen by hand. It needs free space above the
+controls: close the metronome or the effects if it does not appear.
 
 ### When the guitar itself is heard
 
@@ -65,13 +77,14 @@ The looper (`dsp::looper`) always keeps the last minutes in its ring; a tap on *
 ./build.sh godot     # macOS: builds the extension and starts the app
 ./build.sh desktop   # packs the app for this computer in build/: macOS arm64, Linux or Windows x86_64 (Git Bash)
 ./build.sh install   # Android arm64: builds the APK and installs it over adb
+./build.sh aab       # the signed app bundle for Google Play, build/groovetrace.aab
 ./build.sh log       # Android logcat of the app
 ```
 
 Own recordings: `cd rust && cargo run --release -p dsp --example render -- in.wav out.wav --reverb_mix 0.4 --room 0.7`
 (knobs: `dsp::params::KNOBS`).
 
-Needs Godot 4.7, its export templates for `desktop` and `install`, and for Android cargo-ndk and the NDK
+Needs Godot 4.7, its export templates and [cargo-about](https://github.com/EmbarkStudios/cargo-about) for `desktop` and `install`, and for Android cargo-ndk and the NDK
 (`ANDROID_NDK_HOME`). Linux also needs `libasound2-dev`.
 
 ### Releases
@@ -81,8 +94,11 @@ as artifacts of the run; a tag `v<version>` that matches `rust/Cargo.toml` publi
 checks that the extension compiles for iOS; there is no iOS app yet. The APK is signed with the repository secrets
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_ALIAS` and `ANDROID_KEYSTORE_PASSWORD`.
 
+The run also keeps the artifact `google-play`: the app bundle (`.aab`) to upload in the Play Console. Google Play takes
+each version only once, so raise the version in `rust/Cargo.toml` before the next upload.
+
 The macOS app is not notarized. After unpacking a download, run
-`xattr -dr com.apple.quarantine "Guitar Pal.app"` once. On Linux and Windows, keep the library next to the program.
+`xattr -dr com.apple.quarantine "GrooveTrace.app"` once. On Linux and Windows, keep the library next to the program.
 
 ## Listening
 
@@ -108,19 +124,21 @@ After a strum, notes wait 64 ms and chords 256 ms, until their frame holds only 
 
 ## Looper
 
-Up to eight named parts share a bar grid. The first automatic recording establishes the tempo.
+Up to 16 named parts share a bar grid. The first automatic recording establishes the tempo.
 The time signature is chosen in the settings or in the metronome. A new part always takes the tempo of the parts there are;
-to play them all faster or slower, see [the metronome](#tuner-and-metronome).
-**Done** automatically cuts the take and starts playback. Use **Trim…** to adjust the first and last
-bar of the latest take. **Apply and play** auditions the new range, and the suggested cut can be restored.
-**Fine cut …** in the same dialog moves the start and the end to the millisecond: roughly on the picture of the whole
+to play them all faster, slower, higher or lower, see [Tempo and pitch](#tempo-and-pitch).
+**Done** automatically cuts the take and starts playback. **Edit**, or holding a part, has
+**Trim bars …** for its first and last bar and **Fine cut …** for any part without layers. **Apply and play** auditions the new
+range, and the suggested cut can be restored. **Fine cut …** moves the start and the end to the millisecond: roughly on the picture of the whole
 take, then closely around one of them, by dragging or in steps. Both snap to where strings were struck unless
 **Snap to strikes** is off, and **▶ Play seam** plays the passage from the end into the start. The first part may get
 any length, its tempo follows; for later ones the length stays whole bars and the end follows the start.
+Only the latest take is kept whole. An older or loaded part is cut out of the bars it holds: a start moved later leaves
+a moment of silence at its end.
 **Undo** takes back the last deleted part, retake or trim, one step; pressing it again after a retake or
 trim returns the newer version. Without one of these, it takes the newest layer off. It is forgotten when another song is opened or the app is closed.
-Hold a part to set its volume or to export it as WAV; **Songs** exports the whole song in its order.
-In **Songs**, ✕ next to a saved song deletes it for good, after a question; the parts in the looper stay.
+Hold a part to set its volume or to export it as WAV; **Library** exports the whole song in its order.
+In **Library**, ✕ next to a saved song deletes it for good, after a question; the parts in the looper stay.
 **Fade out on Stop** in the settings lets a loop fade away instead of stopping at once.
 A part can be recorded for up to 10 minutes; **Longest recording** in the settings changes that to 1-30 minutes.
 Of a longer take, only the end is kept. The looper keeps the clean stereo input in a ring of that length, 23 MB a
@@ -133,11 +151,27 @@ Over the loudspeaker, recording over a playing loop is restricted to avoid recor
 layer, and you hear it from the next pass on. A layer also ends when another part comes, on Stop, and when the
 headphones go. A part holds up to eight layers, 23 MB per minute of loop each. **Undo** takes them off one by one,
 **↷** puts them back; a new layer replaces the ones taken off. A part with layers can't be trimmed.
-Exported and saved songs hold the layers mixed in: after opening one, they no longer come off.
+
+**Edit → Layers: mute, solo, export …** lists the loop and each of its layers. **Mute** silences one and is saved with
+the song. **Solo** plays only the ones chosen, until the window is closed. **Export layers …** writes a ZIP file with
+one WAV for the loop and one for each layer, muted ones too, all of the same length. The other WAV exports leave out
+what is muted. A saved song keeps its layers apart. In songs saved by older versions they are mixed into the loop and
+stay so.
 
 Layers need headphones: over the loudspeaker the microphone would record the loop again. A computer can't tell
 whether headphones are connected, so there it is up to you. The first **+ Layer** asks to measure the headphone
 delay if it isn't known; without it, layers from Bluetooth headphones come late.
+
+### Tempo and pitch
+
+**Edit** has a tempo and, below it, −12 to +12 semitones. One button applies both, to all parts at once:
+**Play all parts at 96 BPM, +2 semitones**. The tempo goes from half to double the one the parts were recorded at;
+**Edit** and the metronome say which tempos all parts can reach.
+Changing one leaves the other as it is, and layers stay apart. Every change is made from the original recording, so
+changing often costs no quality and going back brings the original back. Songs keep it too, beside the part as it plays
+now (`2 Verse recorded.wav`). Trims, cuts, undo and layers keep it; a layer has its own, at the tempo it was played at.
+What was done before a change can't be undone after it.
+The further from the original pitch, the less it sounds like a real guitar.
 
 ### Sound delay
 
@@ -157,15 +191,22 @@ the value by itself, and headphones that report nothing, or something wrong, go 
 **Tuner** finds the string you play (standard tuning, E A D G B E) and shows how many cents it is off; green is
 within 5 cents.
 
-**Metronome** clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots. The time signature goes from 2/4 to 7/4. The first part
+**Metronome** clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots, as late as the sound is heard (the sound delay, or what the
+output reports until that is measured). The time signature goes from 2/4 to 7/4. The first part
 recorded with it takes its tempo and time signature; after that it
 starts at those of the parts. The clicks stay where they are when the part begins to loop, and what you played a little
 late or early stays so; only a part that starts clearly beside a click takes the clicks along. While nothing plays you can still set it to practise; as soon as a part plays or is
-recorded, it goes back to theirs. **Play the parts at … BPM** takes all parts along to the tempo set, at the same
-pitch, from half to double the tempo they were recorded at; layers become part of their loop, and Undo starts anew. As
-long as the app stays open, going back brings the original recording back. Over the loudspeaker the click is silent while
+recorded, it goes back to theirs. **Play the parts at … BPM** takes all parts along to the tempo set, see
+[Tempo and pitch](#tempo-and-pitch). Over the loudspeaker the click is silent while
 the microphone records, so it is never in the recording, and the dots go on. With headphones it stays audible.
 The effects and the volume leave the click as it is.
+
+Before the first part the metronome stands on **Auto** and sets itself by what you play: just play. It shows its guess of
+tempo and time signature and keeps correcting it; once the guess holds, after 5 to 10 seconds, the click joins in on your
+beat. Tap, − and + or a time signature set by hand switch Auto off, a tap on Auto listens anew. The time signature is a
+guess from accents and chord changes: 4/4, unless another one is clearly heard. A tap on it changes it; set 6/4 by hand.
+The click always joins in, with loose or syncopated playing on the best guess: if it is wrong, set it by hand or switch
+the metronome off. Over the loudspeaker the click is to be heard as well, except while the microphone records.
 
 Play along, and every strike is a mark that rises through a lane: left of the middle is early, right is late. To be
 always a little late or early is a style, not a mistake: the green band moves to where your strikes gather, and only
@@ -196,7 +237,9 @@ The same commands go to `fx.control` as JSON, slots by name:
 | `layer` | none; records over the part that plays, again: done |
 | `metronome` | `on` |
 | `tempo` | `bpm`, `beats_per_bar`; refused while there are parts |
-| `retime` | `bpm`; all parts at another tempo and the same pitch, while nothing plays |
+| `auto_metronome` | `on`; finds tempo and time signature in what is played, then the metronome joins in |
+| `retime` | `bpm`, `semitones` (from the recorded pitch, 0 if left out); all parts, while nothing plays |
+| `mute`, `solo` | `slot`, `track` (0 is the loop, 1 its first layer), `on` |
 | `part_volume` | `slot`, `gain` (1 = as recorded) |
 | `stop_fade` | `seconds`; 0 stops at once |
 
@@ -206,6 +249,7 @@ The same commands go to `fx.control` as JSON, slots by name:
   `restored` (`bars`), `layers` (`layers`)
 - about a take on its way, without a `slot`: `listening`, `hearing` (`bars`, `passes`, `bpm`), `cutting`, `missed`
   (`why`: silence, full, busy, reset)
+- about the metronome with `auto_metronome`: `groove` (`bpm`, `beats_per_bar`, `done`: no longer corrected)
 - about all parts, without a `slot`: `stopped`, `tempo` (`bpm`, `beats_per_bar`), `retiming`, `retimed` (`bpm`)
 - `refused` (`why`: empty, busy, tempo, range, slot, speaker, take), whose `slot` is null when it is not about one part
 
@@ -219,13 +263,13 @@ Tested with simulated key presses, not yet with a real pedal.
 
 ### Import a song
 
-**Songs → Import a song** opens a WAV or MP3 file of up to 12 minutes, finds its beat and its sections and
+**Library → Import a song** opens a WAV or MP3 file of up to 12 minutes, finds its beat and its sections and
 shows them before anything is saved. The names (verse, chorus, bridge, ...) are guesses: ▶ plays a section,
 a tap renames it, renames all that sound like it, or joins it with the next. The song becomes loops, shown
 and used like recorded parts:
 
 - **As one song** makes a single loop of everything.
-- **As parts** makes a loop of every different section and an arrangement of their order, up to eight parts
+- **As parts** makes a loop of every different section and an arrangement of their order, up to 16 parts
   of any length. When there are more, neighbouring sections that come only once are joined; the dialog says
   why when a song still doesn't fit.
 
@@ -248,6 +292,23 @@ recording a part again or over it. The set itself is not changed. It needs neith
 a remote script. The set must have one tempo all the way. If the song doesn't begin at the start of the arrangement,
 `--at` says at which second. The locators follow the recording, not the bar lines of the Live Set. A recording that
 is itself a clip in the arrangement is refused when it is warped to another tempo; export the song from Live first.
+
+`song_parts "My Song.mp3" --beat` lists up to five possible tempos, the most likely first, with a score and the likely
+meters of each; `--json` gives the same to other programs. The app finds the tempo of a take with the same code.
+
+`--key` names the key as a major key and its relative minor, which have the same notes, and which of the two is more
+likely; where the key changes, a new line begins.
+
+## Translations
+
+The app is in English, and its English texts are the keys. `./build.sh pot` collects them in
+`godot/translations/groovetrace.pot`. For another language:
+
+1. Make a `.po` file from it, for example `godot/translations/de.po`, with Poedit or `msginit`, and translate it.
+2. Add it in Godot under **Project Settings → Localization → Translations**. The app then follows the system's language.
+
+Texts put together in a script need `tr()` around the whole phrase; Godot translates fixed ones by itself. Some errors
+come from Rust and stay English for now, see [docs/PLAN.md](docs/PLAN.md#messages-from-rust).
 
 ## License
 

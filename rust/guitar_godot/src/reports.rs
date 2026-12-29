@@ -51,6 +51,9 @@ impl GuitarNode {
             LoopStatus::Retimed { bpm } => self.emit_loop("retimed", None, bpm.round() as u32, ""),
             LoopStatus::Refused { slot, why } => self.emit_loop("refused", slot, 0, &why),
             LoopStatus::Tempo { .. } => {}
+            LoopStatus::Groove { bpm, beats_per_bar, done } => {
+                self.signals().groove().emit(bpm as f64, beats_per_bar as i64, done)
+            }
             LoopStatus::Listening => self.emit_take(TakeEvent { kind: "listening", ..Default::default() }),
             LoopStatus::Cutting => self.emit_take(TakeEvent { kind: "cutting", ..Default::default() }),
             LoopStatus::Hearing { bars, passes, bpm } => {

@@ -11,7 +11,7 @@ mod reports;
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use godot::classes::{INode, Node};
+use godot::classes::{INode, Node, Os};
 use godot::prelude::*;
 use guitar_pal::audio::{ANDROID_MICS, AudioOptions, mic_sources};
 use guitar_pal::loop_control::PART_NAMES;
@@ -51,7 +51,10 @@ impl INode for GuitarNode {
             exporting: None,
             measuring: None,
             imports: Default::default(),
-            options: AudioOptions::default(),
+            options: AudioOptions {
+                temp_dir: Os::singleton().get_cache_dir().to_string().into(),
+                ..AudioOptions::default()
+            },
             #[cfg(feature = "emulated")]
             player: None,
             base,
@@ -101,7 +104,7 @@ impl GuitarNode {
     #[signal]
     fn beat_off();
     /// The looper: playing, queued, loaded (with `bars`), stopped, cleared, restored
-    /// (by `undo`, with `bars`), retiming, retimed (BPM as `bars`) or refused (with `why`: empty, busy, tempo, slot, range); `slot` is an index into `slot_names`, -1 for none.
+    /// (by `undo`, with `bars`), retiming, retimed (BPM as `bars`) or refused (with `why`: empty, busy, tempo, slot, range, original); `slot` is an index into `slot_names`, -1 for none.
     #[signal]
     fn loop_event(kind: GString, slot: i64, bars: i64, why: GString);
     /// The record button: listening, hearing (`bars`, `bpm`, `passes` so far), cutting, took (`slot`, `bars`,
@@ -118,6 +121,9 @@ impl GuitarNode {
         start: i64,
         available: i64,
     );
+    /// What `auto_metronome` hears: a guess, until with `done` the metronome joins in.
+    #[signal]
+    fn groove(bpm: f64, beats_per_bar: i64, done: bool);
     /// The WAV file of `export_part` or `export_song` is written, or `error` says why not.
     #[signal]
     fn exported(error: GString);
@@ -280,6 +286,15 @@ impl GuitarNode {
         })
     }
 
+    /// The slowest (x) and fastest (y) BPM `retime` can bring all parts to.
+    #[func]
+    fn tempo_range(&self) -> Vector2i {
+        self.guitar.as_ref().map_or(Vector2i::ZERO, |g| {
+            let (slowest, fastest) = g.tempo_range();
+            Vector2i::new(slowest as i32, fastest as i32)
+        })
+    }
+
     /// quantize, repeats, beats_per_bar, min_bpm, max_bpm, take_minutes; missing keys keep their default.
     #[func]
     fn take_settings(&mut self, s: VarDictionary) {
@@ -379,16 +394,34 @@ impl GuitarNode {
         self.send(Command::Metronome { on });
     }
 
+    /// Before the first part: the metronome waits until it knows the tempo of what is played, then joins in: `groove`.
+    #[func]
+    fn auto_metronome(&mut self, on: bool) {
+        self.send(Command::AutoMetronome { on });
+    }
+
     /// The metronome's tempo while there are no parts.
     #[func]
     fn tempo(&mut self, bpm: f64, beats_per_bar: i64) {
         self.send(Command::Tempo { bpm: bpm as f32, beats_per_bar: beats_per_bar.clamp(1, 16) as u32 });
     }
 
-    /// All parts at another tempo and the same pitch; `loop_event` says "retiming", then "retimed" or "refused".
+    /// All parts at another tempo and so many semitones from the recorded pitch; `loop_event` says "retiming", then "retimed" or "refused".
     #[func]
-    fn retime(&mut self, bpm: f64) {
-        self.send(Command::Retime { bpm: bpm as f32 });
+    fn retime(&mut self, bpm: f64, semitones: i64) {
+        self.send(Command::Retime { bpm: bpm as f32, semitones: semitones as i32 });
+    }
+
+    /// Silences a track of the part in `slot`: 0 is the loop, 1 its first layer.
+    #[func]
+    fn mute(&mut self, slot: i64, track: i64, on: bool) {
+        self.send(Command::Mute { slot: slot.max(0) as usize, track: track.max(0) as usize, on });
+    }
+
+    /// Only the tracks of the part with this on are heard, muted or not.
+    #[func]
+    fn solo(&mut self, slot: i64, track: i64, on: bool) {
+        self.send(Command::Solo { slot: slot.max(0) as usize, track: track.max(0) as usize, on });
     }
 
     #[func]
@@ -399,15 +432,20 @@ impl GuitarNode {
     /// running, playing / queued / undo / redo (slot or -1), fading (a loop on its way
     /// out), layering, bar, bars, beat, beat_phase, bpm, beats_per_bar, metronome, song_part (or -1), slot_bars
     /// (bars per slot, 0 = empty), slot_gain (volume per slot), slot_layers (layers heard per slot),
+    /// slot_muted / slot_solo (bits per slot: 1 the loop, 2 its first layer, ...), semitones (from the recorded pitch),
     /// strikes to the metronome so far; the last one is strike_ms after (below 0: before) its strike_beat, or the eighth
-    /// after that beat if strike_offbeat.
+    /// after that beat if strike_offbeat. key: pitch class of the song's major key, -1 while unsure; key_minor: how much
+    /// speaks for its relative minor, 0-1.
     #[func]
     fn loop_state(&self) -> VarDictionary {
         let st = self.guitar.as_ref().map(Guitar::loop_state).unwrap_or_default();
         let slot = |s: Option<usize>| s.map_or(-1, |s| s as i64);
+        let key = self.guitar.as_ref().and_then(Guitar::key);
         let slot_bars: PackedInt32Array = st.slot_bars.iter().map(|&b| b as i32).collect();
         let slot_gain = PackedFloat32Array::from(st.slot_gain);
-        let slot_layers: PackedInt32Array = st.slot_layers.iter().map(|&n| n as i32).collect();
+        let numbers = |of: &[u32]| of.iter().map(|&n| n as i32).collect::<PackedInt32Array>();
+        let (slot_layers, slot_muted, slot_solo) =
+            (numbers(&st.slot_layers), numbers(&st.slot_muted), numbers(&st.slot_solo));
         vdict! {
             "running" => st.running,
             "playing" => slot(st.playing),
@@ -428,10 +466,15 @@ impl GuitarNode {
             "redo" => slot(st.redo),
             "layering" => st.layering,
             "slot_layers" => &slot_layers,
+            "slot_muted" => &slot_muted,
+            "slot_solo" => &slot_solo,
+            "semitones" => st.semitones as i64,
             "strikes" => st.strikes as i64,
             "strike_beat" => st.strike_beat as i64,
             "strike_offbeat" => st.strike_offbeat,
             "strike_ms" => st.strike_ms as f64,
+            "key" => slot(key.as_ref().map(|k| k.tonic)),
+            "key_minor" => key.map_or(0.5, |k| k.minor_share) as f64,
         }
     }
 
@@ -475,6 +518,12 @@ impl GuitarNode {
     #[func]
     fn export_part(&mut self, slot: i64, path: GString) {
         self.export(Export::Part(slot.max(0) as usize), path);
+    }
+
+    /// Writes the loop in `slot` and each of its layers into `folder`, a WAV each; `exported` follows.
+    #[func]
+    fn export_layers(&mut self, slot: i64, folder: GString) {
+        self.export(Export::Layers(slot.max(0) as usize), folder);
     }
 
     /// Writes `parts` (slot, times, slot, times, ...) with the effects to `path` as WAV; `exported` follows.

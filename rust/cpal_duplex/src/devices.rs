@@ -119,7 +119,7 @@ pub fn input_device(host: &cpal::Host, source: &str, rate: u32) -> Option<(cpal:
 }
 
 /// Whether headphones (wired, USB, Bluetooth, hearing aid, line out) are connected. `None` when unknown:
-/// on desktop, or when Android device enumeration is unavailable. A USB microphone's own output does not count.
+/// when Android device enumeration is unavailable. A USB microphone's own output does not count.
 #[cfg(target_os = "android")]
 pub fn headphones_connected() -> Option<bool> {
     let host = cpal::default_host();
@@ -131,8 +131,21 @@ pub fn headphones_connected() -> Option<bool> {
     Some(outputs.iter().any(|(_, d)| is_headphones(d) && !is_usb_mic_output(d, &inputs)))
 }
 
-/// Whether headphones are connected; `None`, as only Android tells.
-#[cfg(not(target_os = "android"))]
+/// `Some(true)` with headphones in the jack of a Mac, else `None`: Bluetooth and USB may be either, and over the
+/// built-in loudspeaker nothing is to be refused, layers for example.
+#[cfg(target_os = "macos")]
+pub fn headphones_connected() -> Option<bool> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    in_the_jack(cpal::default_host().default_output_device()?.id().ok()?.id())
+}
+
+#[cfg(target_os = "macos")]
+fn in_the_jack(uid: &str) -> Option<bool> {
+    (uid == "BuiltInHeadphoneOutputDevice").then_some(true)
+}
+
+/// Whether headphones are connected; `None`, as only Android and macOS tell.
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 pub fn headphones_connected() -> Option<bool> {
     None
 }
@@ -190,6 +203,14 @@ pub(crate) fn buffer_frames(frames: u32, configs: &[Option<cpal::SupportedStream
 mod tests {
     use super::*;
     use cpal::{SampleFormat, SupportedBufferSize, SupportedStreamConfig};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_knows_headphones_in_its_jack_and_refuses_nothing_over_its_loudspeaker() {
+        assert_eq!(in_the_jack("BuiltInHeadphoneOutputDevice"), Some(true));
+        assert_eq!(in_the_jack("BuiltInSpeakerDevice"), None);
+        assert_eq!(in_the_jack("00-11-22-33-44-55:output"), None);
+    }
 
     #[test]
     fn the_buffer_suits_both_devices_or_is_left_to_the_platform() {

@@ -49,10 +49,10 @@ const RIVAL: f32 = 0.85;
 /// How many tempos are compared, over so many passes, and how far apart two may be to be the same.
 const TEMPOS: usize = 4;
 const TEMPO_PASSES: f32 = 2.1;
-const SAME_TEMPO: f32 = 0.04;
+const SAME_TEMPO: f32 = 0.06;
 /// How far off whole bars such a pass may be: a part of its length, in bars at least `SNAP_BARS` and at most this.
-const DOTTED_OFF: f32 = 0.03;
-const DOTTED_MOST: f32 = 0.3;
+const DOTTED_OFF: f32 = 0.04;
+const DOTTED_MOST: f32 = 0.5;
 /// A take without a beat has a power of two of bars, up to 2^11: 30 minutes of 2/4 at 137 BPM.
 const MAX_LENGTH_LOG2: u32 = 11;
 /// How far a pass may lie from where the one before puts it: after the first, whose guess is the mean length,

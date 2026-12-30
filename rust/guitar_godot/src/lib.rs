@@ -176,6 +176,12 @@ impl GuitarNode {
         self.guitar.as_ref().is_some_and(|g| g.params().headphones() == Some(true))
     }
 
+    /// Whether the sound is known to come from a loudspeaker; on a computer nobody can tell, nor does `headphones`.
+    #[func]
+    fn loudspeaker(&self) -> bool {
+        self.guitar.as_ref().is_some_and(|g| g.params().headphones() == Some(false))
+    }
+
     /// Plays test tones and finds out how late the microphone hears them; `latency_measured` follows.
     #[func]
     fn measure_latency(&mut self) {

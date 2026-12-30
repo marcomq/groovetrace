@@ -44,6 +44,8 @@ var _marks := []
 var _since := 0.0
 ## Stands in place of the verdict.
 var says := ""
+## Stands there until there are enough strikes for one.
+var waiting := ""
 
 
 func _init() -> void:
@@ -99,7 +101,7 @@ func verdict() -> String:
 		return says
 	var last := _shown()
 	if last.size() < ENOUGH:
-		return tr(WAITING)
+		return tr(WAITING) if waiting == "" else waiting
 	var moved := _moved(last)
 	if absf(moved) >= TREND_MS:
 		return tr("Slowing down against the click") if moved > 0.0 else tr("Speeding up against the click")

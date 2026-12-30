@@ -167,11 +167,21 @@ pub(crate) fn write_all(
     let (there, new): (Vec<_>, Vec<_>) = tapes.iter().partition(|(file, _)| folder.join(file).is_file());
     new.iter().try_for_each(|(_, tape)| tape.write_song(&part, song.rate))?;
     fs::write(part.join(FILE), serde_json::to_string_pretty(song).map_err(|e| err(e.to_string()))?).map_err(io)?;
-    there.iter().try_for_each(|(file, _)| fs::rename(folder.join(file), part.join(file))).map_err(io)?;
-    if folder.exists() {
-        fs::remove_dir_all(folder).map_err(io)?;
+    let replaced = there
+        .iter()
+        .try_for_each(|(file, _)| {
+            let (from, to) = (folder.join(file), part.join(file));
+            // Android allows no links.
+            fs::hard_link(&from, &to).or_else(|_| fs::rename(&from, &to))
+        })
+        .and_then(|()| if folder.exists() { fs::remove_dir_all(folder) } else { Ok(()) })
+        .and_then(|()| fs::rename(&part, folder));
+    if replaced.is_err() {
+        for (file, _) in there.iter().filter(|(file, _)| !folder.join(file).exists()) {
+            let _ = fs::rename(part.join(file), folder.join(file));
+        }
     }
-    fs::rename(&part, folder).map_err(io)
+    replaced.map_err(io)
 }
 
 pub fn write_wav(path: &Path, rate: u32, stereo: &[f32]) -> Result<()> {
@@ -251,6 +261,27 @@ mod tests {
         }
         assert!(dir.join("No song").is_dir());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_imported_song_where_it_was() {
+        let folder = std::env::temp_dir().join(format!("guitar_pal_failed_{}", std::process::id()));
+        fs::create_dir_all(folder.join("sub")).unwrap();
+        let song = Song { bpm: 120.0, beats_per_bar: 4, rate: 8_000, names: vec![], loops: vec![], semitones: 0 };
+        // The second one can't be moved: there is no folder "sub" to take it.
+        let tapes = ["song 1.wav", "sub/song 2.wav"].map(|name| {
+            fs::write(folder.join(name), name).unwrap();
+            (name.to_string(), Arc::new(Tape::song(Arc::from([0i16; 4]))))
+        });
+        assert!(write_all(&folder, &song, &[], &[], &tapes).is_err());
+        for (name, _) in &tapes {
+            assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), *name);
+        }
+        write_all(&folder, &song, &[], &[], &tapes[..1]).unwrap();
+        assert_eq!(fs::read_to_string(folder.join("song 1.wav")).unwrap(), "song 1.wav");
+        assert_eq!(read(&folder).unwrap(), song);
+        fs::remove_dir_all(&folder).unwrap();
+        let _ = fs::remove_dir_all(format!("{}{PART}", folder.display()));
     }
 
     #[test]

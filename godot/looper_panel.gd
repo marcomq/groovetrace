@@ -75,7 +75,9 @@ func refresh(loop: Dictionary, take: String, blink: float, name_of_part: String,
 		_:
 			record.text = "● Record"
 			Ui.paint(record, Ui.ALARM.darkened(0.2))
-	layer.disabled = not layering and (not playing or not idle or layers >= _max_layers)
+	layer.disabled = not layering and not idle
+	# It can be pressed all the same, and says what is missing.
+	layer.modulate.a = 1.0 if layering or playing and layers < _max_layers else 0.5
 	layer.text = "■ Done" if layering else "+ Layer"
 	var red := Ui.ALARM if blink < 0.5 else Ui.ALARM.darkened(0.2)
 	Ui.paint(layer, red if layering else _button_color)

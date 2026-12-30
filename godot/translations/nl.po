@@ -180,7 +180,7 @@ msgstr "Fijn knippen: %s"
 msgid "Apply and play"
 msgstr "Toepassen en spelen"
 
-#: fine_cut.gd intro.gd
+#: fine_cut.gd
 msgid "Start"
 msgstr "Begin"
 
@@ -362,6 +362,10 @@ msgid "Not imported: %s"
 msgstr "Niet geïmporteerd: %s"
 
 #: intro.gd
+msgid "Get started"
+msgstr "Aan de slag"
+
+#: intro.gd
 msgid "Welcome to GrooveTrace"
 msgstr "Welkom bij GrooveTrace"
 
@@ -399,7 +403,7 @@ msgstr "Meten"
 
 #: latency_dialog.gd
 msgid "Measuring: keep still …"
-msgstr "Bezig met meten: stil zijn …"
+msgstr "Bezig met meten: niet bewegen …"
 
 #: latency_dialog.gd
 msgid "Take the headphones off and hold one earphone right at the microphone."
@@ -989,10 +993,6 @@ msgid "Only shown until the recording ends"
 msgstr "Alleen beeld tot de opname klaar is"
 
 #: metronome.gd
-msgid "While parts play, your hits need headphones"
-msgstr "Terwijl delen spelen is een koptelefoon nodig"
-
-#: metronome.gd
 msgid "To see your hits, measure the sound delay"
 msgstr "Meet de vertraging om je aanslagen te zien"
 
@@ -1321,3 +1321,23 @@ msgstr "Annuleren"
 #: key_button.gd
 msgid "none"
 msgstr "geen"
+
+#: main.gd
+msgid "+ Layer records over a part: play one first."
+msgstr "+ Laag neemt op over een deel: speel er eerst een af."
+
+#: main.gd
+msgid "%s has %d layers, that is the most."
+msgstr "%s heeft %d lagen, meer kan niet."
+
+#: latency_dialog.gd
+msgid "With headphones: hold one earphone right at the microphone. With loudspeakers: turn the volume up and keep quiet."
+msgstr "Met koptelefoon: houd één oorschelp tegen de microfoon. Met luidsprekers: zet het volume hoger en wees stil."
+
+#: metronome.gd
+msgid "Over the speaker the click is silent while recording"
+msgstr "Via de luidspreker zwijgt de klik tijdens opname"
+
+#: main.gd
+msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
+msgstr "Via Bluetooth komt deze laag misschien te laat: meet eerst de geluidsvertraging in de instellingen."

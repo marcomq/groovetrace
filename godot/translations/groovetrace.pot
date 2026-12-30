@@ -202,7 +202,7 @@ msgstr ""
 msgid "Apply and play"
 msgstr ""
 
-#: fine_cut.gd intro.gd
+#: fine_cut.gd
 msgid "Start"
 msgstr ""
 
@@ -388,6 +388,10 @@ msgid "Welcome to GrooveTrace"
 msgstr ""
 
 #: intro.gd
+msgid "Get started"
+msgstr ""
+
+#: intro.gd
 msgid "Use headphones."
 msgstr ""
 
@@ -425,6 +429,10 @@ msgstr ""
 
 #: latency_dialog.gd
 msgid "Turn the volume up and keep quiet."
+msgstr ""
+
+#: latency_dialog.gd
+msgid "With headphones: hold one earphone right at the microphone. With loudspeakers: turn the volume up and keep quiet."
 msgstr ""
 
 #: latency_dialog.gd
@@ -786,6 +794,19 @@ msgid "Song: no parts yet"
 msgstr ""
 
 #: main.gd
+msgid "+ Layer records over a part: play one first."
+msgstr ""
+
+#: main.gd
+#, c-format
+msgid "%s has %d layers, that is the most."
+msgstr ""
+
+#: main.gd
+msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
+msgstr ""
+
+#: main.gd
 #, c-format
 msgid "Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like."
 msgstr ""
@@ -988,11 +1009,11 @@ msgid "To change the tempo: ■ Done"
 msgstr ""
 
 #: metronome.gd
-msgid "Only shown until the recording ends"
+msgid "Over the speaker the click is silent while recording"
 msgstr ""
 
 #: metronome.gd
-msgid "While parts play, your hits need headphones"
+msgid "Only shown until the recording ends"
 msgstr ""
 
 #: metronome.gd

@@ -33,6 +33,7 @@ class FakeGuitar extends Node:
 	func redo() -> void: calls.append(["redo"])
 	func layer() -> void: calls.append(["layer"])
 	func headphones() -> bool: return false
+	func loudspeaker() -> bool: return true
 	func tempo_range() -> Vector2i: return Vector2i(60, 240)
 	func take() -> void: calls.append(["take"])
 	func loop_command(command: String, name: String) -> void: calls.append([command, name])
@@ -347,8 +348,9 @@ func _other_dialogs() -> void:
 	var latency: AcceptDialog = preload("res://latency_dialog.gd").new()
 	latency.setup(_guitar)
 	root.add_child(latency)
-	await _fits("Sound delay", latency, latency.open.bind(true))
-	await _press(latency, latency.open.bind(false), "Measure", latency.start_requested, [])
+	await _fits("Sound delay", latency, latency.open.bind(true, false))
+	await _fits("Sound delay, nobody knows how it is heard", latency, latency.open.bind(false, false))
+	await _press(latency, latency.open.bind(false, true), "Measure", latency.start_requested, [])
 	_guitar.latency_measured.emit(-1.0, "")
 	await _fits("Sound delay, not heard", latency, func() -> void: latency.popup_centered(Vector2i(640, 560)))
 	latency.free()
@@ -663,7 +665,10 @@ func _looper_buttons() -> void:
 	var positions := [main._controls.record.position.x, main._controls.layer.position.x, main._controls.play.position.x]
 	main._loop.slot_layers = PackedInt32Array([0, _guitar.max_layers()])
 	main._show_buttons()
-	_check(main._controls.layer.disabled, "a full part takes no more layers")
+	_guitar.calls.clear()
+	_button(pedal, "+ Layer").pressed.emit()
+	_check(_guitar.calls.is_empty() and main._msg.text.contains("8 layers"), "a full part takes no more layers: " + main._msg.text)
+	_check(main._controls.layer.modulate.a < 1.0, "and + Layer looks like it")
 	main._loop.erase("slot_layers")
 	main._show_buttons()
 	main._choices.show()
@@ -678,7 +683,10 @@ func _looper_buttons() -> void:
 	main._show_buttons()
 	await process_frame
 	await process_frame
-	_check(main._controls.layer.visible and main._controls.layer.disabled, "the middle pedal keeps its place")
+	_check(main._controls.layer.visible and main._controls.layer.modulate.a < 1.0, "the middle pedal keeps its place")
+	_guitar.calls.clear()
+	main._controls.layer.pressed.emit()
+	_check(_guitar.calls.is_empty() and main._msg.text.contains("play one first"), "it says what is missing: " + main._msg.text)
 	_check(positions == [main._controls.record.position.x, main._controls.layer.position.x, main._controls.play.position.x],
 		"transport positions stay fixed")
 	_check(_button(pedal, "■ Stop") != null, "a part fading out can be stopped")

@@ -81,6 +81,7 @@ impl Process {
         }
         let (backing, io) = &mut self.backing;
         io.run(backing, left, right);
+        self.looping.0.played(left, right);
         self.latency.run(mic, left, right);
         for ((m, l), r) in self.mic.iter().zip(left.iter()).zip(right.iter()) {
             if self.display.slots() < 2 {

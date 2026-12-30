@@ -3,7 +3,8 @@ extends VBoxContainer
 ## (`timing_lane.gd`). Without parts it sets the tempo and the time signature of the first one; with parts it starts at
 ## their tempo and goes back to it when one plays, or takes them along to its own. The looper itself keeps the click
 ## out of what the microphone records. "Auto", which it starts with, is silent while the engine guesses
-## the tempo and the time signature of what is played, and corrects itself: once they hold, the click joins in.
+## the tempo and the time signature of what is played, and corrects itself: once they hold, the click joins in. With
+## parts, while none plays, a tap on "Auto" does the same for a tempo beside theirs.
 ## Open it runs, closed it is off. Without its sound the rest goes on. Opened during a recording it is only looked at
 ## until that ends.
 
@@ -55,7 +56,7 @@ var _only_shown := false
 var _joined := false
 var _send_in := 0.0
 ## Its own tempo beside the parts; 0 for theirs.
-var _own := 0
+var _own := 0.0
 var _alone := true
 var _strikes := 0
 ## The tempo the lane's strikes were played at.
@@ -84,6 +85,8 @@ func setup(guitar: Node, bpm: float) -> void:
 			tempo_chosen.emit(float(v))
 		else:
 			_only_shown = false
+			_found = false
+			_end_auto()
 			_own = v)
 	row.add_child(_tempo)
 	_tap = Ui.big(row, "Tap", Ui.PEDAL.darkened(0.35), func() -> void: pass)
@@ -127,11 +130,15 @@ func open(recording: bool) -> void:
 func on_started() -> void:
 	_clicks = false
 	_auto = Auto.OFF
+	_joined = false
 
 
 func _toggle_auto() -> void:
 	if _auto == Auto.LISTENING:
-		_by_hand()
+		if _alone:
+			_by_hand()
+		else:
+			_end_auto()
 	else:
 		_listen()
 
@@ -180,8 +187,11 @@ func on_groove(bpm: float, beats_per_bar: int, done: bool) -> void:
 		_joined = true
 		_clicks = true
 	_auto_s = 0.0
-	_heard = says
+	_heard = says if _alone or not done else ""
 	_heard_s = HEARD_S
+	if not _alone:
+		_own = bpm
+		return
 	tempo_chosen.emit(bpm)
 	meter_chosen.emit(beats_per_bar)
 
@@ -206,12 +216,16 @@ func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, ju
 	_only_shown = _only_shown and recording
 	_alone = Array(loop.get("slot_bars", [])).max() == 0
 	var runs := visible and not _only_shown
-	if _auto != Auto.OFF and (not runs or quiet or not _alone):
+	var follows_parts: bool = not _alone and (busy or loop.running)
+	if _auto != Auto.OFF and (not runs or quiet or follows_parts):
 		_end_auto()
-	if not runs or not _alone:
+	if not runs or follows_parts:
 		_found = false
 		_joined = false
-	elif _by_ear and not _found and not quiet and _auto == Auto.OFF and not loop.running:
+	elif quiet:
+		# Afterwards the click starts anew, somewhere else.
+		_joined = false
+	elif _alone and _by_ear and not (_found and (_joined or settings.click)) and _auto == Auto.OFF and not loop.running:
 		_listen()
 	var clicks := runs and not quiet and _auto != Auto.LISTENING
 	if clicks != _clicks:
@@ -221,7 +235,7 @@ func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, ju
 	_tempo.max_value = FASTEST if _alone else PARTS_FASTEST
 	_tempo.enabled = not busy and not loop.running
 	if _alone or not _tempo.enabled:
-		_own = 0
+		_own = 0.0
 	if not visible:
 		_heard = ""
 		_strikes = loop.strikes
@@ -229,13 +243,13 @@ func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, ju
 		_lane.hide()
 		return
 	_tap.disabled = not _tempo.enabled
-	_auto_button.disabled = not _alone or loop.running
+	_auto_button.disabled = follows_parts or loop.running
 	_meter.visible = _alone
 	# What Auto guessed can be put right during the take, too.
 	var guessed := _alone and _found and _heard != ""
 	_meter.disabled = not (_tempo.enabled or guessed) or not _alone
 	_meter.select(METERS.find(settings.beats_per_bar if _alone else int(loop.beats_per_bar)))
-	var bpm: float = settings.bpm if _alone else float(_own) if _own > 0 else loop.click_bpm
+	var bpm: float = settings.bpm if _alone else _own if _own > 0.0 else loop.click_bpm
 	_tempo.show_value(roundi(bpm))
 	_show_auto(delta, settings.click)
 	if not _alone:
@@ -256,15 +270,12 @@ func refresh(loop: Dictionary, settings: Dictionary, quiet: bool, busy: bool, ju
 	var in_time: bool = clicks and (judges or (_joined and not settings.click and not loop.running))
 	if _only_shown:
 		in_time = judges and loop.running
-	# Over the speaker the microphone hears the parts too: the looper judges nothing then.
-	var drowned: bool = loop.running and not _guitar.headphones()
-	in_time = in_time and not drowned
+	var silent: bool = clicks and settings.click and recording and not loop.get("layering", false) and not _guitar.headphones()
+	_lane.waiting = tr("Over the speaker the click is silent while recording") if silent else ""
 	if _only_shown and not in_time:
 		_lane.says = tr("Only shown until the recording ends")
-	elif drowned:
-		_lane.says = tr("While parts play, your hits need headphones")
 	elif clicks and not in_time and _lane.says == "":
-		_lane.says = tr("To see your hits, measure the sound delay")
+		_lane.says = _lane.waiting if silent else tr("To see your hits, measure the sound delay")
 	_mark(in_time, delta)
 	_dots.queue_redraw()
 
@@ -276,7 +287,7 @@ func _meter_changed(settings: Dictionary) -> bool:
 
 func _show_auto(delta: float, sound: bool) -> void:
 	var waits := _auto == Auto.LISTENING
-	Ui.paint(_auto_button, Ui.GOLD.darkened(0.4) if _by_ear and _alone else Ui.PEDAL.darkened(0.35))
+	Ui.paint(_auto_button, Ui.GOLD.darkened(0.4) if (_by_ear if _alone else waits or _found) else Ui.PEDAL.darkened(0.35))
 	_dots.modulate.a = 0.3 if waits else 1.0
 	_lane.says = _heard
 	if waits:

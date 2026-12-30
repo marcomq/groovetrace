@@ -180,7 +180,7 @@ msgstr "Taglio fine: %s"
 msgid "Apply and play"
 msgstr "Applica e suona"
 
-#: fine_cut.gd intro.gd
+#: fine_cut.gd
 msgid "Start"
 msgstr "Inizio"
 
@@ -362,6 +362,10 @@ msgid "Not imported: %s"
 msgstr "Non importato: %s"
 
 #: intro.gd
+msgid "Get started"
+msgstr "Inizia"
+
+#: intro.gd
 msgid "Welcome to GrooveTrace"
 msgstr "Ti diamo il benvenuto in GrooveTrace"
 
@@ -399,7 +403,7 @@ msgstr "Misura"
 
 #: latency_dialog.gd
 msgid "Measuring: keep still …"
-msgstr "Misurazione: fai silenzio …"
+msgstr "Misurazione: non muoverti …"
 
 #: latency_dialog.gd
 msgid "Take the headphones off and hold one earphone right at the microphone."
@@ -950,7 +954,7 @@ msgstr "Auto"
 
 #: metronome.gd settings_menu.gd
 msgid "Time signature"
-msgstr "Tempo in chiave"
+msgstr "Indicazione di tempo"
 
 #: metronome.gd
 #, c-format
@@ -987,10 +991,6 @@ msgstr "Auto: suona, trova lui il tempo"
 #: metronome.gd
 msgid "Only shown until the recording ends"
 msgstr "Solo vista fino alla fine della registrazione"
-
-#: metronome.gd
-msgid "While parts play, your hits need headphones"
-msgstr "Con le parti in riproduzione servono le cuffie"
 
 #: metronome.gd
 msgid "To see your hits, measure the sound delay"
@@ -1321,3 +1321,23 @@ msgstr "Annulla"
 #: key_button.gd
 msgid "none"
 msgstr "nessuno"
+
+#: main.gd
+msgid "+ Layer records over a part: play one first."
+msgstr "+ Livello registra sopra una parte: prima riproducine una."
+
+#: main.gd
+msgid "%s has %d layers, that is the most."
+msgstr "%s ha %d livelli, è il massimo."
+
+#: latency_dialog.gd
+msgid "With headphones: hold one earphone right at the microphone. With loudspeakers: turn the volume up and keep quiet."
+msgstr "Con le cuffie: tieni un auricolare vicino al microfono. Con gli altoparlanti: alza il volume e fai silenzio."
+
+#: metronome.gd
+msgid "Over the speaker the click is silent while recording"
+msgstr "Dall'altoparlante il clic tace mentre registri"
+
+#: main.gd
+msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
+msgstr "Via Bluetooth questo livello può arrivare in ritardo: misura prima il ritardo del suono nelle impostazioni."

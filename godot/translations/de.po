@@ -180,7 +180,7 @@ msgstr "Feinschnitt: %s"
 msgid "Apply and play"
 msgstr "Übernehmen"
 
-#: fine_cut.gd intro.gd
+#: fine_cut.gd
 msgid "Start"
 msgstr "Start"
 
@@ -360,6 +360,10 @@ msgstr "Nicht gespeichert: %s"
 #, c-format
 msgid "Not imported: %s"
 msgstr "Nicht importiert: %s"
+
+#: intro.gd
+msgid "Get started"
+msgstr "Los geht's"
 
 #: intro.gd
 msgid "Welcome to GrooveTrace"
@@ -989,10 +993,6 @@ msgid "Only shown until the recording ends"
 msgstr "Nur Anzeige bis zum Ende der Aufnahme"
 
 #: metronome.gd
-msgid "While parts play, your hits need headphones"
-msgstr "Treffer bei laufenden Parts: nur mit Kopfhörer"
-
-#: metronome.gd
 msgid "To see your hits, measure the sound delay"
 msgstr "Für Treffer erst die Verzögerung messen"
 
@@ -1321,3 +1321,23 @@ msgstr "Abbrechen"
 #: key_button.gd
 msgid "none"
 msgstr "keine"
+
+#: main.gd
+msgid "+ Layer records over a part: play one first."
+msgstr "+ Layer nimmt über einem Teil auf: Spiel erst einen ab."
+
+#: main.gd
+msgid "%s has %d layers, that is the most."
+msgstr "%s hat %d Layer, mehr gehen nicht."
+
+#: latency_dialog.gd
+msgid "With headphones: hold one earphone right at the microphone. With loudspeakers: turn the volume up and keep quiet."
+msgstr "Mit Kopfhörern: eine Seite direkt ans Mikrofon halten. Mit Lautsprechern: laut stellen und leise sein."
+
+#: metronome.gd
+msgid "Over the speaker the click is silent while recording"
+msgstr "Über Lautsprecher schweigt der Klick beim Aufnehmen"
+
+#: main.gd
+msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
+msgstr "Über Bluetooth kommt dieser Layer evtl. zu spät: Miss vorher in den Einstellungen die Verzögerung."

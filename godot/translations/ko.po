@@ -180,7 +180,7 @@ msgstr "정밀 자르기: %s"
 msgid "Apply and play"
 msgstr "적용하고 재생"
 
-#: fine_cut.gd intro.gd
+#: fine_cut.gd
 msgid "Start"
 msgstr "시작"
 
@@ -361,6 +361,10 @@ msgid "Not imported: %s"
 msgstr "가져오지 못함: %s"
 
 #: intro.gd
+msgid "Get started"
+msgstr "시작하기"
+
+#: intro.gd
 msgid "Welcome to GrooveTrace"
 msgstr "GrooveTrace에 오신 것을 환영합니다"
 
@@ -398,7 +402,7 @@ msgstr "측정"
 
 #: latency_dialog.gd
 msgid "Measuring: keep still …"
-msgstr "측정 중: 조용히 해 주세요 …"
+msgstr "측정 중: 움직이지 마세요 …"
 
 #: latency_dialog.gd
 msgid "Take the headphones off and hold one earphone right at the microphone."
@@ -987,10 +991,6 @@ msgid "Only shown until the recording ends"
 msgstr "녹음이 끝날 때까지 표시만"
 
 #: metronome.gd
-msgid "While parts play, your hits need headphones"
-msgstr "파트 재생 중 판정에는 헤드폰이 필요해요"
-
-#: metronome.gd
 msgid "To see your hits, measure the sound delay"
 msgstr "연주를 판정하려면 소리 지연을 측정하세요"
 
@@ -1319,3 +1319,23 @@ msgstr "취소"
 #: key_button.gd
 msgid "none"
 msgstr "없음"
+
+#: main.gd
+msgid "+ Layer records over a part: play one first."
+msgstr "+ 레이어는 파트 위에 녹음합니다. 먼저 파트를 재생하세요."
+
+#: main.gd
+msgid "%s has %d layers, that is the most."
+msgstr "%s에는 레이어가 %d개 있으며, 이것이 최대입니다."
+
+#: latency_dialog.gd
+msgid "With headphones: hold one earphone right at the microphone. With loudspeakers: turn the volume up and keep quiet."
+msgstr "헤드폰: 한쪽을 마이크에 대세요. 스피커: 볼륨을 높이고 조용히 하세요."
+
+#: metronome.gd
+msgid "Over the speaker the click is silent while recording"
+msgstr "스피커에서는 녹음 중 클릭이 울리지 않습니다"
+
+#: main.gd
+msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
+msgstr "블루투스에서는 이 레이어가 늦을 수 있습니다. 먼저 설정에서 소리 지연을 측정하세요."

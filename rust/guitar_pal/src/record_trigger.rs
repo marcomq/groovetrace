@@ -366,7 +366,7 @@ impl Worker {
     fn follow(&mut self) {
         let Some(f) = self.following.filter(|f| f.looked_at.elapsed() >= FOLLOW_EVERY) else { return };
         let Some((rate, st)) = self.state() else { return };
-        if st.playing.is_some() || !alone(&st, None) {
+        if st.playing.is_some() || (self.listening.is_some() && !alone(&st, None)) {
             return self.following = None;
         }
         let mut f = Following { looked_at: Instant::now(), ..f };
@@ -398,15 +398,15 @@ impl Worker {
         self.following = settled.is_none().then_some(f);
     }
 
-    /// Whether the metronome runs at `bpm` now: the looper refuses `LoopCommand::Join` once there is a part.
+    /// Whether the metronome runs at `bpm` now: the looper refuses `LoopCommand::Join` once a part plays.
     fn joined(&self, bpm: f32) -> bool {
         let start = Instant::now();
         while start.elapsed() < JOIN_WAIT {
             let Some((_, st)) = self.state() else { return false };
-            if st.playing.is_some() || !alone(&st, None) {
+            if st.playing.is_some() {
                 return false;
             }
-            if st.metronome && st.bpm == bpm {
+            if st.metronome && st.click_bpm == bpm {
                 return true;
             }
             std::thread::sleep(POLL);

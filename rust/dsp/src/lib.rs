@@ -11,6 +11,7 @@
 //! chord     chromagram and chord templates (from the crate song_parts)
 //! rhythm    onsets (spectral flux), tempo and beat phase (from the crate song_parts)
 //! strike    when a string is struck, on the audio thread, to compare it with the beat
+//! bleed     the same while the loudspeaker plays into the microphone
 //! stretch   another tempo for a loop, at the same pitch
 //! clock     the bar grid: sample position ↔ bar, beat and phase at a set tempo and meter
 //! repeat    finds the loop in a take: period, start, bars and tempo, or whole bars of one pass
@@ -24,6 +25,7 @@
 //! it, on a thread of its own, `display` on the UI thread.
 
 pub mod backing;
+pub mod bleed;
 pub mod chain;
 pub mod clock;
 pub mod delay;

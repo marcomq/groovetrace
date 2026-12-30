@@ -102,10 +102,12 @@ pub fn of_parts(parts: &[Chords]) -> PartKeys {
         let here: Vec<Option<Triad>> =
             all.iter().zip(&path).filter(|&(_, t)| *t == tonic).map(|(chord, _)| *chord).collect();
         let ends = ends(&here);
-        let best = key(&here, tonic)?;
-        let others = (0..12).filter(|&t| t != tonic).filter_map(|t| key(&here, t));
-        let least = best.score + ends[tonic] - UNSURE;
-        others.into_iter().all(|other| other.score + ends[other.tonic] <= least).then_some(best)
+        // In a long part the path all but forgets where it begins and ends: here that counts again.
+        let mut keys: Vec<Key> = (0..12).filter_map(|t| key(&here, t)).collect();
+        let fit = |k: &Key| k.score + ends[k.tonic];
+        keys.sort_by(|a, b| fit(b).total_cmp(&fit(a)));
+        let least = fit(keys.first()?) - UNSURE;
+        keys[1..].iter().all(|other| fit(other) <= least).then(|| keys.swap_remove(0))
     };
     let mut from = 0;
     let part = |p: &Chords| {
@@ -347,6 +349,15 @@ mod tests {
 
         assert_eq!(of_parts(&[]), PartKeys { main: None, parts: vec![] });
         assert_eq!(tonics(&of_parts(&[chords(&vec![0.0; 5 * RATE as usize], RATE)])), [None]);
+    }
+
+    #[test]
+    fn a_loop_keeps_its_key_however_often_it_is_played() {
+        let once = chords(&play(&[C, (10, Major), F, C], 0), RATE);
+        for times in [1, 2, 8, 16, 32] {
+            let song = of_parts(&[Chords(once.0.repeat(times))]);
+            assert_eq!(song.main.map(|k| k.major), Some("C"), "{times} times");
+        }
     }
 
     #[test]

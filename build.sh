@@ -76,6 +76,8 @@ build_desktop() {
 
 # The screens, without a window or the audio engine. A script error doesn't fail Godot, hence the look at its output.
 test_ui() {
+    # Without any library Godot reports an error at each start.
+    ls godot/bin/*/*"${LIB#lib}".* > /dev/null 2>&1 || build_lib emulated > /dev/null
     (cd godot && "$GODOT" --headless --import > /dev/null 2>&1) || true
     godot_test ui_test "UI tests: ok" --quit-after 5000
 }

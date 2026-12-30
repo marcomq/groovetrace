@@ -162,8 +162,9 @@ what is muted. A saved song keeps its layers apart. In songs saved by older vers
 stay so.
 
 Layers need headphones: over the loudspeaker the microphone would record the loop again. A computer can't tell
-whether headphones are connected, so there it is up to you. The first **+ Layer** asks to measure the headphone
-delay if it isn't known; without it, layers from Bluetooth headphones come late.
+whether headphones are connected, so there it is up to you. The first **+ Layer** over headphones asks to
+measure the sound delay if it isn't known, and gives a hint where nobody can tell; without it, layers from Bluetooth
+headphones come late.
 
 ### Tempo and pitch
 
@@ -198,8 +199,9 @@ within 5 cents.
 it, the beats and how you play to them are still shown. Opened while something is recorded, it is only shown, so that
 it changes nothing, and starts once the recording has ended.
 
-While a part plays, your hits are only shown with headphones: over the loudspeaker the microphone hears the part as well.
-On a computer the app cannot tell headphones from loudspeakers, so there they are never shown beside a part.
+While a part plays, your hits are shown as well, once the sound delay is measured. Over the loudspeaker the microphone
+hears the part, too: the app knows what it plays and takes that away, for which it needs about a second. The louder the
+loudspeaker is beside the guitar, the more hits it misses; headphones are more exact.
 
 It clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots, as late as the sound is heard (the sound delay, or what the
 output reports until that is measured). The time signature goes from 2/4 to 7/4. The first part
@@ -217,14 +219,14 @@ beat. Tap, − and + or a time signature set by hand switch Auto off, a tap on A
 guess from accents and chord changes: 4/4, unless another one is clearly heard. A tap on it changes it; set 6/4 by hand.
 The click always joins in, with loose or syncopated playing on the best guess: if it is wrong, set it by hand or switch
 the metronome off. Over the loudspeaker the click is to be heard as well, except while the microphone records.
+With parts it starts at their tempo. While none plays, a tap on **Auto** finds the tempo you play now, for the metronome only.
 
 Play along, and every strike is a mark that rises through a lane: left of the middle is early, right is late. To be
 always a little late or early is a style, not a mistake: the green band moves to where your strikes gather, and only
 strikes beside it turn yellow (over 20 ms) or orange (over 45 ms). Beats and the eighths between them have a place of
 their own, so a swing is fine too; when you play only offbeats, band and words are about those. Above them stands what it amounts to, e.g. "Steady, laid back: 18 ms behind the beat",
 or that you are slowing down or speeding up against the click. This needs the sound delay measured once, except with the click switched off
-and the tempo found by Auto, and over the
-loudspeaker it pauses while a loop plays.
+and the tempo found by Auto.
 
 ### Microphone
 

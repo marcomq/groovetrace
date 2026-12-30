@@ -129,7 +129,8 @@ func _draw_song(font: Font, box: Rect2) -> void:
 	# Keep long arrangements out of the wheel and the current part readable.
 	if total * 20.0 / fs > box.size.x:
 		var at := clampi(song_at, 0, song.size() - 1)
-		var title := "%d/%d   %s" % [at + 1, song.size(), song[at][0]]
+		# A part that plays by itself has no place in the song.
+		var title: String = "%d/%d   %s" % [at + 1, song.size(), song[at][0]] if song_at >= 0 else song[0][0] + sep + "…"
 		var c: Color = song[at][1] if song_at >= 0 else CREAM
 		var base := box.position + Vector2(0, 32)
 		draw_string(font, base, title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 24, c)

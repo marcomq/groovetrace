@@ -38,6 +38,9 @@ static func restore(settings: Dictionary, knobs: Dictionary, latency: Dictionary
 		var v = cfg.get_value("app", key, DEFAULTS[key])
 		if typeof(v) == typeof(DEFAULTS[key]) or (DEFAULTS[key] is float and v is int):
 			settings[key] = v
+	# Older versions had a switch for the bass only.
+	if not cfg.has_section_key("app", "instrument") and is_same(cfg.get_value("app", "bass", false), true):
+		settings.instrument = "bass"
 	for key in cfg.get_section_keys("knobs") if cfg.has_section("knobs") else []:
 		knobs[key] = float(cfg.get_value("knobs", key))
 	for found in [["latency", latency], ["reported", reported]]:

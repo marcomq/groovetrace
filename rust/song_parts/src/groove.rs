@@ -121,12 +121,13 @@ pub fn beat(f: &Features, min_bpm: f32, max_bpm: f32) -> Option<f32> {
     Some(steady(&played.beats(best)).1)
 }
 
-/// Up to `most` tempos in hops per beat, the best first, and how likely each is against that one.
+/// Up to `most` tempos in hops per beat, the best first, and how likely each is against that one: over the whole take,
+/// while `groove` goes by the latest beats when the player drifts.
 pub fn likely_beats(f: &Features, min_bpm: f32, max_bpm: f32, most: usize) -> Vec<(f32, f32)> {
     let Some(played) = Played::new(f) else { return Vec::new() };
     let tempos = played.tempos(f.hops_per_min, min_bpm, max_bpm);
     let best = tempos.first().map_or(1.0, |t| t.1);
-    tempos.iter().take(most).map(|&(beat, score)| (steady(&played.beats(beat)).1, score / best)).collect()
+    tempos.iter().take(most).map(|&(beat, score)| (beat, score / best)).collect()
 }
 
 /// Up to `most` tempos it may be, the best first: that of `groove`, then often the half, the double or the dotted one.

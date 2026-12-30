@@ -411,7 +411,7 @@ func _open_latency() -> void:
 	if _is_busy():
 		_message("Finish the recording first.")
 	else:
-		_latency_dialog.open(guitar.headphones())
+		_latency_dialog.open(guitar.headphones(), guitar.loudspeaker())
 
 
 func _open_tuner() -> void:
@@ -882,12 +882,12 @@ func _open_song(name: String) -> void:
 	if error != "":
 		_message(tr("Not opened: %s") % error)
 	else:
+		_song_key.clear()
 		_on_song_loading()
 
 
 ## The loops of a song or the session are on their way in.
 func _on_song_loading() -> void:
-	_song_key.clear()
 	_opened = tr("Opened: %s. ▶ plays the song.") % _song.name if _song.name != "" \
 		else tr("Carry on where you left off.")
 	_slot_names = guitar.slot_names()
@@ -948,18 +948,30 @@ func _record() -> void:
 
 ## Starts or ends a layer over the part that plays.
 func _layer() -> void:
-	if not _is_layering() and guitar.headphones() and not _route in _latency and _asked_route != _route:
+	if not _is_layering() and _loop.get("playing", -1) < 0:
+		_message("+ Layer records over a part: play one first.")
+		return
+	if not _is_layering() and _layers(_loop.playing) >= guitar.max_layers():
+		_message(tr("%s has %d layers, that is the most.") % [_name(_loop.playing), guitar.max_layers()])
+		return
+	var asks: bool = not _is_layering() and not _route in _latency and _asked_route != _route
+	if asks and guitar.headphones():
 		_asked_route = _route
 		_open_latency()
 		return
-	if not _is_layering():
+	if asks and not guitar.loudspeaker():
+		_asked_route = _route
+		_message("Over Bluetooth this layer may come late: measure the sound delay in the settings first.")
+	elif not _is_layering():
 		_message(tr("Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like.") \
 			% _name(_loop.get("playing", -1)))
 	guitar.layer()
 
 
+## At once, for whoever needs the microphone: the first Stop may only begin to fade out.
 func _stop_loops() -> void:
-	if _loop.get("playing", -1) >= 0:
+	if _sounds():
+		guitar.loop_command("stop", "")
 		guitar.loop_command("stop", "")
 
 
@@ -1269,6 +1281,7 @@ func _on_started(mic: String, sample_rate: int, bluetooth: bool, output: String)
 	_song.clear()
 	_show_song()
 	if _library.restore_session():
+		_song_key.keep()
 		_on_song_loading()
 	_importer.on_audio_restarted()
 

@@ -892,22 +892,80 @@ fn the_metronome_joins_the_player_and_keeps_the_first_beat() {
 }
 
 #[test]
-fn a_part_heard_by_the_microphone_is_not_judged() {
-    for (headphones, judged) in [(Some(true), true), (Some(false), false), (None, false)] {
-        let (mut l, mut c) = looper();
+fn beside_a_part_the_metronome_joins_the_player_and_the_part_keeps_its_tempo() {
+    let (mut l, mut c) = looper();
+    l.command(LoopCommand::Load { slot: 0, audio: vec![0.0; 2 * (BAR + 40)].into(), bars: 1 }, &mut c);
+    let of_part = l.state().snapshot().bpm;
+    run_in(&mut l, &mut c, 2 * BAR, 256, |_| 0.0);
+    let join = |heard| LoopCommand::Join { bpm: 90.0, beats_per_bar: 3, heard };
+    l.command(join(100), &mut c);
+    let beat = BAR / 3;
+    let heard = clicks(&run_in(&mut l, &mut c, 2 * BAR, 256, |_| 0.0));
+    assert!(heard.len() >= 5 && heard.iter().all(|at| (at + 2 * BAR - 100) % beat < 8), "{heard:?}");
+    let st = l.state().snapshot();
+    assert_eq!((st.click_bpm, st.bpm, st.beats_per_bar), (90.0, of_part, 4));
+
+    l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
+    run_in(&mut l, &mut c, 256, 256, |_| 0.0);
+    assert_eq!(l.state().snapshot().click_bpm, of_part, "it goes back to the part that plays");
+    l.command(join(100), &mut c);
+    assert_eq!(c.events.last().unwrap().1, LoopEvent::Refused { slot: None, why: Refusal::Tempo });
+    l.command(LoopCommand::Stop, &mut c);
+    run_in(&mut l, &mut c, 256, 256, |_| 0.0);
+    l.command(LoopCommand::Listening(true), &mut c);
+    l.command(join(100), &mut c);
+    assert_eq!(
+        c.events.last().unwrap().1,
+        LoopEvent::Refused { slot: None, why: Refusal::Tempo },
+        "a take is of the part's tempo"
+    );
+}
+
+/// A part of eighths over a loudspeaker, 50 ms late and in a room; the player strikes the beats, 20 ms late.
+#[test]
+fn over_a_loudspeaker_only_the_player_is_judged() {
+    const RATE: usize = 48_000;
+    const BLOCK: usize = 192;
+    let (bar, delay) = (2 * RATE, RATE / 20);
+    let pick = |at: usize, seed: usize| {
+        let noise = ((at * 7919 + seed * 104_729) as f32 * 12.9898).sin() * 43_758.547;
+        (noise - noise.floor() - 0.5) * (-(at as f32) / 1500.0).exp()
+    };
+    let part: Vec<f32> = (0..bar).flat_map(|i| [0.5 * pick(i % (bar / 8), 1 + i / (bar / 8)); 2]).collect();
+    for headphones in [None, Some(false)] {
+        let (mut l, mut c) = (Looper::new(RATE as f32), Collect::default());
         l.set_headphones(headphones);
-        l.command(LoopCommand::Load { slot: 0, audio: vec![0.0; 2 * (BAR + 40)].into(), bars: 1 }, &mut c);
+        l.set_monitor(false);
+        l.set_offset_ms(50.0);
+        l.command(LoopCommand::Tempo { bpm: 120.0, beats_per_bar: 4 }, &mut c);
+        l.command(LoopCommand::Load { slot: 0, audio: part.clone().into(), bars: 1 }, &mut c);
         l.command(LoopCommand::Metronome(true), &mut c);
         l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
-        let beat = (BAR / 4) as u64;
-        let strike = |i: u64| if i % beat < 40 { 0.4 * (i as f32 * 2.0).sin() } else { 0.0 };
-        run_in(&mut l, &mut c, BAR, 256, strike);
-        assert_eq!(l.state().snapshot().strikes > 0, judged, "{headphones:?}");
-        l.command(LoopCommand::Stop, &mut c);
-        run_in(&mut l, &mut c, BAR, 256, |_| 0.0);
-        let before = l.state().snapshot().strikes;
-        run_in(&mut l, &mut c, BAR, 256, strike);
-        assert!(l.state().snapshot().strikes > before, "without a part, {headphones:?}");
+        let mut out = Vec::new();
+        let mut strikes = |bars: usize, plays: bool| {
+            let before = l.state().snapshot().strikes;
+            for _ in 0..bars * bar / BLOCK {
+                let at = out.len();
+                let heard = |i: usize, late: usize| i.checked_sub(late).map_or(0.0, |i: usize| out[i]);
+                let player = |i: usize| match i.checked_sub(delay + RATE / 50) {
+                    Some(i) if plays => 0.5 * pick(i % (bar / 4), 100 + i / (bar / 4)),
+                    _ => 0.0,
+                };
+                let mic = |i| 0.4 * heard(i, delay) + 0.15 * heard(i, delay + 500) + player(i);
+                let mut left: Vec<f32> = (at..at + BLOCK).map(mic).collect();
+                let mut right = left.clone();
+                l.process(&mut left, &mut right, &mut [0.0; BLOCK], &mut c);
+                l.played(&left, &right);
+                out.extend(left);
+            }
+            let now = l.state().snapshot();
+            (now.strikes - before, now.strike_ms)
+        };
+        strikes(2, false);
+        assert!(strikes(4, false).0 <= 1, "{headphones:?}: the part strikes nothing");
+        let (count, ms) = strikes(4, true);
+        assert!((14..=17).contains(&count), "{headphones:?}: {count} of 16");
+        assert!((ms - 20.0).abs() < 3.0, "{headphones:?}: {ms} ms");
     }
 }
 

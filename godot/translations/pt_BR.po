@@ -180,7 +180,7 @@ msgstr "Corte fino: %s"
 msgid "Apply and play"
 msgstr "Aplicar e tocar"
 
-#: fine_cut.gd intro.gd
+#: fine_cut.gd
 msgid "Start"
 msgstr "Início"
 
@@ -362,6 +362,10 @@ msgid "Not imported: %s"
 msgstr "Não importado: %s"
 
 #: intro.gd
+msgid "Get started"
+msgstr "Começar"
+
+#: intro.gd
 msgid "Welcome to GrooveTrace"
 msgstr "Boas-vindas ao GrooveTrace"
 
@@ -399,7 +403,7 @@ msgstr "Medir"
 
 #: latency_dialog.gd
 msgid "Measuring: keep still …"
-msgstr "Medindo: faça silêncio …"
+msgstr "Medindo: não se mexa …"
 
 #: latency_dialog.gd
 msgid "Take the headphones off and hold one earphone right at the microphone."
@@ -989,10 +993,6 @@ msgid "Only shown until the recording ends"
 msgstr "Só exibição até a gravação terminar"
 
 #: metronome.gd
-msgid "While parts play, your hits need headphones"
-msgstr "Com partes tocando, use fones de ouvido"
-
-#: metronome.gd
 msgid "To see your hits, measure the sound delay"
 msgstr "Para ver suas batidas, meça o atraso"
 
@@ -1321,3 +1321,23 @@ msgstr "Cancelar"
 #: key_button.gd
 msgid "none"
 msgstr "nenhuma"
+
+#: main.gd
+msgid "+ Layer records over a part: play one first."
+msgstr "+ Camada grava sobre uma parte: toque uma primeiro."
+
+#: main.gd
+msgid "%s has %d layers, that is the most."
+msgstr "%s tem %d camadas, é o máximo."
+
+#: latency_dialog.gd
+msgid "With headphones: hold one earphone right at the microphone. With loudspeakers: turn the volume up and keep quiet."
+msgstr "Com fones: segure um deles junto ao microfone. Com alto-falantes: aumente o volume e faça silêncio."
+
+#: metronome.gd
+msgid "Over the speaker the click is silent while recording"
+msgstr "No alto-falante, o clique silencia durante a gravação"
+
+#: main.gd
+msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
+msgstr "Por Bluetooth esta camada pode chegar atrasada: meça antes o atraso do som nas configurações."

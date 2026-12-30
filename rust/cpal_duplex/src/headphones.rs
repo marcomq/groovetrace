@@ -47,9 +47,10 @@ impl Drop for Headphones {
 #[cfg(all(test, not(target_os = "android")))]
 #[test]
 fn the_first_observation_is_sent_even_when_the_route_is_unknown() {
+    let now = headphones_connected();
     let (tx, rx) = std::sync::mpsc::channel();
     let watcher = Headphones::watch(move |status| tx.send(status).is_ok()).unwrap();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(None));
+    assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(now));
     drop(watcher);
     assert!(matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
 }

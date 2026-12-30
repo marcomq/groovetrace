@@ -180,7 +180,7 @@ msgstr "微調整カット: %s"
 msgid "Apply and play"
 msgstr "適用して再生"
 
-#: fine_cut.gd intro.gd
+#: fine_cut.gd
 msgid "Start"
 msgstr "始点"
 
@@ -361,6 +361,10 @@ msgid "Not imported: %s"
 msgstr "読み込めませんでした: %s"
 
 #: intro.gd
+msgid "Get started"
+msgstr "はじめる"
+
+#: intro.gd
 msgid "Welcome to GrooveTrace"
 msgstr "GrooveTraceへようこそ"
 
@@ -398,7 +402,7 @@ msgstr "測定"
 
 #: latency_dialog.gd
 msgid "Measuring: keep still …"
-msgstr "測定中: お静かに …"
+msgstr "測定中: 動かないでください …"
 
 #: latency_dialog.gd
 msgid "Take the headphones off and hold one earphone right at the microphone."
@@ -987,10 +991,6 @@ msgid "Only shown until the recording ends"
 msgstr "録音が終わるまで表示のみ"
 
 #: metronome.gd
-msgid "While parts play, your hits need headphones"
-msgstr "パート再生中の判定にはヘッドホンが必要"
-
-#: metronome.gd
 msgid "To see your hits, measure the sound delay"
 msgstr "判定するには音の遅れを測定"
 
@@ -1319,3 +1319,23 @@ msgstr "キャンセル"
 #: key_button.gd
 msgid "none"
 msgstr "なし"
+
+#: main.gd
+msgid "+ Layer records over a part: play one first."
+msgstr "+ レイヤーはパートに重ねて録音します。先にパートを再生してください。"
+
+#: main.gd
+msgid "%s has %d layers, that is the most."
+msgstr "%sには%dレイヤーあり、これが上限です。"
+
+#: latency_dialog.gd
+msgid "With headphones: hold one earphone right at the microphone. With loudspeakers: turn the volume up and keep quiet."
+msgstr "ヘッドホン: 片方をマイクに当ててください。スピーカー: 音量を上げて、静かにしてください。"
+
+#: metronome.gd
+msgid "Over the speaker the click is silent while recording"
+msgstr "スピーカーでは録音中クリックが鳴りません"
+
+#: main.gd
+msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
+msgstr "Bluetoothではこのレイヤーが遅れることがあります。先に設定で音の遅れを測定してください。"

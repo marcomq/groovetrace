@@ -4,6 +4,10 @@ An Android and macOS guitar looper with reverb, echo and a display for notes, ch
 
 <img src="docs/demo.webp" width="300" alt="Setting the metronome, recording a phrase to the click, which becomes a loop, adding a layer, playing the song and changing the effects">
 
+| Metronome | Fretboard | Layers | Effects |
+|---|---|---|---|
+| <img src="docs/screenshots/metronome.webp" width="200" alt="The metronome shows how early or late each stroke is, here 12 ms behind the beat"> | <img src="docs/screenshots/fretboard.webp" width="200" alt="The notes of G major on the guitar's fretboard, with root, third and fifth in colour"> | <img src="docs/screenshots/layers.webp" width="200" alt="The layers of a part, each with Mute and Solo, and their export"> | <img src="docs/screenshots/effects.webp" width="200" alt="Faders for hall, echo and output"> |
+
 ## First session
 
 1. Build with the [commands below](#build). Allow microphone access for recording. Start at low volume. Use headphones,
@@ -70,6 +74,8 @@ The looper (`dsp::looper`) always keeps the last minutes in its ring; a tap on *
 ## Build
 
 ```sh
+./check.sh           # after a change: format, clippy, quick tests, screens; in a copy, skips what is green already
+./check.sh full      # all tests, once before handing over
 ./build.sh test      # the quick tests, for every change; `cd rust && cargo test -p dsp` for the DSP only (seconds)
 ./build.sh test-all  # all tests, for changes to looper, recording or audio and before a merge; CI runs these
 ./build.sh test-ui   # the screens only: dialogs fit a phone, buttons work (seconds, needs Godot)

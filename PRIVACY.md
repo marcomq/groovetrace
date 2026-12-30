@@ -32,8 +32,8 @@ after you leave it.
 On Android this lies in the app's private storage, which other apps can't read, and is left out of Android's cloud
 backup. On a computer it lies in your user folder, protected like your other files.
 
-The app also writes technical messages, such as audio errors and device names, to the system log of your device. It
-does not send them anywhere.
+The app also writes technical messages, such as audio errors and device names, to the system log of your device and to
+log files next to its settings, of which it keeps the last few. It does not send them anywhere.
 
 ## Sharing
 

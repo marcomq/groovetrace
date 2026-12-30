@@ -852,7 +852,9 @@ func _build_confirm() -> void:
 
 
 func _retake(slot: int) -> void:
-	if _bars(slot) > 0:
+	if _is_busy():
+		_message("Finish the recording first.")
+	elif _bars(slot) > 0:
 		_choices.hide()
 		guitar.retake(slot)
 

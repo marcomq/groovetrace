@@ -111,7 +111,10 @@ test_app() {
 # Runs godot/tests/$1.gd, which ends with the line $2; the rest goes to Godot.
 godot_test() {
     name=$1; ok=$2; status=0; shift 2
-    out=$("$GODOT" --headless --language en --path godot --script "res://tests/$name.gd" "$@" 2>&1) || status=$?
+    # A log of its own: the app keeps only its last few, and these would push out those of real use.
+    mkdir -p build/test-logs
+    out=$("$GODOT" --headless --language en --path godot --log-file "$PWD/build/test-logs/$name${RUN:-}.log" \
+        --script "res://tests/$name.gd" "$@" 2>&1) || status=$?
     [ -z "${LOG:-}" ] || echo "$out" > "$LOG"
     if [ "$status" -ne 0 ] || ! echo "$out" | grep -q "^$ok\$" || echo "$out" | grep -Eq '^(SCRIPT )?ERROR:'; then
         echo "$out" | grep -v '^control ' >&2

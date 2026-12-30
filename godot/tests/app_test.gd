@@ -18,6 +18,17 @@ const BAR := 2.0
 ## Levels of what counts as sound, and as silence.
 const LOUD := 0.002
 const QUIET := 0.0002
+## What can be pressed in which state: `on`, `off`, `hint` (pale, says what is missing), `-` (not shown).
+## A new control or state gets its place here first.
+const STATES := {
+	"":                       "record layer play edit retake delete_part undo redo tempo tap auto meter",
+	"no part":                "on     hint  off  -    -      -           -    -    on    on  on   on",
+	"recording the first":    "on     off   off  -    -      -           -    -    off   off on   off",
+	"a part plays":           "on     on    on   on   on     on          hint hint off   off off  -",
+	"a layer is recorded":    "off    on    on   off  off    off         off  off  off   off off  -",
+	"stopped":                "on     hint  on   on   hint   hint        hint hint on    on  on   -",
+	"recording beside parts": "on     off   on   off  off    off         off  off  off   off off  -",
+}
 var _verse := strummed([G, D, EM, C], BPM)
 var _chorus := strummed([AM, F, C, G], BPM)
 var _took := 0
@@ -39,7 +50,7 @@ func _run() -> void:
 	# Each group can run on its own, at the same time as the others: `./build.sh` starts one Godot for each.
 	var groups := [
 		[_live_guitar, _tuner, _metronome, _auto_metronome, _silent_metronome, _fretboard],
-		[_faders],
+		[_faders, _states],
 		[_first_part, _trim, _fine_cut, _delete_undo_retake, _layers],
 		[_names, _next_part, _part_menu, _edit_cut_and_tempo],
 		[_order, _songs, _import, _mics, _defaults, _about],
@@ -912,6 +923,46 @@ func _delete_undo_retake() -> void:
 	await press(app._controls.play, "▶ Play song", _is("playing", 0))
 	await fade_away()
 	check(_chorusness(await hear(4 * BAR)) < 1.0, "Undo brings back what was there before the retake")
+
+
+## The whole table `STATES`, each state reached the way a player gets there.
+func _states() -> void:
+	await _have_parts(1)
+	await _delete_all()
+	await _metronome_on(true)
+	await _auto_on(true)
+	await _in_state("no part")
+	await press(app._controls.record, "● Record", func() -> bool: return app._take == "listening")
+	await _in_state("recording the first")
+	await _until_done(times(_verse, 3.1))
+	await _in_state("a part plays")
+	app._hinted_route = app._route
+	await press(app._controls.layer, "+ Layer", func() -> bool: return app._is_layering())
+	await _in_state("a layer is recorded")
+	await _stop()
+	await until(func() -> bool: return not app._sounds() and not app._loop.running)
+	await _in_state("stopped")
+	await press(app._controls.play, "▶ Play song", _is("playing", 0))
+	await press(app._controls.record, "● Record", func() -> bool: return app._take == "listening")
+	await _in_state("recording beside parts")
+	await _open_part(0)
+	await press(button(app._part_menu, "↻ Retake"), "↻ Retake while recording",
+		func() -> bool: return app._msg.text == "Finish the recording first.")
+	await _until_done(times(_chorus, 3.1))
+	await _metronome_on(false)
+	await _delete_all()
+
+
+func _in_state(state: String) -> void:
+	await frames(3)
+	var expected: PackedStringArray = STATES[state].split(" ", false)
+	for name in STATES[""].split(" ", false):
+		var m: Control = app._metronome
+		var c: Button = {"tempo": m._tempo._plus, "tap": m._tap, "auto": m._auto_button, "meter": m._meter}.get(name,
+			app._controls.get(name))
+		var can := "-" if not c.is_visible_in_tree() else "off" if c.disabled else "hint" if c.modulate.a < 1.0 else "on"
+		check(can == expected[0], "%s, %s: %s, the table says %s" % [state, name, can, expected[0]])
+		expected.remove_at(0)
 
 
 ## Above 1 it is the chorus, below 1 the verse: only the chorus has a low F, only the verse an E minor.

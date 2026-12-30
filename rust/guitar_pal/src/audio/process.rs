@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use dsp::backing::Backing;
+use dsp::chain::LIMIT;
 use dsp::looper::{LoopState, Looper};
 use dsp::{Chain, Params};
 
@@ -78,7 +79,7 @@ impl Process {
         looper.process(left, right, clicks, io);
         self.chain.back(left, right);
         for ((l, r), c) in left.iter_mut().zip(right.iter_mut()).zip(clicks.iter()) {
-            (*l, *r) = ((*l + c).clamp(-1.0, 1.0), (*r + c).clamp(-1.0, 1.0));
+            (*l, *r) = (rounded(*l + c), rounded(*r + c));
         }
         let (backing, io) = &mut self.backing;
         io.run(backing, left, right);
@@ -91,5 +92,29 @@ impl Process {
             let _ = self.display.push(*m);
             let _ = self.display.push(0.5 * (l + r));
         }
+    }
+}
+
+/// Never over 1: what the click adds over the limiter's `LIMIT` bends towards it instead of being cut off. Below
+/// that nothing changes.
+fn rounded(x: f32) -> f32 {
+    let room = 1.0 - LIMIT;
+    if x.abs() <= LIMIT { x } else { (LIMIT + room * ((x.abs() - LIMIT) / room).tanh()).copysign(x) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_is_over_the_limit_is_rounded_and_nothing_is_cut_off() {
+        for i in -89..=89 {
+            let x = i as f32 / 100.0;
+            assert_eq!(rounded(x), x);
+        }
+        let loud: Vec<f32> = (0..=45).map(|i| rounded(LIMIT + i as f32 / 100.0)).collect();
+        assert!(loud.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 0.0101), "no step: {loud:?}");
+        assert!(loud.iter().all(|x| *x <= 1.0) && rounded(LIMIT + 0.15) < 0.99);
+        assert_eq!(rounded(-1.2), -rounded(1.2));
     }
 }

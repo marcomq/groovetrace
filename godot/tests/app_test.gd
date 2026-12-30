@@ -247,7 +247,26 @@ func _auto_on(on: bool) -> void:
 
 func _tuner() -> void:
 	await press(button(app, "Tuner"), "Tuner", _shown(app._tuner))
-	for string in [[82.41, "E2", "In tune"], [107.0, "A2", "Too low"], [251.0, "B3", "Too high"]]:
+	await _tune_strings([[82.41, "E2", "In tune"], [107.0, "A2", "Too low"], [251.0, "B3", "Too high"]])
+	var instruments: OptionButton = app._tuner._instrument
+	for want in [
+		["Ukulele", "ukulele", [[392.0, "G4", "In tune"], [196.0, "G3", "In tune"], [255.0, "C4", "Too low"], [440.0, "A4", "In tune"]]],
+		["Bass", "bass", [[41.2, "E1", "In tune"], [53.5, "A1", "Too low"], [98.0, "G2", "In tune"]]],
+		["5-string bass", "bass5", [[30.87, "B0", "In tune"]]],
+		["Guitar", "guitar", [[329.63, "E4", "In tune"]]],
+	]:
+		await press(instruments, "Tuner: instrument", func() -> bool: return instruments.get_popup().visible)
+		await _choose(instruments.get_popup(), want[0])
+		check(app._settings.instrument == want[1] and app._fretboard._strings().size() == app._tuner._strings().size(),
+			"%s: the fretboard goes along" % want[0])
+		await _tune_strings(want[2])
+	check(await until(func() -> bool: return app._tuner._string == "", 10.0), "in silence it waits for a string")
+	await press(app._tuner.get_ok_button(), "Tuner: Close", _shown(app._tuner, false))
+
+
+## Plays each of [Hz, string, advice] until the tuner says so.
+func _tune_strings(strings: Array) -> void:
+	for string in strings:
 		var tone := PackedFloat32Array()
 		for i in 4 * RATE:
 			tone.append(0.2 * sin(TAU * string[0] * i / RATE) + 0.1 * sin(TAU * 2.0 * string[0] * i / RATE))
@@ -255,8 +274,6 @@ func _tuner() -> void:
 		check(await until(func() -> bool:
 			return app._tuner._string == string[1] and app._tuner._advice.text.begins_with(string[2])),
 			"%s Hz: %s, %s" % [string[0], app._tuner._note.text, app._tuner._advice.text])
-	check(await until(func() -> bool: return app._tuner._string == "", 10.0), "in silence it waits for a string")
-	await press(app._tuner.get_ok_button(), "Tuner: Close", _shown(app._tuner, false))
 
 
 ## Without parts: it clicks at its tempo, is silent while the microphone records it, and the part takes its tempo.
@@ -391,7 +408,20 @@ func _silent_metronome() -> void:
 	await fade_away()
 	check(level(await hear(BAR)) < QUIET and app._loop.metronome, "it runs without a sound")
 	await sound.call(true)
-	check(level(await hear(BAR)) > LOUD, "the switch brings the click back")
+	var usual := await hear(2 * BAR)
+	check(level(usual) > LOUD, "the switch brings the click back")
+	await _settings_open()
+	await slide(app._settings_menu._controls.click_volume, "click volume", 3.0)
+	await _switch("click_accent", false)
+	await _settings_close()
+	var loud := await hear(2 * BAR)
+	check(level(loud) > 2.0 * level(usual), "the click is louder: %.4f, before %.4f" % [level(loud), level(usual)])
+	check(strength(loud, 1600.0) < strength(usual, 1600.0), "no beat stands out: %.5f, before %.5f" % [
+		strength(loud, 1600.0), strength(usual, 1600.0)])
+	await _settings_open()
+	await slide(app._settings_menu._controls.click_volume, "click volume", 1.0)
+	await _switch("click_accent", true)
+	await _settings_close()
 	await press(button(app, "Tuner"), "Tuner", _shown(app._tuner))
 	check(await until(_is("metronome", false)), "quiet for the tuner")
 	await press(app._tuner.get_ok_button(), "Tuner: Close", _shown(app._tuner, false))
@@ -866,6 +896,9 @@ func _delete_undo_retake() -> void:
 	check(level(await hear(1.0)) < QUIET, "a deleted part is silent")
 	await press(app._controls.undo, "↶ Undo", func() -> bool: return app._song.order == [0] and app._bars(0) == 4)
 	await _stop()
+	for missing in [[app._controls.retake, "Retake records"], [app._controls.delete_part, "Delete removes"]]:
+		await press(missing[0], missing[1], func() -> bool: return app._msg.text.begins_with(missing[1]))
+	check(app._song.order == [0] and app._take == "", "without a playing part they only say what is missing")
 	await press(app._controls.play, "▶ Play song", _is("playing", 0))
 	await fade_away()
 	check(_chorusness(await hear(4 * BAR)) < 1.0, "Undo brings the sound back")
@@ -873,6 +906,7 @@ func _delete_undo_retake() -> void:
 	check(app._song.order == [0], "a retake is the same part: %s" % [app._song.order])
 	await fade_away()
 	check(_chorusness(await hear(4 * BAR)) > 1.5, "the retake sounds new")
+	await press(app._controls.redo, "↷ with nothing to redo", func() -> bool: return app._msg.text == "There is nothing to redo.")
 	await press(app._controls.undo, "↶ Undo", func() -> bool: return app._msg.text.contains("is back"))
 	await _stop()
 	await press(app._controls.play, "▶ Play song", _is("playing", 0))
@@ -932,7 +966,7 @@ func _layers() -> void:
 	check(await until(_has_layers(1)), "Stop ends the layer")
 	await _plug(null)
 	await press(app._controls.play, "▶ Play song", _is("playing", 0))
-	app._asked_route = ""
+	app._hinted_route = ""
 	await press(app._controls.layer, "+ Layer, perhaps headphones, not measured", layering)
 	check(app._msg.text.contains("may come late"), "it starts, with a hint: " + app._msg.text)
 	await _stop()
@@ -1579,7 +1613,10 @@ func _take_settings() -> void:
 
 	await _switch("quantize", false)
 	await _settings_close()
+	# It ends with the tap: at full speed a slow computer taps a second late.
+	guitar.player_speed(1.0)
 	await _record(times(_verse, 0.84))
+	guitar.player_speed(SPEED)
 	check(absf(_loop_s() - 6.72) < 0.7, "not rounded: %.2f s as played" % _loop_s())
 	await _alone()
 	await _switch("quantize", true)
@@ -1796,6 +1833,7 @@ func _mics() -> void:
 
 func _defaults() -> void:
 	await _switch("monitor", true)
+	await slide(app._settings_menu._controls.click_volume, "click volume", 2.0)
 	await press(button(app._settings_menu, "Restore defaults"), "Restore defaults", _shown(app._confirm))
 	await press(app._confirm.get_ok_button(), "Restore defaults: yes",
 		func() -> bool: return str(app._settings) == str(Settings.DEFAULTS))
@@ -1803,6 +1841,8 @@ func _defaults() -> void:
 		var c: Control = app._settings_menu._controls[key_]
 		if c is CheckButton:
 			check(c.button_pressed == Settings.DEFAULTS[key_], "the switch shows the default: " + key_)
+		elif c is HSlider:
+			check(c.value == Settings.DEFAULTS[key_], "the slider shows the default: " + key_)
 	check(await until(func() -> bool: return guitar.mic_source() == "builtin"), "the built-in microphone is back")
 	check(not app._latency.is_empty(), "what was measured stays")
 	for knob in app._effects.values():

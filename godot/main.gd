@@ -46,6 +46,8 @@ var _latency := {}
 var _route := ""
 ## The route the first + Layer asked to measure for: it asks once, then it does without.
 var _asked_route := ""
+## The one it was only hinted for, as nobody can tell whether these are headphones.
+var _hinted_route := ""
 var _mic_sources := PackedStringArray()
 var _mic_check := 0.0
 var _dirty := false
@@ -114,6 +116,8 @@ var _clips_for := 0.0
 var _info_before := ""
 var _mic_breaks := Vector2i.ZERO
 var _dropouts := Dropouts.new()
+## Dropouts since the audio started: each new one goes to the log.
+var _breaks := 0
 var _delay_watch := DelayWatch.new()
 ## The pedal scrolls once its content is taller than the screen (all parts, metronome open).
 var _pedal_scroll: ScrollContainer
@@ -319,6 +323,8 @@ func _apply_settings() -> void:
 	guitar.take_settings(take)
 	guitar.set_knob("monitor", 1.0 if _settings.monitor else 0.0)
 	guitar.click(_settings.click)
+	guitar.set_knob("click_volume", _settings.click_volume)
+	guitar.set_knob("click_accent", 1.0 if _settings.click_accent else 0.0)
 	_click_switch.queue_redraw()
 	guitar.stop_fade(FADE_OUT_S if _settings.fade_out else 0.0)
 
@@ -328,6 +334,7 @@ func _restore_defaults() -> void:
 	guitar.set_buffer_frames(_settings.buffer_frames)
 	_effects.restore_defaults()
 	_fretboard.show_instrument(_settings.instrument)
+	_tuner.show_instrument(_settings.instrument)
 	_settings_menu.refresh()
 	_apply_settings()
 	_save_settings()
@@ -385,6 +392,10 @@ func _use_mic() -> void:
 ## interrupt the player. 0 frames: the platform chooses, and looks after it.
 func _check_dropouts(delta: float) -> void:
 	var count: int = guitar.output_breaks()
+	if count > _breaks:
+		print("guitar_pal: %s dropout, %d since the audio started, playing: %s" \
+			% [Time.get_time_string_from_system(), count, _sounds()])
+	_breaks = count
 	var too_many := _dropouts.update(count, delta)
 	var frames: int = guitar.buffer_frames()
 	var larger := Dropouts.larger(frames, _settings.buffer_frames)
@@ -560,7 +571,10 @@ func _build_menus() -> void:
 		if not _intro.visible:
 			_save_settings()) # the file tells that it was shown
 	add_child(_intro)
-	_tuner.setup(guitar)
+	_tuner.setup(guitar, _settings.instrument)
+	_tuner.instrument_chosen.connect(func(instrument: String) -> void:
+		_put("instrument", instrument)
+		_fretboard.show_instrument(instrument))
 	add_child(_tuner)
 
 	_exporter.setup(guitar)
@@ -595,7 +609,9 @@ func _build_top() -> void:
 	add_child(_dial)
 	move_child(_dial, top.get_index())
 	_fretboard.setup(_settings.instrument)
-	_fretboard.instrument_chosen.connect(func(instrument: String) -> void: _put("instrument", instrument))
+	_fretboard.instrument_chosen.connect(func(instrument: String) -> void:
+		_put("instrument", instrument)
+		_tuner.show_instrument(instrument))
 	_fretboard.key_chosen.connect(func(fifth: int) -> void: _song_key.choose(fifth * 7 % 12 if fifth >= 0 else -1, _loop))
 	_fretboard.minor_chosen.connect(func(minor: bool) -> void: _song_key.choose_minor(minor, _loop))
 	add_child(_fretboard)
@@ -772,8 +788,18 @@ func _build_looper(parent: Node) -> void:
 	box.add_child(_controls)
 	_controls.setup(guitar)
 	_controls.edit.pressed.connect(func() -> void: _open_part_menu(_edit_slot()))
-	_controls.retake.pressed.connect(func() -> void: _retake(_loop.get("playing", -1)))
-	_controls.delete_part.pressed.connect(func() -> void: _delete(_loop.get("playing", -1)))
+	for b: Array in [
+		[_controls.retake, "playing", _retake, "Retake records the part that plays anew: play one first, or hold a part."],
+		[_controls.delete_part, "playing", _delete, "Delete removes the part that plays: play one first, or hold a part."],
+		[_controls.undo, "undo", func(_slot: int) -> void: guitar.undo(), "There is nothing to undo."],
+		[_controls.redo, "redo", func(_slot: int) -> void: guitar.redo(), "There is nothing to redo."],
+	]:
+		b[0].pressed.connect(func() -> void:
+			var slot: int = _loop.get(b[1], -1)
+			if slot >= 0:
+				b[2].call(slot)
+			else:
+				_message(b[3]))
 	_controls.record.pressed.connect(_record)
 	_controls.layer.pressed.connect(_layer)
 	_controls.play.pressed.connect(_play_or_stop)
@@ -954,13 +980,13 @@ func _layer() -> void:
 	if not _is_layering() and _layers(_loop.playing) >= guitar.max_layers():
 		_message(tr("%s has %d layers, that is the most.") % [_name(_loop.playing), guitar.max_layers()])
 		return
-	var asks: bool = not _is_layering() and not _route in _latency and _asked_route != _route
-	if asks and guitar.headphones():
+	var unknown: bool = not _is_layering() and not _route in _latency
+	if unknown and guitar.headphones() and _asked_route != _route:
 		_asked_route = _route
 		_open_latency()
 		return
-	if asks and not guitar.loudspeaker():
-		_asked_route = _route
+	if unknown and not guitar.headphones() and not guitar.loudspeaker() and _hinted_route != _route:
+		_hinted_route = _route
 		_message("Over Bluetooth this layer may come late: measure the sound delay in the settings first.")
 	elif not _is_layering():
 		_message(tr("Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like.") \

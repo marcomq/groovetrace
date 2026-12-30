@@ -45,6 +45,10 @@ pub struct Params {
     pub latency_ms: Param,
     /// 1: the guitar itself is heard too, not only the loops; never over a loudspeaker. 0 is the default.
     pub monitor: Param,
+    /// The metronome's click, 1 = as loud as usual.
+    pub click_volume: Param,
+    /// 1: the first beat of the bar clicks higher.
+    pub click_accent: Param,
     /// 0 nobody can tell, 1 no, 2 yes; see `headphones`.
     headphones: AtomicU8,
 }
@@ -55,7 +59,7 @@ pub const SILENT_BELOW_DB: f32 = -12.0;
 /// Name, minimum, maximum and default of each knob the control side may set.
 /// The defaults are a usual start for an acoustic guitar: a small, warm room at 20-30 % mix with a decay of
 /// about 1.5 s, and a soft echo with a few repeats.
-pub const KNOBS: [(&str, f32, f32, f32); 14] = [
+pub const KNOBS: [(&str, f32, f32, f32); 16] = [
     ("output_gain_db", SILENT_BELOW_DB - 1.0, 12.0, -6.0),
     ("low_db", -12.0, 12.0, 0.0),
     ("high_db", -12.0, 12.0, 0.0),
@@ -70,6 +74,8 @@ pub const KNOBS: [(&str, f32, f32, f32); 14] = [
     ("echo_feedback", 0.0, 0.9, 0.3),
     ("latency_ms", 0.0, 1000.0, 0.0),
     ("monitor", 0.0, 1.0, 0.0),
+    ("click_volume", 0.1, 3.0, 1.0),
+    ("click_accent", 0.0, 1.0, 1.0),
 ];
 
 impl Default for Params {
@@ -90,6 +96,8 @@ impl Default for Params {
             echo_feedback: Param::new(d("echo_feedback")),
             latency_ms: Param::new(d("latency_ms")),
             monitor: Param::new(d("monitor")),
+            click_volume: Param::new(d("click_volume")),
+            click_accent: Param::new(d("click_accent")),
             headphones: AtomicU8::new(0),
         }
     }
@@ -112,6 +120,8 @@ impl Params {
             "echo_feedback" => &self.echo_feedback,
             "latency_ms" => &self.latency_ms,
             "monitor" => &self.monitor,
+            "click_volume" => &self.click_volume,
+            "click_accent" => &self.click_accent,
             _ => return None,
         })
     }

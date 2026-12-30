@@ -1111,6 +1111,10 @@ msgid "Playback"
 msgstr "Lecture"
 
 #: settings_menu.gd
+msgid "Accent on the first beat of a bar"
+msgstr "Accentuer le premier temps de la mesure"
+
+#: settings_menu.gd
 msgid "Fade out on Stop (tap again to cut it short)"
 msgstr "Fondu à l'arrêt (touche encore pour couper)"
 
@@ -1341,3 +1345,19 @@ msgstr "Sur haut-parleur, le clic se tait pendant l'enregistrement"
 #: main.gd
 msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
 msgstr "En Bluetooth, cette couche peut arriver en retard : mesure d'abord le retard du son dans les réglages."
+
+#: main.gd
+msgid "Retake records the part that plays anew: play one first, or hold a part."
+msgstr "Refaire réenregistre la partie en cours : lances-en une d'abord, ou appuie longuement sur une partie."
+
+#: main.gd
+msgid "Delete removes the part that plays: play one first, or hold a part."
+msgstr "Suppr. retire la partie en cours : lances-en une d'abord, ou appuie longuement sur une partie."
+
+#: main.gd
+msgid "There is nothing to undo."
+msgstr "Il n'y a rien à annuler."
+
+#: main.gd
+msgid "There is nothing to redo."
+msgstr "Il n'y a rien à rétablir."

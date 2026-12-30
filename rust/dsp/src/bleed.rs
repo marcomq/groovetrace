@@ -12,7 +12,8 @@ const ROOM_S: f32 = 0.05;
 const LEAD_S: f32 = 0.008;
 /// What came out is kept so long: the largest delay.
 const KEPT_S: f32 = 1.5;
-const LEARN: f32 = 0.1;
+/// How fast it learns: at first, and once it knows the room.
+const LEARN: [f32; 2] = [0.3, 0.1];
 /// How much slower while the player is louder than the loudspeaker: that tells nothing about the room.
 const DOUBT: f32 = 3.0;
 /// So much of the power taken away has to be left for a strike: the filter is not perfect.
@@ -20,7 +21,7 @@ const LEFT: f32 = 0.3;
 /// Below this mean power there is nothing to learn from.
 const SILENT: f32 = 1e-8;
 /// It has to hear so much of the loudspeaker before it can tell.
-const LEARNED_S: f32 = 1.0;
+const LEARNED_S: f32 = 2.0;
 
 /// The noise of the picks at half the rate.
 struct Band {
@@ -43,23 +44,72 @@ impl Band {
     }
 }
 
-pub struct Bleed {
-    rate: f32,
+/// One of the two loudspeakers: the microphone may be nearer to the other.
+struct Side {
     out: Band,
-    mic: Band,
     /// What came out, a ring; `written` in all.
     played: Box<[f32]>,
     written: u64,
-    heard: u64,
     /// The newest `taps` of `played` as the filter needs them, the latest first.
     span: Box<[f32]>,
     room: Box<[f32]>,
+}
+
+impl Side {
+    fn new(rate: f32) -> Self {
+        let low = rate / STEP as f32;
+        let taps = (ROOM_S * low) as usize;
+        Self {
+            out: Band::new(rate),
+            played: vec![0.0; (KEPT_S * low) as usize].into(),
+            written: 0,
+            span: vec![0.0; taps].into(),
+            room: vec![0.0; taps].into(),
+        }
+    }
+
+    fn played(&mut self, frames: &[f32]) {
+        for &x in frames {
+            if let Some(y) = self.out.push(x) {
+                self.played[(self.written % self.played.len() as u64) as usize] = y;
+                self.written += 1;
+            }
+        }
+    }
+
+    /// `span` ends with the frame `at`; `anew`: the one before was not the last.
+    fn go_to(&mut self, at: Option<u64>, anew: bool) {
+        if anew {
+            for back in 1..self.span.len() {
+                self.span[back] = self.played_at(at.and_then(|at| at.checked_sub(back as u64)));
+            }
+        } else {
+            self.span.copy_within(..self.span.len() - 1, 1);
+        }
+        self.span[0] = self.played_at(at);
+    }
+
+    /// Nothing where nothing was played yet, or too long ago.
+    fn played_at(&self, at: Option<u64>) -> f32 {
+        let kept = self.played.len() as u64;
+        at.filter(|&at| at < self.written && at + kept > self.written)
+            .map_or(0.0, |at| self.played[(at % kept) as usize])
+    }
+}
+
+pub struct Bleed {
+    rate: f32,
+    sides: [Side; 2],
+    mic: Band,
+    /// The microphone waits here for `LEAD_S`: what lies before the measured delay has come out by then.
+    waiting: Box<[f32]>,
+    heard: u64,
     learned: u32,
     strikes: Strikes,
     /// The power left and the power taken away lately.
     powers: [f32; 2],
     fade: f32,
-    /// The usual power of `span`, and whether it missed something.
+    /// The usual power of the `span`s, and whether they missed something.
     usual: f32,
     stale: bool,
 }
@@ -68,16 +118,12 @@ impl Bleed {
     /// `clicks`: the metronome's tones, which are no strikes.
     pub fn new(rate: f32, clicks: [f32; 2]) -> Self {
         let low = rate / STEP as f32;
-        let taps = (ROOM_S * low) as usize;
         Self {
             rate: low,
-            out: Band::new(rate),
+            sides: [Side::new(rate), Side::new(rate)],
             mic: Band::new(rate),
-            played: vec![0.0; (KEPT_S * low) as usize].into(),
-            written: 0,
+            waiting: vec![0.0; (LEAD_S * low) as usize].into(),
             heard: 0,
-            span: vec![0.0; taps].into(),
-            room: vec![0.0; taps].into(),
             learned: 0,
             strikes: Strikes::new(low, clicks),
             powers: [0.0; 2],
@@ -89,11 +135,8 @@ impl Bleed {
 
     /// What comes out, after everything else; the same frames as `heard` got, in blocks of any size.
     pub fn played(&mut self, left: &[f32], right: &[f32]) {
-        for (l, r) in left.iter().zip(right) {
-            if let Some(y) = self.out.push(0.5 * (l + r)) {
-                self.played[(self.written % self.played.len() as u64) as usize] = y;
-                self.written += 1;
-            }
+        for (side, frames) in self.sides.iter_mut().zip([left, right]) {
+            side.played(frames);
         }
     }
 
@@ -101,32 +144,29 @@ impl Bleed {
     /// struck `sure_frames` ago; that is only looked for while something `sounds`.
     pub fn heard(&mut self, mic: f32, delay: u64, sounds: bool) -> bool {
         let Some(mic) = self.mic.push(mic) else { return false };
-        let lead = (LEAD_S * self.rate) as u64;
-        let at = (self.heard + lead).checked_sub(delay / STEP as u64);
+        let place = (self.heard % self.waiting.len() as u64) as usize;
+        let mic = std::mem::replace(&mut self.waiting[place], mic);
+        let at = self.heard.checked_sub(delay / STEP as u64);
         self.heard += 1;
         if !sounds {
             self.stale = true;
             return false;
         }
-        if std::mem::take(&mut self.stale) {
-            for back in 1..self.span.len() {
-                self.span[back] = self.played_at(at.and_then(|at| at.checked_sub(back as u64)));
-            }
-        } else {
-            self.span.copy_within(..self.span.len() - 1, 1);
-        }
-        self.span[0] = self.played_at(at);
-        let power = dot(&self.span, &self.span);
+        let anew = std::mem::take(&mut self.stale);
+        self.sides.iter_mut().for_each(|side| side.go_to(at, anew));
+        let power = self.sides.iter().map(|s| dot(&s.span, &s.span)).sum::<f32>();
         self.usual += (power - self.usual) / self.rate;
-        let theirs = dot(&self.room, &self.span);
+        let theirs = self.sides.iter().map(|s| dot(&s.room, &s.span)).sum::<f32>();
         let left = mic - theirs;
         let knows = self.learned > (LEARNED_S * self.rate) as u32;
-        let plays = power > SILENT * self.span.len() as f32;
+        let plays = power > SILENT * ROOM_S * self.rate;
         if plays {
             let [others, known] = self.powers;
             let sure = if knows { known / (known + DOUBT * others + f32::MIN_POSITIVE) } else { 1.0 };
-            let by = LEARN * sure * left / (power + self.usual);
-            self.room.iter_mut().zip(&self.span).for_each(|(w, x)| *w += by * x);
+            let by = LEARN[usize::from(knows)] * sure * left / (power + self.usual);
+            for side in &mut self.sides {
+                side.room.iter_mut().zip(&side.span).for_each(|(w, x)| *w += by * x);
+            }
             self.learned = self.learned.saturating_add(1);
         }
         for (p, now) in self.powers.iter_mut().zip([left, theirs]) {
@@ -135,15 +175,8 @@ impl Bleed {
         self.strikes.push_sure_pick(left) && (knows || !plays) && self.powers[0] > LEFT * self.powers[1]
     }
 
-    /// Nothing where nothing was played yet, or too long ago.
-    fn played_at(&self, at: Option<u64>) -> f32 {
-        let kept = self.played.len() as u64;
-        at.filter(|&at| at < self.written && at + kept > self.written)
-            .map_or(0.0, |at| self.played[(at % kept) as usize])
-    }
-
     pub fn sure_frames(&self) -> u64 {
-        self.strikes.sure_frames() * STEP as u64
+        (self.strikes.sure_frames() + self.waiting.len() as u64) * STEP as u64
     }
 }
 

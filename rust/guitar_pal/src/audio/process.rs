@@ -70,6 +70,7 @@ impl Process {
         looper.set_offset_ms(self.params.latency_ms.get());
         looper.set_headphones(headphones);
         looper.set_monitor(self.params.monitor.get() > 0.5 && headphones != Some(false));
+        looper.set_click(self.params.click_volume.get(), self.params.click_accent.get() > 0.5);
         while let Some(cmd) = io.next_command() {
             looper.command(cmd, io);
         }

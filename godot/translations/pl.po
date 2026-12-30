@@ -1113,6 +1113,10 @@ msgid "Playback"
 msgstr "Odtwarzanie"
 
 #: settings_menu.gd
+msgid "Accent on the first beat of a bar"
+msgstr "Akcent na pierwszą miarę taktu"
+
+#: settings_menu.gd
 msgid "Fade out on Stop (tap again to cut it short)"
 msgstr "Wyciszanie po Stop (dotknij ponownie, by przerwać)"
 
@@ -1343,3 +1347,19 @@ msgstr "Przez głośnik klik milczy podczas nagrywania"
 #: main.gd
 msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
 msgstr "Przez Bluetooth ta warstwa może się spóźniać: najpierw zmierz opóźnienie dźwięku w ustawieniach."
+
+#: main.gd
+msgid "Retake records the part that plays anew: play one first, or hold a part."
+msgstr "Od nowa nagrywa ponownie graną część: najpierw którąś odtwórz albo przytrzymaj część."
+
+#: main.gd
+msgid "Delete removes the part that plays: play one first, or hold a part."
+msgstr "Usuń kasuje graną część: najpierw którąś odtwórz albo przytrzymaj część."
+
+#: main.gd
+msgid "There is nothing to undo."
+msgstr "Nie ma czego cofnąć."
+
+#: main.gd
+msgid "There is nothing to redo."
+msgstr "Nie ma czego ponowić."

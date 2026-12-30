@@ -366,7 +366,7 @@ func _other_dialogs() -> void:
 	await _fine_cut()
 
 	var tuner: AcceptDialog = preload("res://tuner_dialog.gd").new()
-	tuner.setup(_guitar)
+	tuner.setup(_guitar, "banjo")
 	root.add_child(tuner)
 	await _fits("Tuner", tuner, tuner.open)
 	tuner.open()
@@ -377,6 +377,24 @@ func _other_dialogs() -> void:
 		_guitar.pitch.emit(200.0, 0.5)
 		_check(tuner._string == heard[1] and tuner._advice.text.begins_with(heard[2]), "%s Hz: %s, %s" % [
 			heard[0], tuner._string, tuner._advice.text])
+	_check(tuner._labels.size() == 6, "an unknown instrument is the guitar")
+	for bass in [["bass", 4], ["bass5", 5]]:
+		tuner.show_instrument(bass[0])
+		_check(tuner._labels.size() == bass[1], "%s has %d strings" % bass)
+		for heard in [[41.2, "E1", "In tune"], [53.5, "A1", "Too low"], [98.0, "G2", "In tune"]]:
+			for _i in 5:
+				_guitar.pitch.emit(heard[0], 0.95)
+			_check(tuner._string == heard[1] and tuner._advice.text.begins_with(heard[2]), "%s, %s Hz: %s, %s" % [
+				bass[0], heard[0], tuner._string, tuner._advice.text])
+	tuner.show_instrument("ukulele")
+	for heard in [[392.0, "G4", "In tune", 0], [194.0, "G3", "Too low", 0], [261.63, "C4", "In tune", 1], [333.0, "E4", "Too high", 2], [440.0, "A4", "In tune", 3]]:
+		for _i in 5:
+			_guitar.pitch.emit(heard[0], 0.95)
+		_check(tuner._string == heard[1] and tuner._advice.text.begins_with(heard[2]), "ukulele, %s Hz: %s, %s" % [
+			heard[0], tuner._string, tuner._advice.text])
+		_check(tuner._labels.map(func(l: Label) -> bool: return l.get_theme_color("font_color").a == 1.0).find(true) == heard[3],
+			"the string %s stands out" % heard[1])
+	_check(tuner._labels.size() == 4, "the ukulele has four strings")
 	_check(tuner.note_name(440.0) == "A4" and tuner.note_name(82.41) == "E2", "notes have their names")
 	tuner.free()
 
@@ -690,7 +708,12 @@ func _looper_buttons() -> void:
 	_check(positions == [main._controls.record.position.x, main._controls.layer.position.x, main._controls.play.position.x],
 		"transport positions stay fixed")
 	_check(_button(pedal, "■ Stop") != null, "a part fading out can be stopped")
-	_check(main._controls.delete_part.disabled, "a part fading out is not there to delete")
+	for missing in [["retake", "play one first"], ["delete_part", "play one first"], ["undo", "nothing to undo"], ["redo", "nothing to redo"]]:
+		var b: Button = main._controls[missing[0]]
+		_guitar.calls.clear()
+		b.pressed.emit()
+		_check(_guitar.calls.is_empty() and main._msg.text.contains(missing[1]), "%s says what is missing: %s" % [missing[0], main._msg.text])
+		_check(b.modulate.a < 1.0, "%s looks like it" % missing[0])
 	main._on_loop_event("queued", 1, 0, "")
 	main._on_loop_event("playing", 1, 0, "")
 	_check(main._msg.text == "Playing. Tap ■ to stop.", "the queued hint clears on playback")

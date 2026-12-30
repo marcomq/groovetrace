@@ -73,6 +73,8 @@ The looper (`dsp::looper`) always keeps the last minutes in its ring; a tap on *
 ./build.sh test      # the quick tests, for every change; `cd rust && cargo test -p dsp` for the DSP only (seconds)
 ./build.sh test-all  # all tests, for changes to looper, recording or audio and before a merge; CI runs these
 ./build.sh test-ui   # the screens only: dialogs fit a phone, buttons work (seconds, needs Godot)
+./build.sh guitarset # length, tempo and key on 180 recordings of real guitarists (GuitarSet, CC BY 4.0), against what was
+                     # found so far; for changes to the detection. Loads 700 MB the first time
 ./build.sh test-app  # the whole app without a window: presses every control and measures the sound (needs Godot);
                      # `ONLY=fine_cut,trim` in front runs only these parts
 ./build.sh demo      # renders build/demo-*.wav from synthetic chords, to listen to
@@ -192,7 +194,8 @@ the value by itself, and headphones that report nothing, or something wrong, go 
 
 ### Tuner and metronome
 
-**Tuner** finds the string you play (standard tuning, E A D G B E) and shows how many cents it is off; green is
+**Tuner** finds the string you play (standard tuning: guitar E A D G B E, bass E A D G, with five strings B E A D G, or ukulele
+G C E A with a high or low G) and shows how many cents it is off; green is
 within 5 cents.
 
 **Metronome** opens the metronome, which then runs; closed, it is off. The switch beside it is only for the sound: without
@@ -200,7 +203,7 @@ it, the beats and how you play to them are still shown. Opened while something i
 it changes nothing, and starts once the recording has ended.
 
 While a part plays, your hits are shown as well, once the sound delay is measured. Over the loudspeaker the microphone
-hears the part, too: the app knows what it plays and takes that away, for which it needs about a second. The louder the
+hears the part, too: the app knows what it plays and takes that away, for which it needs about two seconds. The louder the
 loudspeaker is beside the guitar, the more hits it misses; headphones are more exact.
 
 It clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots, as late as the sound is heard (the sound delay, or what the
@@ -211,7 +214,7 @@ late or early stays so; only a part that starts clearly beside a click takes the
 recorded, it goes back to theirs. **Play the parts at … BPM** takes all parts along to the tempo set, see
 [Tempo and pitch](#tempo-and-pitch). Over the loudspeaker the click is silent while
 the microphone records, so it is never in the recording, and the dots go on. With headphones it stays audible.
-The effects and the volume leave the click as it is.
+The effects and the volume leave the click as it is; its own volume, and whether the first beat is accented, are in ⚙.
 
 Before the first part the metronome stands on **Auto** and sets itself by what you play: just play. It shows its guess of
 tempo and time signature and keeps correcting it; once the guess holds, after 5 to 10 seconds, the click joins in on your

@@ -107,7 +107,7 @@ msgstr ""
 msgid "High"
 msgstr ""
 
-#: effects.gd part_menu.gd
+#: effects.gd part_menu.gd settings_menu.gd
 msgid "Volume"
 msgstr ""
 
@@ -242,19 +242,19 @@ msgstr ""
 msgid "%.2f s to %.2f s: %s, %.1f BPM"
 msgstr ""
 
-#: fretboard.gd
+#: fretboard.gd tuner_dialog.gd
 msgid "Guitar"
 msgstr ""
 
-#: fretboard.gd
+#: fretboard.gd tuner_dialog.gd
 msgid "Bass"
 msgstr ""
 
-#: fretboard.gd
+#: fretboard.gd tuner_dialog.gd
 msgid "5-string bass"
 msgstr ""
 
-#: fretboard.gd
+#: fretboard.gd tuner_dialog.gd
 msgid "Ukulele"
 msgstr ""
 
@@ -262,7 +262,7 @@ msgstr ""
 msgid "Key: auto"
 msgstr ""
 
-#: fretboard.gd
+#: fretboard.gd tuner_dialog.gd
 msgid "Instrument"
 msgstr ""
 
@@ -693,7 +693,7 @@ msgstr ""
 msgid "Tuner"
 msgstr ""
 
-#: main.gd
+#: main.gd settings_menu.gd
 msgid "Metronome"
 msgstr ""
 
@@ -719,6 +719,22 @@ msgstr ""
 
 #: main.gd
 msgid "Tap ● and just play."
+msgstr ""
+
+#: main.gd
+msgid "Retake records the part that plays anew: play one first, or hold a part."
+msgstr ""
+
+#: main.gd
+msgid "Delete removes the part that plays: play one first, or hold a part."
+msgstr ""
+
+#: main.gd
+msgid "There is nothing to undo."
+msgstr ""
+
+#: main.gd
+msgid "There is nothing to redo."
 msgstr ""
 
 #: main.gd songs_menu.gd
@@ -1064,7 +1080,7 @@ msgstr ""
 msgid "Export as WAV …"
 msgstr ""
 
-#: part_menu.gd
+#: part_menu.gd settings_menu.gd
 #, c-format
 msgid "%d %%"
 msgstr ""
@@ -1132,6 +1148,10 @@ msgstr ""
 
 #: settings_menu.gd
 msgid "Uses 23 MB of memory per minute. Of a longer take, only the end is kept."
+msgstr ""
+
+#: settings_menu.gd
+msgid "Accent on the first beat of a bar"
 msgstr ""
 
 #: settings_menu.gd

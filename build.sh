@@ -1,9 +1,11 @@
 #!/bin/sh
-# Usage: ./build.sh test | test-all | test-ui | test-app | demo | demo-video | screenshots | godot | desktop | android | release | aab | install | log | version | pot | licenses
+# Usage: ./build.sh test | test-all | test-ui | test-app | guitarset | demo | demo-video | screenshots | godot | desktop | android | release | aab | install | log | version | pot | licenses
 # licenses: writes the license texts of the crates for the app, as desktop, android and release do; needs cargo-about.
 # pot: collects the texts of the app in godot/translations/groovetrace.pot, for translators.
 # test: the quick tests; test-all: also the slow ones and the whole app. ONLY=fine_cut,trim: parts of test-app,
 # which otherwise runs its groups of parts at the same time.
+# guitarset: length, tempo and key on 180 recordings of real guitarists, against what was found so far; loads them
+# the first time, 700 MB, into build/guitarset.
 # desktop: the app for this computer (macOS arm64, Linux x86_64, Windows x86_64 in Git Bash), packed in build/.
 # android: debug APK in build/; install: also installs it. demo: renders build/demo-*.wav to listen to.
 # demo-video: plays the loops in the folder STEMS on the app, in a window, and films it: build/demo-song.mp4 and
@@ -117,6 +119,11 @@ godot_test() {
         exit 1
     fi
     echo "$ok"
+}
+
+guitarset() {
+    python3 rust/guitar_pal/examples/guitarset/prepare.py build/guitarset
+    (cd rust && cargo run -q --release -p guitar_pal --example guitarset -- ../build/guitarset)
 }
 
 demo() {
@@ -269,6 +276,7 @@ case "${1:-}" in
     test-all) test_ui; test_app; (cd rust && cargo test --workspace -- --include-ignored --skip measure_) ;;
     test-ui) test_ui ;;
     test-app) test_app ;;
+    guitarset) guitarset ;;
     demo) demo ;;
     demo-video) demo_video ;;
     screenshots) screenshots ;;
@@ -283,5 +291,5 @@ case "${1:-}" in
     # A standalone call, so `set -e` stops on a failed build instead of installing an old APK.
     install) build_android && install_apk ;;
     log) adb logcat -s guitar_pal godot ;;
-    *) echo "usage: $0 test | test-all | test-ui | test-app | demo | demo-video | screenshots | godot | desktop | android | release | aab | install | log | version | pot | licenses" >&2; exit 1 ;;
+    *) echo "usage: $0 test | test-all | test-ui | test-app | guitarset | demo | demo-video | screenshots | godot | desktop | android | release | aab | install | log | version | pot | licenses" >&2; exit 1 ;;
 esac

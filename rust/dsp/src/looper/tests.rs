@@ -845,6 +845,22 @@ fn clicks(out: &[f32]) -> Vec<usize> {
 }
 
 #[test]
+fn the_click_has_its_volume_and_may_do_without_the_accent() {
+    let bar = |volume, accent| {
+        let (mut l, mut c) = looper();
+        l.set_click(volume, accent);
+        l.command(LoopCommand::Metronome(true), &mut c);
+        run_in(&mut l, &mut c, BAR, 256, |_| 0.0)
+    };
+    let (usual, loud, even) = (bar(1.0, true), bar(3.0, true), bar(1.0, false));
+    assert!(usual.iter().zip(&loud).all(|(u, l)| (3.0 * u - l).abs() < 1e-6));
+    let beat = BAR / 4;
+    assert_ne!(usual[..beat], usual[beat..2 * beat], "the first beat stands out");
+    assert_eq!(even[..beat], even[beat..2 * beat], "or none does");
+    assert_eq!(clicks(&even), clicks(&usual));
+}
+
+#[test]
 fn the_metronome_clicks_without_a_loop_and_follows_the_tempo() {
     let (mut l, mut c) = looper();
     let beat = BAR / 4;
@@ -921,24 +937,30 @@ fn beside_a_part_the_metronome_joins_the_player_and_the_part_keeps_its_tempo() {
     );
 }
 
-/// A part of eighths over a loudspeaker, 50 ms late and in a room; the player strikes the beats, 20 ms late.
+/// A part of eighths over a loudspeaker, late and in a room; the player strikes the beats, 20 ms late. The part may
+/// be `wide`, another one on each side, and the microphone nearer to the left.
 #[test]
 fn over_a_loudspeaker_only_the_player_is_judged() {
     const RATE: usize = 48_000;
     const BLOCK: usize = 192;
-    let (bar, delay) = (2 * RATE, RATE / 20);
+    let bar = 2 * RATE;
     let pick = |at: usize, seed: usize| {
         let noise = ((at * 7919 + seed * 104_729) as f32 * 12.9898).sin() * 43_758.547;
         (noise - noise.floor() - 0.5) * (-(at as f32) / 1500.0).exp()
     };
-    let part: Vec<f32> = (0..bar).flat_map(|i| [0.5 * pick(i % (bar / 8), 1 + i / (bar / 8)); 2]).collect();
-    for headphones in [None, Some(false)] {
+    for (headphones, ms, wide) in
+        [(None, 50, false), (Some(false), 50, false), (None, 10, false), (None, 50, true), (None, 10, true)]
+    {
+        let case = format!("{headphones:?}, {ms} ms, wide: {wide}");
+        let delay = ms * RATE / 1000;
+        let eighth = |i: usize, seed: usize| 0.5 * pick(i % (bar / 8), seed + i / (bar / 8));
+        let part: Vec<f32> = (0..bar).flat_map(|i| [eighth(i, 1), eighth(i, if wide { 50 } else { 1 })]).collect();
         let (mut l, mut c) = (Looper::new(RATE as f32), Collect::default());
         l.set_headphones(headphones);
         l.set_monitor(false);
-        l.set_offset_ms(50.0);
+        l.set_offset_ms(ms as f32);
         l.command(LoopCommand::Tempo { bpm: 120.0, beats_per_bar: 4 }, &mut c);
-        l.command(LoopCommand::Load { slot: 0, audio: part.clone().into(), bars: 1 }, &mut c);
+        l.command(LoopCommand::Load { slot: 0, audio: part.into(), bars: 1 }, &mut c);
         l.command(LoopCommand::Metronome(true), &mut c);
         l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
         let mut out = Vec::new();
@@ -956,16 +978,15 @@ fn over_a_loudspeaker_only_the_player_is_judged() {
                 let mut right = left.clone();
                 l.process(&mut left, &mut right, &mut [0.0; BLOCK], &mut c);
                 l.played(&left, &right);
-                out.extend(left);
+                out.extend(left.iter().zip(&right).map(|(l, r)| 0.67 * l + 0.33 * r));
             }
             let now = l.state().snapshot();
             (now.strikes - before, now.strike_ms)
         };
-        strikes(2, false);
-        assert!(strikes(4, false).0 <= 1, "{headphones:?}: the part strikes nothing");
+        assert!(strikes(6, false).0 <= 1, "{case}: the part strikes nothing");
         let (count, ms) = strikes(4, true);
-        assert!((14..=17).contains(&count), "{headphones:?}: {count} of 16");
-        assert!((ms - 20.0).abs() < 3.0, "{headphones:?}: {ms} ms");
+        assert!((14..=17).contains(&count), "{case}: {count} of 16");
+        assert!((ms - 20.0).abs() < 3.0, "{case}: {ms} ms");
     }
 }
 

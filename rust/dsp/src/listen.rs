@@ -19,6 +19,10 @@ const CHROMA_LEN: usize = 4096;
 const CHROMA_EVERY: u64 = 4;
 const F_LO: f32 = 70.0;
 const F_HI: f32 = 1500.0;
+/// The strings of a bass, down to its low B, for the `Frame`s only: they need a longer look.
+const DEEP_LEN: usize = 2048;
+const DEEP_LO: f32 = 28.0;
+const DEEP_HI: f32 = 120.0;
 /// YIN hears the signal through two one-pole low-passes here: a bright attack whose period falls between
 /// samples matches itself better at twice the period, an octave too low.
 const PITCH_LOWPASS: f32 = 1200.0;
@@ -95,7 +99,7 @@ pub struct Frame {
 }
 
 pub struct Analyzer {
-    /// The last `CHROMA_LEN` samples, oldest first, and the last `PITCH_LEN` through the low-passes.
+    /// The last `CHROMA_LEN` samples, oldest first, and the last `DEEP_LEN` through the low-passes.
     history: Vec<f32>,
     low: Vec<f32>,
     lowpass: [OnePole; 2],
@@ -103,6 +107,7 @@ pub struct Analyzer {
     samples: u64,
     hops: u64,
     yin: Yin,
+    deep: Yin,
     chromagram: Chromagram,
     onsets: Onsets,
     tempo: Tempo,
@@ -136,7 +141,7 @@ impl Analyzer {
     pub fn new() -> Self {
         Self {
             history: vec![0.0; CHROMA_LEN],
-            low: vec![0.0; PITCH_LEN],
+            low: vec![0.0; DEEP_LEN],
             lowpass: [(); 2].map(|_| {
                 let mut f = OnePole::new();
                 f.set_cutoff(RATE, PITCH_LOWPASS);
@@ -146,6 +151,7 @@ impl Analyzer {
             samples: 0,
             hops: 0,
             yin: Yin::new(RATE, F_LO, F_HI),
+            deep: Yin::new(RATE, DEEP_LO, DEEP_HI),
             chromagram: Chromagram::new(RATE, CHROMA_LEN),
             onsets: Onsets::new(FLUX_LEN),
             tempo: Tempo::new(HOP as f32 / RATE),
@@ -172,7 +178,7 @@ impl Analyzer {
         for &s in samples {
             self.history[CHROMA_LEN - HOP + self.pending] = s;
             let low = self.lowpass.iter_mut().fold(s, |x, f| f.lowpass(x));
-            self.low[PITCH_LEN - HOP + self.pending] = low;
+            self.low[DEEP_LEN - HOP + self.pending] = low;
             self.pending += 1;
             self.samples += 1;
             if self.pending == HOP {
@@ -215,10 +221,10 @@ impl Analyzer {
         }
         let bpm = self.tempo.bpm().filter(|_| active);
 
-        let pitch = if loud { self.yin.detect(&self.low) } else { None };
+        let low = &self.low[DEEP_LEN - PITCH_LEN..];
+        let pitch = if loud { self.yin.detect(low) } else { None };
         let voiced = pitch.filter(|p| {
-            p.clarity >= VOICED
-                && level_at(&self.low, RATE, p.freq) >= FUNDAMENTAL * level_at(&self.low, RATE, 2.0 * p.freq)
+            p.clarity >= VOICED && level_at(low, RATE, p.freq) >= FUNDAMENTAL * level_at(low, RATE, 2.0 * p.freq)
         });
         self.voiced_bits = (self.voiced_bits << 1) | voiced.is_some() as u8;
         if self.since_onset > PITCH_SETTLE {
@@ -233,6 +239,9 @@ impl Analyzer {
         if self.hops.is_multiple_of(CHROMA_EVERY) {
             self.chromagram.compute(&self.history, &mut self.chroma, &mut self.bass);
             self.track_chord(at, loud, emit);
+            let clear = pitch.is_some_and(|p| p.clarity >= VOICED);
+            let deep = if loud && !clear { self.deep.detect(&self.low) } else { None };
+            let pitch = deep.filter(|d| pitch.is_none_or(|p| d.clarity > p.clarity)).or(pitch);
             emit(Event::Frame(Frame {
                 at,
                 level_db,

@@ -24,8 +24,8 @@ func setup(guitar: Node) -> void:
 	edit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	retake = Ui.big(_actions, "↻ Retake", _button_color)
 	delete_part = Ui.big(_actions, "✕ Delete", _button_color)
-	undo = Ui.big(_actions, "↶ Undo", _button_color, guitar.undo)
-	redo = Ui.big(_actions, "↷", _button_color, guitar.redo)
+	undo = Ui.big(_actions, "↶ Undo", _button_color)
+	redo = Ui.big(_actions, "↷", _button_color)
 	redo.tooltip_text = "Redo"
 	for b in [edit, retake, delete_part, undo, redo]:
 		b.custom_minimum_size.y = 68
@@ -59,10 +59,12 @@ func refresh(loop: Dictionary, take: String, blink: float, name_of_part: String,
 	_actions.visible = has_song or playing or loop.get("undo", -1) >= 0 or loop.get("redo", -1) >= 0
 	edit.disabled = not idle or name_of_part.is_empty()
 	edit.text = tr("Edit %s") % name_of_part if not name_of_part.is_empty() else "Edit"
-	retake.disabled = not idle or not playing
-	delete_part.disabled = retake.disabled
-	undo.disabled = not idle or loop.get("undo", -1) < 0
-	redo.disabled = not idle or loop.get("redo", -1) < 0
+	# Those that lack something can be pressed all the same, and say what it is.
+	var ready := {retake: playing, delete_part: playing, undo: loop.get("undo", -1) >= 0, redo: loop.get("redo", -1) >= 0,
+		layer: layering or playing and layers < _max_layers}
+	for b: Button in ready:
+		b.disabled = not idle and not (b == layer and layering)
+		b.modulate.a = 1.0 if ready[b] else 0.5
 
 	record.disabled = take == "cutting" or layering
 	match take:
@@ -75,9 +77,6 @@ func refresh(loop: Dictionary, take: String, blink: float, name_of_part: String,
 		_:
 			record.text = "● Record"
 			Ui.paint(record, Ui.ALARM.darkened(0.2))
-	layer.disabled = not layering and not idle
-	# It can be pressed all the same, and says what is missing.
-	layer.modulate.a = 1.0 if layering or playing and layers < _max_layers else 0.5
 	layer.text = "■ Done" if layering else "+ Layer"
 	var red := Ui.ALARM if blink < 0.5 else Ui.ALARM.darkened(0.2)
 	Ui.paint(layer, red if layering else _button_color)

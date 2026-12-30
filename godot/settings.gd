@@ -22,6 +22,8 @@ const DEFAULTS := {
 	"fade_out": false,
 	"instrument": "guitar",
 	"click": true,
+	"click_volume": 1.0,
+	"click_accent": true,
 	"pedal_record": KEY_PAGEDOWN,
 	"pedal_play": KEY_PAGEUP,
 	"pedal_next": KEY_RIGHT,

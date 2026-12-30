@@ -1109,6 +1109,10 @@ msgid "Playback"
 msgstr "再生"
 
 #: settings_menu.gd
+msgid "Accent on the first beat of a bar"
+msgstr "小節の1拍目を強調"
+
+#: settings_menu.gd
 msgid "Fade out on Stop (tap again to cut it short)"
 msgstr "停止時にフェードアウト（もう一度タップで即停止）"
 
@@ -1339,3 +1343,19 @@ msgstr "スピーカーでは録音中クリックが鳴りません"
 #: main.gd
 msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
 msgstr "Bluetoothではこのレイヤーが遅れることがあります。先に設定で音の遅れを測定してください。"
+
+#: main.gd
+msgid "Retake records the part that plays anew: play one first, or hold a part."
+msgstr "「録り直す」は再生中のパートが対象です。先に再生するか、パートを長押ししてください。"
+
+#: main.gd
+msgid "Delete removes the part that plays: play one first, or hold a part."
+msgstr "「削除」は再生中のパートが対象です。先に再生するか、パートを長押ししてください。"
+
+#: main.gd
+msgid "There is nothing to undo."
+msgstr "元に戻す操作はありません。"
+
+#: main.gd
+msgid "There is nothing to redo."
+msgstr "やり直す操作はありません。"

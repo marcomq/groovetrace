@@ -267,6 +267,8 @@ pub struct Looper {
     queued: Option<(usize, u64)>,
     metronome: bool,
     click_heard: bool,
+    click_volume: f32,
+    accent: bool,
     /// Beat 0 of the clicks: `origin`, or while the metronome runs alone, a grid of its own.
     grid: Option<u64>,
     /// The control side waits for a take: over a loudspeaker the metronome keeps quiet for it.
@@ -317,6 +319,8 @@ impl Looper {
             queued: None,
             metronome: false,
             click_heard: true,
+            click_volume: 1.0,
+            accent: true,
             grid: None,
             listening: false,
             joined: false,
@@ -360,6 +364,11 @@ impl Looper {
     /// Whether the input comes out too, besides being recorded.
     pub fn set_monitor(&mut self, on: bool) {
         self.monitor = on;
+    }
+
+    /// How loud the metronome clicks, 1 as usual, and whether the first beat of a bar stands out.
+    pub fn set_click(&mut self, volume: f32, accent: bool) {
+        (self.click_volume, self.accent) = (volume, accent);
     }
 
     fn seam(&self) -> u64 {
@@ -625,7 +634,7 @@ impl Looper {
         let Some(grid) = self.grid else { return 0.0 };
         if self.now == self.next_click {
             if self.metronome && self.click_heard && !self.hushed() {
-                let downbeat = self.click_beat.is_multiple_of(self.click_clock().beats_per_bar as u64);
+                let downbeat = self.accent && self.click_beat.is_multiple_of(self.click_clock().beats_per_bar as u64);
                 self.click = (self.now, CLICK_HZ[usize::from(!downbeat)]);
             }
             self.click_beat += 1;
@@ -637,6 +646,6 @@ impl Looper {
             return 0.0;
         }
         let rise = (std::f32::consts::FRAC_PI_2 * (t / CLICK_RISE_S).min(1.0)).sin().powi(2);
-        CLICK_GAIN * rise * (1.0 - t / CLICK_S).powi(2) * (std::f32::consts::TAU * freq * t).sin()
+        CLICK_GAIN * self.click_volume * rise * (1.0 - t / CLICK_S).powi(2) * (std::f32::consts::TAU * freq * t).sin()
     }
 }

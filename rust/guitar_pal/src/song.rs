@@ -5,16 +5,19 @@
 //!   songs/My Song/2 Verse.wav   32-bit float stereo: the loop and the few ms of its seam
 //!   songs/My Song/2 Verse layer 1.wav   what was played over it, exactly as long as the loop
 //!   songs/My Song/2 Verse recorded.wav   the same loop as it was recorded, once it plays at another tempo or pitch
+//!   songs/My Song/song 3f….wav  16-bit stereo: the imported song its parts were cut from
 //! ```
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use dsp::looper::seam_frames;
+pub use dsp::stretch::linear as resample;
 use hound::{SampleFormat, WavSpec, WavWriter};
 use serde::{Deserialize, Serialize};
 
-use crate::originals::Original;
+use crate::originals::{Original, Tape};
 use crate::{Error, Result};
 
 const FILE: &str = "song.json";
@@ -60,6 +63,9 @@ pub struct SavedOriginal {
     pub file: String,
     pub bpm: f32,
     pub semitones: i32,
+    /// In an imported song, which the file has whole: the frame the track begins at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,15 +141,16 @@ pub fn read(folder: &Path) -> Result<Song> {
 /// Writes `song` with its loops, `audio[i]` the stereo of `song.loops[i]` and then of its layers, replacing
 /// the song in `folder`.
 pub fn write(folder: &Path, song: &Song, audio: &[Vec<&[f32]>]) -> Result<()> {
-    write_all(folder, song, audio, &[])
+    write_all(folder, song, audio, &[], &[])
 }
 
-/// As `write`, with the first so many frames of `originals` in their files.
+/// As `write`, with the first so many frames of `originals` in their files, and the imported songs `tapes`.
 pub(crate) fn write_all(
     folder: &Path,
     song: &Song,
     audio: &[Vec<&[f32]>],
     originals: &[(String, Original, usize)],
+    tapes: &[(String, Arc<Tape>)],
 ) -> Result<()> {
     let part = PathBuf::from(format!("{}{PART}", folder.display()));
     let _ = fs::remove_dir_all(&part);
@@ -156,7 +163,11 @@ pub(crate) fn write_all(
         let pcm = original.read(*frames, seam_frames(song.rate as f32) as usize).map_err(io)?;
         write_wav(&part.join(file), song.rate, &pcm)?;
     }
+    // One that is there already is as large as all the loops: it only moves.
+    let (there, new): (Vec<_>, Vec<_>) = tapes.iter().partition(|(file, _)| folder.join(file).is_file());
+    new.iter().try_for_each(|(_, tape)| tape.write_song(&part, song.rate))?;
     fs::write(part.join(FILE), serde_json::to_string_pretty(song).map_err(|e| err(e.to_string()))?).map_err(io)?;
+    there.iter().try_for_each(|(file, _)| fs::rename(folder.join(file), part.join(file))).map_err(io)?;
     if folder.exists() {
         fs::remove_dir_all(folder).map_err(io)?;
     }
@@ -175,23 +186,6 @@ pub fn write_wav(path: &Path, rate: u32, stereo: &[f32]) -> Result<()> {
 /// The sample rate and the interleaved stereo of a WAV file; mono comes back on both channels.
 pub fn read_wav(path: &Path) -> Result<(u32, Vec<f32>)> {
     Ok(song_parts::read_wav(path)?)
-}
-
-/// Interleaved stereo from one sample rate to another, by linear interpolation.
-pub fn resample(stereo: &[f32], from: u32, to: u32) -> Vec<f32> {
-    let frames = stereo.len() / 2;
-    let out = (frames as u64 * to as u64 / from.max(1) as u64) as usize;
-    let step = from as f64 / to.max(1) as f64;
-    let at = |f: usize, ch: usize| stereo.get(2 * f.min(frames.saturating_sub(1)) + ch).copied().unwrap_or(0.0);
-    let mut v = Vec::with_capacity(2 * out);
-    for i in 0..out {
-        let x = i as f64 * step;
-        let (f, t) = (x as usize, (x.fract()) as f32);
-        for ch in 0..2 {
-            v.push(at(f, ch) * (1.0 - t) + at(f + 1, ch) * t);
-        }
-    }
-    v
 }
 
 pub(crate) fn err(message: impl Into<String>) -> Error {

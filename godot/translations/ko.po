@@ -1,0 +1,1321 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: GrooveTrace\n"
+"Language: ko\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: dial.gd
+msgid "Am"
+msgstr "Am"
+
+#: dial.gd
+msgid "Em"
+msgstr "Em"
+
+#: dial.gd
+msgid "Bm"
+msgstr "Bm"
+
+#: dial.gd
+msgid "F♯m"
+msgstr "F♯m"
+
+#: dial.gd
+msgid "C♯m"
+msgstr "C♯m"
+
+#: dial.gd
+msgid "G♯m"
+msgstr "G♯m"
+
+#: dial.gd
+msgid "D♯m"
+msgstr "D♯m"
+
+#: dial.gd
+msgid "B♭m"
+msgstr "B♭m"
+
+#: dial.gd
+msgid "Fm"
+msgstr "Fm"
+
+#: dial.gd
+msgid "Cm"
+msgstr "Cm"
+
+#: dial.gd
+msgid "Gm"
+msgstr "Gm"
+
+#: dial.gd
+msgid "Dm"
+msgstr "Dm"
+
+#: dial.gd metronome.gd part_menu.gd settings_menu.gd
+#, c-format
+msgid "%d BPM"
+msgstr "%d BPM"
+
+#: effects.gd
+msgid "Hall"
+msgstr "리버브"
+
+#: effects.gd
+msgid "Mix"
+msgstr "믹스"
+
+#: effects.gd
+msgid "Room"
+msgstr "룸"
+
+#: effects.gd
+msgid "Length"
+msgstr "길이"
+
+#: effects.gd
+msgid "Tone"
+msgstr "톤"
+
+#: effects.gd
+msgid "Wood"
+msgstr "우드"
+
+#: effects.gd
+msgid "Echo"
+msgstr "에코"
+
+#: effects.gd
+msgid "Time"
+msgstr "타임"
+
+#: effects.gd
+msgid "Repeat"
+msgstr "반복"
+
+#: effects.gd
+msgid "Output"
+msgstr "출력"
+
+#: effects.gd
+msgid "Low"
+msgstr "저음"
+
+#: effects.gd
+msgid "High"
+msgstr "고음"
+
+#: effects.gd part_menu.gd
+msgid "Volume"
+msgstr "볼륨"
+
+#: effects.gd
+msgid "On"
+msgstr "켬"
+
+#: effects.gd
+msgid "Off"
+msgstr "끔"
+
+#: exporter.gd import_dialog.gd
+msgid "Song"
+msgstr "곡"
+
+#: exporter.gd
+#, c-format
+msgid "%s layers"
+msgstr "%s 레이어"
+
+#: exporter.gd
+msgid "Another file is still being written."
+msgstr "다른 파일을 아직 저장하는 중입니다."
+
+#: exporter.gd
+msgid "Saving files is not possible on this device."
+msgstr "이 기기에서는 파일을 저장할 수 없습니다."
+
+#: exporter.gd
+msgid "Export layers"
+msgstr "레이어 내보내기"
+
+#: exporter.gd
+msgid "Export as WAV"
+msgstr "WAV로 내보내기"
+
+#: exporter.gd
+#, c-format
+msgid "Not exported: %s"
+msgstr "내보내지 못함: %s"
+
+#: exporter.gd
+msgid "Writing the layers …"
+msgstr "레이어를 저장하는 중 …"
+
+#: exporter.gd
+msgid "Writing the WAV file …"
+msgstr "WAV 파일을 저장하는 중 …"
+
+#: exporter.gd
+#, c-format
+msgid "Exported: %s"
+msgstr "내보냄: %s"
+
+#: exporter.gd
+msgid "the file was not written completely"
+msgstr "파일이 끝까지 저장되지 않았습니다"
+
+#: exporter.gd
+msgid "the file can't be read to its end"
+msgstr "파일을 끝까지 읽을 수 없습니다"
+
+#: fine_cut.gd
+#, c-format
+msgid "Fine cut: %s"
+msgstr "정밀 자르기: %s"
+
+#: fine_cut.gd trim_dialog.gd
+msgid "Apply and play"
+msgstr "적용하고 재생"
+
+#: fine_cut.gd intro.gd
+msgid "Start"
+msgstr "시작"
+
+#: fine_cut.gd
+msgid "End"
+msgstr "끝"
+
+#: fine_cut.gd
+msgid "Snap to strikes"
+msgstr "어택에 맞추기"
+
+#: fine_cut.gd
+msgid "▶ Play seam"
+msgstr "▶ 이음새 듣기"
+
+#: fine_cut.gd
+msgid "Drag in the upper picture for the rough place, in the lower one for the exact one."
+msgstr "위 그림에서 끌어 대략적인 위치를, 아래 그림에서 정확한 위치를 정하세요."
+
+#: fine_cut.gd
+msgid "The end moves by whole bars, so that the loop fits the other parts."
+msgstr "루프가 다른 파트와 맞도록 끝은 마디 단위로 움직입니다."
+
+#: fine_cut.gd
+msgid "The take is gone."
+msgstr "이 테이크는 더 이상 없습니다."
+
+#: fine_cut.gd main.gd parts.gd
+#, c-format
+msgid "%d bar"
+msgid_plural "%d bars"
+msgstr[0] "%d마디"
+
+#: fine_cut.gd
+#, c-format
+msgid "%.2f s to %.2f s: %s, %.1f BPM"
+msgstr "%.2f초~%.2f초: %s, %.1f BPM"
+
+#: fretboard.gd
+msgid "Key: auto"
+msgstr "조: 자동"
+
+#: fretboard.gd
+msgid "Guitar"
+msgstr "기타"
+
+#: fretboard.gd
+msgid "Bass"
+msgstr "베이스"
+
+#: fretboard.gd
+msgid "5-string bass"
+msgstr "5현 베이스"
+
+#: fretboard.gd
+msgid "Ukulele"
+msgstr "우쿨렐레"
+
+#: fretboard.gd
+msgid "Instrument"
+msgstr "악기"
+
+#: fretboard.gd
+#, c-format
+msgid "%s major"
+msgstr "%s 메이저"
+
+#: fretboard.gd
+#, c-format
+msgid "%s minor"
+msgstr "%s 마이너"
+
+#: fretboard.gd
+msgid "The key is not sure yet: choose one above"
+msgstr "조가 아직 확실하지 않습니다: 위에서 선택하세요"
+
+#: fretboard.gd
+msgid "Root"
+msgstr "근음"
+
+#: fretboard.gd
+msgid "Third"
+msgstr "3도"
+
+#: fretboard.gd
+msgid "Fifth"
+msgstr "5도"
+
+#: import_dialog.gd
+msgid "Intro"
+msgstr "Intro"
+
+#: import_dialog.gd
+msgid "Verse"
+msgstr "Verse"
+
+#: import_dialog.gd
+msgid "Chorus"
+msgstr "Chorus"
+
+#: import_dialog.gd
+msgid "Bridge"
+msgstr "Bridge"
+
+#: import_dialog.gd layers_dialog.gd
+msgid "Solo"
+msgstr "Solo"
+
+#: import_dialog.gd
+msgid "Outro"
+msgstr "Outro"
+
+#: import_dialog.gd importer.gd
+msgid "Import song"
+msgstr "곡 가져오기"
+
+#: import_dialog.gd
+msgid "As one song"
+msgstr "한 곡으로"
+
+#: import_dialog.gd
+msgid "As parts"
+msgstr "파트로"
+
+#: import_dialog.gd songs_menu.gd
+msgid "Song name"
+msgstr "곡 이름"
+
+#: import_dialog.gd
+msgid "As one song: a single loop with everything in it. As parts: every different section becomes a loop."
+msgstr "한 곡으로: 전체를 하나의 루프로 만듭니다. 파트로: 서로 다른 구간마다 루프가 됩니다."
+
+#: import_dialog.gd
+#, c-format
+msgid "%s, %d BPM. The names are guesses: tap a section to change it."
+msgstr "%s, %d BPM. 이름은 추측입니다: 구간을 탭해 바꾸세요."
+
+#: import_dialog.gd
+#, c-format
+msgid "%s. No beat was found: it can only become a single loop."
+msgstr "%s. 비트를 찾지 못했습니다: 하나의 루프로만 만들 수 있습니다."
+
+#: import_dialog.gd
+#, c-format
+msgid "%d bars"
+msgstr "%d마디"
+
+#: import_dialog.gd
+#, c-format
+msgid "Not as parts: %s"
+msgstr "파트로 만들 수 없음: %s"
+
+#: import_dialog.gd
+#, c-format
+msgid "Rename all %d that sound like it"
+msgstr "비슷한 %d개 이름 모두 바꾸기"
+
+#: import_dialog.gd
+msgid "Join with the next section"
+msgstr "다음 구간과 합치기"
+
+#: importer.gd
+msgid "Opening files is not possible on this device."
+msgstr "이 기기에서는 파일을 열 수 없습니다."
+
+#: importer.gd
+msgid "Looking for verse and chorus …"
+msgstr "벌스와 코러스를 찾는 중 …"
+
+#: importer.gd main.gd
+#, c-format
+msgid "Not saved: %s"
+msgstr "저장하지 못함: %s"
+
+#: importer.gd
+#, c-format
+msgid "Not imported: %s"
+msgstr "가져오지 못함: %s"
+
+#: intro.gd
+msgid "Welcome to GrooveTrace"
+msgstr "GrooveTrace에 오신 것을 환영합니다"
+
+#: intro.gd
+msgid "Use headphones."
+msgstr "헤드폰을 사용하세요."
+
+#: intro.gd
+msgid "Turn on the metronome and play your loop twice. That way its start and end are found correctly."
+msgstr "메트로놈을 켜고 루프를 두 번 연주하세요. 그러면 시작과 끝을 정확히 찾습니다."
+
+#: intro.gd
+msgid "Set sound delay …"
+msgstr "지연 설정 …"
+
+#: key_button.gd
+msgid "Press a key …"
+msgstr "키를 누르세요 …"
+
+#: latency_dialog.gd
+msgid "Sound delay"
+msgstr "소리 지연"
+
+#: latency_dialog.gd layers_dialog.gd part_menu.gd songs_menu.gd tuner_dialog.gd
+msgid "Close"
+msgstr "닫기"
+
+#: latency_dialog.gd
+msgid "The sound comes late, over Bluetooth headphones very late. The app measures by how much, to put in time what you record and to tell whether you play in time."
+msgstr "소리는 늦게 들리고, 블루투스 헤드폰에서는 아주 늦습니다. 앱이 그 정도를 측정해 녹음을 박자에 맞추고 연주가 박자에 맞는지 알려 줍니다."
+
+#: latency_dialog.gd
+msgid "Measure"
+msgstr "측정"
+
+#: latency_dialog.gd
+msgid "Measuring: keep still …"
+msgstr "측정 중: 조용히 해 주세요 …"
+
+#: latency_dialog.gd
+msgid "Take the headphones off and hold one earphone right at the microphone."
+msgstr "헤드폰을 벗고 한쪽을 마이크 바로 옆에 대세요."
+
+#: latency_dialog.gd
+msgid "Turn the volume up and keep quiet."
+msgstr "볼륨을 높이고 조용히 해 주세요."
+
+#: latency_dialog.gd
+msgid "Then tap Measure: five short tones, 7 seconds."
+msgstr "그런 다음 측정을 탭하세요: 짧은 소리 다섯 번, 7초입니다."
+
+#: latency_dialog.gd
+#, c-format
+msgid "Not measured: %s"
+msgstr "측정하지 못함: %s"
+
+#: latency_dialog.gd
+msgid "The tones were not heard clearly. Turn the volume up, or hold the earphone closer to the microphone. Nothing was changed."
+msgstr "소리가 또렷하게 들리지 않았습니다. 볼륨을 높이거나 이어폰을 마이크에 더 가까이 대세요. 바뀐 것은 없습니다."
+
+#: latency_dialog.gd
+#, c-format
+msgid "Delay: %d ms, saved for this output."
+msgstr "지연: %d ms, 이 출력에 저장했습니다."
+
+#: latency_dialog.gd
+#, c-format
+msgid "Measured so far: %s ms"
+msgstr "지금까지 측정: %s ms"
+
+#: layers_dialog.gd
+msgid "Export layers …"
+msgstr "레이어 내보내기 …"
+
+#: layers_dialog.gd
+#, c-format
+msgid "Layers of %s"
+msgstr "%s의 레이어"
+
+#: layers_dialog.gd
+msgid "Loop"
+msgstr "루프"
+
+#: layers_dialog.gd
+#, c-format
+msgid "Layer %d"
+msgstr "레이어 %d"
+
+#: layers_dialog.gd
+msgid "Mute"
+msgstr "음소거"
+
+#: library.gd
+msgid "Last session"
+msgstr "지난 세션"
+
+#: library.gd
+#, c-format
+msgid "the song was deleted, but its arrangement can't be removed: %s"
+msgstr "곡은 삭제했지만 구성을 지울 수 없습니다: %s"
+
+#: library.gd
+#, c-format
+msgid "the arrangement can't be written: %s"
+msgstr "구성을 저장할 수 없습니다: %s"
+
+#: licenses_dialog.gd settings_menu.gd
+msgid "Licenses"
+msgstr "라이선스"
+
+#: licenses_dialog.gd settings_menu.gd song_menu.gd
+msgid "Done"
+msgstr "완료"
+
+#: licenses_dialog.gd
+msgid "Godot Engine"
+msgstr "Godot Engine"
+
+#: licenses_dialog.gd
+msgid "Godot Engine: third-party components"
+msgstr "Godot Engine: 서드파티 구성 요소"
+
+#: licenses_dialog.gd
+#, c-format
+msgid "Godot Engine: %s"
+msgstr "Godot Engine: %s"
+
+#: licenses_dialog.gd
+msgid "  License: "
+msgstr "  라이선스: "
+
+#: main.gd
+msgid "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
+msgstr "블루투스에서 흔히 그렇듯 소리 지연이 바뀌었습니다.\n박자를 맞추려면 다시 측정하세요."
+
+#: main.gd
+msgid "Stopped. ● for a new part, ▶ for the song."
+msgstr "정지됨. ● 새 파트, ▶ 곡 재생."
+
+#: main.gd
+msgid "Changing the parts …"
+msgstr "파트를 바꾸는 중 …"
+
+#: main.gd
+msgid "built-in, back"
+msgstr "내장, 후면"
+
+#: main.gd
+msgid "USB"
+msgstr "USB"
+
+#: main.gd
+#, c-format
+msgid "Error: %s"
+msgstr "오류: %s"
+
+#: main.gd
+msgid "The input clips: move the phone a bit away from the guitar."
+msgstr "입력이 너무 큽니다: 휴대폰을 기타에서 조금 떨어뜨리세요."
+
+#: main.gd
+msgid "Microphone off."
+msgstr "마이크가 꺼져 있습니다."
+
+#: main.gd
+msgid "system default"
+msgstr "시스템 기본값"
+
+#: main.gd
+msgid "The microphone changes once the recording is done."
+msgstr "녹음이 끝나면 마이크가 바뀝니다."
+
+#: main.gd
+#, c-format
+msgid "The microphone \"%s\" can't be used."
+msgstr "마이크 \"%s\"을(를) 사용할 수 없습니다."
+
+#: main.gd
+msgid "The microphone stays: the parts could not be saved."
+msgstr "마이크를 바꾸지 않았습니다: 파트를 저장할 수 없었습니다."
+
+#: main.gd
+msgid "The sound drops out: this device needs a larger buffer.\nClose the app and open it again, then measure the sound delay."
+msgstr "소리가 끊깁니다: 이 기기에는 더 큰 버퍼가 필요합니다.\n앱을 닫았다가 다시 열고 소리 지연을 측정하세요."
+
+#: main.gd
+msgid "Finish the recording first."
+msgstr "먼저 녹음을 끝내세요."
+
+#: main.gd
+msgid "not measured"
+msgstr "측정 안 됨"
+
+#: main.gd
+#, c-format
+msgid "%d ms, changed since"
+msgstr "%d ms, 이후 바뀜"
+
+#: effects.gd main.gd
+#, c-format
+msgid "%d ms"
+msgstr "%d ms"
+
+#: effects.gd
+#, c-format
+msgid "%.1f s"
+msgstr "%.1f s"
+
+#: effects.gd
+#, c-format
+msgid "%+d dB"
+msgstr "%+d dB"
+
+#: main.gd settings_menu.gd
+#, c-format
+msgid "Sound delay: %s"
+msgstr "소리 지연: %s"
+
+#: main.gd
+msgid "Sound delay changed: measure again …"
+msgstr "지연이 바뀌었습니다: 다시 측정 …"
+
+#: main.gd
+msgid "Measure the sound delay …"
+msgstr "소리 지연 측정 …"
+
+#: main.gd
+msgid "Delete all parts?"
+msgstr "모든 파트를 삭제할까요?"
+
+#: main.gd
+msgid "Delete all"
+msgstr "모두 삭제"
+
+#: main.gd
+msgid "Restore all settings and effects to their defaults?\nThe parts stay."
+msgstr "모든 설정과 효과를 기본값으로 되돌릴까요?\n파트는 남습니다."
+
+#: main.gd
+msgid "Restore"
+msgstr "되돌리기"
+
+#: main.gd
+#, c-format
+msgid "Delete \"%s\"?\nThis can't be undone."
+msgstr "\"%s\"을(를) 삭제할까요?\n되돌릴 수 없습니다."
+
+#: main.gd songs_menu.gd
+msgid "Delete"
+msgstr "삭제"
+
+#: main.gd
+msgid "GrooveTrace"
+msgstr "GrooveTrace"
+
+#: main.gd
+msgid "Starting audio…"
+msgstr "오디오 시작 중…"
+
+#: main.gd tuner_dialog.gd
+msgid "Tuner"
+msgstr "튜너"
+
+#: main.gd
+msgid "Metronome"
+msgstr "메트로놈"
+
+#: main.gd settings_menu.gd
+msgid "Settings"
+msgstr "설정"
+
+#: effects.gd main.gd
+msgid "Effects"
+msgstr "이펙트"
+
+#: main.gd
+msgid "Hall and echo on or off"
+msgstr "리버브와 에코 켜기/끄기"
+
+#: main.gd
+msgid "Click on or off"
+msgstr "클릭 켜기/끄기"
+
+#: main.gd
+msgid "Fretboard"
+msgstr "지판"
+
+#: main.gd
+msgid "No room for the fretboard: close the metronome."
+msgstr "지판을 표시할 공간이 없습니다: 메트로놈을 닫으세요."
+
+#: main.gd
+msgid "Tap ● and just play."
+msgstr "● 를 탭하고 그냥 연주하세요."
+
+#: looper_panel.gd
+msgid "Edit"
+msgstr "편집"
+
+#: looper_panel.gd part_menu.gd
+msgid "↻ Retake"
+msgstr "↻ 다시 녹음"
+
+#: looper_panel.gd part_menu.gd
+msgid "✕ Delete"
+msgstr "✕ 삭제"
+
+#: looper_panel.gd
+msgid "↶ Undo"
+msgstr "↶ 취소"
+
+#: looper_panel.gd
+msgid "Redo"
+msgstr "다시 실행"
+
+#: looper_panel.gd
+msgid "● Record"
+msgstr "● 녹음"
+
+#: looper_panel.gd
+msgid "+ Layer"
+msgstr "+ 레이어"
+
+#: looper_panel.gd
+msgid "▶ Play song"
+msgstr "▶ 재생"
+
+#: main.gd songs_menu.gd
+msgid "Library"
+msgstr "곡 목록"
+
+#: main.gd song_menu.gd
+msgid "Arrange"
+msgstr "구성"
+
+#: main.gd
+msgid "Sure?"
+msgstr "확인"
+
+#: main.gd
+msgid "No"
+msgstr "아니요"
+
+#: main.gd
+#, c-format
+msgid "\"%s\" already exists. Replace it?"
+msgstr "\"%s\"이(가) 이미 있습니다. 바꿀까요?"
+
+#: main.gd
+msgid "Replace"
+msgstr "바꾸기"
+
+#: main.gd
+#, c-format
+msgid "Saved: \"%s\""
+msgstr "저장함: \"%s\""
+
+#: main.gd
+#, c-format
+msgid "Deleted: \"%s\""
+msgstr "삭제함: \"%s\""
+
+#: main.gd
+#, c-format
+msgid "Not deleted: %s"
+msgstr "삭제하지 못함: %s"
+
+#: main.gd
+#, c-format
+msgid "Open \"%s\"?\nThe parts in the looper are replaced."
+msgstr "\"%s\"을(를) 열까요?\n루퍼의 파트가 바뀝니다."
+
+#: main.gd
+msgid "Open"
+msgstr "열기"
+
+#: main.gd
+#, c-format
+msgid "Not opened: %s"
+msgstr "열지 못함: %s"
+
+#: main.gd
+#, c-format
+msgid "Opened: %s. ▶ plays the song."
+msgstr "열림: %s. ▶ 로 곡을 재생합니다."
+
+#: main.gd
+msgid "Carry on where you left off."
+msgstr "하던 곳에서 이어서 하세요."
+
+#: main.gd
+#, c-format
+msgid "Song: %s"
+msgstr "곡: %s"
+
+#: main.gd
+msgid "Song: no parts yet"
+msgstr "곡: 아직 파트 없음"
+
+#: main.gd
+#, c-format
+msgid "Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like."
+msgstr "%s 위에 연주하세요: 한 바퀴마다 레이어에 더해집니다.\n언제든 ■ 완료를 탭하세요."
+
+#: main.gd
+msgid "Record a part first: tap ●."
+msgstr "먼저 파트를 녹음하세요: ● 를 탭하세요."
+
+#: main.gd
+msgid "Finish the layer first: tap ■ Done."
+msgstr "먼저 레이어를 끝내세요: ■ 완료를 탭하세요."
+
+#: main.gd part_menu.gd
+#, c-format
+msgid "The parts can play from %d to %d BPM"
+msgstr "파트는 %d~%d BPM으로 재생할 수 있습니다"
+
+#: looper_panel.gd
+msgid "■ Done"
+msgstr "■ 완료"
+
+#: looper_panel.gd
+msgid "… cutting"
+msgstr "… 자르는 중"
+
+#: looper_panel.gd part_menu.gd
+#, c-format
+msgid "Edit %s"
+msgstr "%s 편집"
+
+#: looper_panel.gd
+msgid "■ Stop"
+msgstr "■ 정지"
+
+#: main.gd
+msgid "Listening: just play.\nTap ■ Done whenever you like."
+msgstr "듣는 중: 그냥 연주하세요.\n언제든 ■ 완료를 탭하세요."
+
+#: main.gd
+#, c-format
+msgid ", played %d×"
+msgstr ", %d번 연주"
+
+#: main.gd
+#, c-format
+msgid "Hearing … %d bars%s, %d BPM"
+msgstr "듣는 중 … %d마디%s, %d BPM"
+
+#: main.gd
+msgid "Cutting the loop …"
+msgstr "루프를 자르는 중 …"
+
+#: main.gd
+#, c-format
+msgid "%s: %d bars, %d BPM%s"
+msgstr "%s: %d마디, %d BPM%s"
+
+#: main.gd
+msgid "Heard nothing. Tap ● and play again."
+msgstr "아무것도 들리지 않았습니다. ● 를 탭하고 다시 연주하세요."
+
+#: main.gd
+#, c-format
+msgid "All %d parts are full: hold a part and delete it."
+msgstr "%d개 파트가 모두 찼습니다: 파트를 길게 눌러 삭제하세요."
+
+#: main.gd
+msgid "Busy right now: please tap again."
+msgstr "지금 처리 중입니다: 다시 탭하세요."
+
+#: main.gd
+msgid "The parts were replaced meanwhile: tap ● again."
+msgstr "그사이 파트가 바뀌었습니다: ● 를 다시 탭하세요."
+
+#: main.gd
+msgid "Length:"
+msgstr "길이:"
+
+#: main.gd
+#, c-format
+msgid "Cutting to %s …"
+msgstr "%s(으)로 자르는 중 …"
+
+#: main.gd
+msgid "Playing. Tap ■ to stop."
+msgstr "재생 중. ■ 를 탭하면 멈춥니다."
+
+#: main.gd
+#, c-format
+msgid "%s comes at the loop end"
+msgstr "%s: 루프가 끝나면 시작합니다"
+
+#: main.gd
+#, c-format
+msgid "%s deleted"
+msgstr "%s 삭제됨"
+
+#: main.gd
+#, c-format
+msgid "%s is back: %d bars"
+msgstr "%s 복원됨: %d마디"
+
+#: main.gd
+msgid "no layer"
+msgstr "레이어 없음"
+
+#: main.gd
+#, c-format
+msgid "%d layer"
+msgid_plural "%d layers"
+msgstr[0] "레이어 %d개"
+
+#: main.gd
+#, c-format
+msgid "The parts play at %d BPM now"
+msgstr "파트를 이제 %d BPM으로 재생합니다"
+
+#: main.gd
+#, c-format
+msgid "The parts play at %d BPM now, %+d semitones"
+msgstr "파트를 이제 %d BPM, %+d 반음으로 재생합니다"
+
+#: main.gd
+#, c-format
+msgid "%s is empty"
+msgstr "%s: 비어 있음"
+
+#: main.gd
+#, c-format
+msgid "%s is playing: ■ Stop first"
+msgstr "%s 재생 중: 먼저 ■ 정지"
+
+#: main.gd
+msgid "Busy right now"
+msgstr "지금 처리 중입니다"
+
+#: main.gd
+msgid "The tempo is fixed while there are parts"
+msgstr "파트가 있는 동안 템포는 고정됩니다"
+
+#: main.gd
+msgid "Parts can play between half and double the tempo they were recorded at"
+msgstr "파트는 녹음한 템포의 절반에서 두 배까지 재생할 수 있습니다"
+
+#: main.gd
+msgid "The original recording can't be read"
+msgstr "원본 녹음을 읽을 수 없습니다"
+
+#: main.gd
+msgid "There is no such part"
+msgstr "그런 파트가 없습니다"
+
+#: main.gd
+#, c-format
+msgid "%s can't be cut right now: please try again"
+msgstr "%s: 지금은 자를 수 없습니다. 다시 시도하세요"
+
+#: main.gd
+msgid "That take is gone: use Edit, Trim bars …"
+msgstr "그 테이크는 더 이상 없습니다: 편집의 마디 줄이기 … 를 사용하세요"
+
+#: main.gd
+msgid "The part was recorded again meanwhile: open Fine cut anew."
+msgstr "그사이 파트를 다시 녹음했습니다: 정밀 자르기를 다시 여세요."
+
+#: main.gd
+msgid "Layers need headphones: the microphone would record the loop again."
+msgstr "레이어에는 헤드폰이 필요합니다: 마이크가 루프를 다시 녹음하게 됩니다."
+
+#: main.gd
+msgid "Bluetooth audio"
+msgstr "블루투스 오디오"
+
+#: main.gd
+msgid "Loop playback works over Bluetooth. Live monitoring has a delay."
+msgstr "루프 재생은 블루투스로 됩니다. 실시간 모니터링은 지연됩니다."
+
+#: metronome.gd
+msgid "Tap"
+msgstr "탭"
+
+#: metronome.gd
+msgid "Auto"
+msgstr "자동"
+
+#: metronome.gd settings_menu.gd
+msgid "Time signature"
+msgstr "박자표"
+
+#: metronome.gd
+#, c-format
+msgid "Sounds like %d BPM, %d/4: keep playing"
+msgstr "%d BPM, %d/4 같습니다: 계속 연주하세요"
+
+#: metronome.gd
+#, c-format
+msgid "Heard %d BPM, %d/4? Tap %d/4 to change it"
+msgstr "%d BPM, %d/4 맞나요? 바꾸려면 %d/4 탭"
+
+#: metronome.gd
+#, c-format
+msgid "Play the parts at %d BPM"
+msgstr "파트를 %d BPM으로 재생"
+
+#: metronome.gd
+#, c-format
+msgid "Parts: %d to %d BPM"
+msgstr "파트: %d~%d BPM"
+
+#: metronome.gd
+msgid "… BPM"
+msgstr "… BPM"
+
+#: metronome.gd
+msgid "Auto: just play, the click joins in"
+msgstr "자동: 연주하면 클릭이 따라옵니다"
+
+#: metronome.gd
+msgid "Auto: just play, it finds the beat"
+msgstr "자동: 연주하면 박자를 찾습니다"
+
+#: metronome.gd
+msgid "Only shown until the recording ends"
+msgstr "녹음이 끝날 때까지 표시만"
+
+#: metronome.gd
+msgid "While parts play, your hits need headphones"
+msgstr "파트 재생 중 판정에는 헤드폰이 필요해요"
+
+#: metronome.gd
+msgid "To see your hits, measure the sound delay"
+msgstr "연주를 판정하려면 소리 지연을 측정하세요"
+
+#: metronome.gd
+msgid "To change the tempo: ■ Stop"
+msgstr "템포 변경: ■ 정지"
+
+#: metronome.gd
+msgid "To change the tempo: ■ Done"
+msgstr "템포 변경: ■ 완료"
+
+#: part_menu.gd
+msgid "Part"
+msgstr "파트"
+
+#: part_menu.gd
+msgid "Own name"
+msgstr "직접 입력"
+
+#: part_menu.gd
+msgid "Rename"
+msgstr "이름 바꾸기"
+
+#: part_menu.gd
+msgid "Layers: mute, solo, export …"
+msgstr "레이어: 음소거, 솔로, 내보내기 …"
+
+#: part_menu.gd
+msgid "Trim bars …"
+msgstr "마디 줄이기 …"
+
+#: part_menu.gd
+msgid "Fine cut …"
+msgstr "정밀 자르기 …"
+
+#: part_menu.gd
+msgid "A part with layers can't be cut."
+msgstr "레이어가 있는 파트는 자를 수 없습니다."
+
+#: part_menu.gd
+msgid "Export as WAV …"
+msgstr "WAV로 내보내기 …"
+
+#: part_menu.gd
+#, c-format
+msgid "%d %%"
+msgstr "%d %%"
+
+#: part_menu.gd
+#, c-format
+msgid "%+d semitones"
+msgstr "%+d 반음"
+
+#: part_menu.gd
+#, c-format
+msgid "Play all parts at %d BPM"
+msgstr "모든 파트를 %d BPM으로 재생"
+
+#: part_menu.gd
+#, c-format
+msgid "Play all parts at %d BPM, %+d semitones"
+msgstr "모든 파트를 %d BPM, %+d 반음으로 재생"
+
+#: parts.gd
+#, c-format
+msgid "%s\n%d / %d"
+msgstr "%s\n%d / %d"
+
+#: pedal.gd
+msgid "Record / Done"
+msgstr "녹음 / 완료"
+
+#: pedal.gd
+msgid "Play song / Stop"
+msgstr "곡 재생 / 정지"
+
+#: pedal.gd
+msgid "Next part"
+msgstr "다음 파트"
+
+#: pedal.gd
+msgid "Layer / Done"
+msgstr "레이어 / 완료"
+
+#: settings_menu.gd
+msgid "Microphone & headphones"
+msgstr "마이크와 헤드폰"
+
+#: settings_menu.gd
+msgid "Measure …"
+msgstr "측정 …"
+
+#: settings_menu.gd
+msgid "Hear the guitar live (headphones)"
+msgstr "기타를 실시간으로 듣기 (헤드폰)"
+
+#: settings_menu.gd
+msgid "Recording"
+msgstr "녹음"
+
+#: settings_menu.gd
+msgid "Longest recording"
+msgstr "최대 녹음 시간"
+
+#: settings_menu.gd
+#, c-format
+msgid "%d min"
+msgstr "%d분"
+
+#: settings_menu.gd
+msgid "Uses 23 MB of memory per minute. Of a longer take, only the end is kept."
+msgstr "분당 23 MB의 메모리를 사용합니다. 더 긴 테이크는 끝부분만 남습니다."
+
+#: settings_menu.gd
+msgid "Playback"
+msgstr "재생"
+
+#: settings_menu.gd
+msgid "Fade out on Stop (tap again to cut it short)"
+msgstr "정지할 때 페이드아웃 (다시 탭하면 바로 멈춤)"
+
+#: settings_menu.gd
+msgid "Delete all parts"
+msgstr "모든 파트 삭제"
+
+#: settings_menu.gd
+msgid "Show the welcome tips"
+msgstr "시작 안내 보기"
+
+#: settings_menu.gd
+msgid "Privacy policy"
+msgstr "개인정보처리방침"
+
+#: settings_menu.gd
+msgid "Advanced  ▸"
+msgstr "고급  ▸"
+
+#: settings_menu.gd
+msgid "Advanced  ▾"
+msgstr "고급  ▾"
+
+#: settings_menu.gd
+msgid "Round to whole bars (auto-quantize)"
+msgstr "온마디로 맞추기 (자동 퀀타이즈)"
+
+#: settings_menu.gd
+msgid "Detect repeats"
+msgstr "반복 감지"
+
+#: settings_menu.gd
+msgid "Slowest tempo"
+msgstr "가장 느린 템포"
+
+#: settings_menu.gd
+msgid "Fastest tempo"
+msgstr "가장 빠른 템포"
+
+#: settings_menu.gd
+msgid "Restore defaults"
+msgstr "기본값 복원"
+
+#: settings_menu.gd
+msgid "Microphone"
+msgstr "마이크"
+
+#: settings_menu.gd
+msgid "Bluetooth pedal or keyboard: tap a key below to change it."
+msgstr "블루투스 페달 또는 키보드: 아래 키를 탭해 바꾸세요."
+
+#: song_menu.gd
+msgid "Tap: more often (×1 … ×4).  Hold: remove."
+msgstr "탭: 더 자주 (×1 … ×4).  길게 누르기: 빼기."
+
+#: song_menu.gd
+msgid "Add:"
+msgstr "추가:"
+
+#: song_menu.gd
+msgid "As recorded"
+msgstr "녹음한 순서"
+
+#: song_menu.gd
+msgid "Endless (intro only the first time)"
+msgstr "무한 반복 (인트로는 처음 한 번만)"
+
+#: songs_menu.gd
+msgid "Save"
+msgstr "저장"
+
+#: songs_menu.gd
+msgid "Export song as WAV …"
+msgstr "곡을 WAV로 내보내기 …"
+
+#: songs_menu.gd
+msgid "Import a song (WAV, MP3) …"
+msgstr "곡 가져오기 (WAV, MP3) …"
+
+#: songs_menu.gd
+msgid "Open:"
+msgstr "열기:"
+
+#: songs_menu.gd
+msgid "No songs saved yet."
+msgstr "저장된 곡이 아직 없습니다."
+
+#: timing_lane.gd
+msgid "Play along: left is early, right is late"
+msgstr "연주하세요: 왼쪽은 빠름, 오른쪽은 늦음"
+
+#: timing_lane.gd
+msgid "Slowing down against the click"
+msgstr "클릭보다 느려지고 있습니다"
+
+#: timing_lane.gd
+msgid "Speeding up against the click"
+msgstr "클릭보다 빨라지고 있습니다"
+
+#: timing_lane.gd
+msgid "Steady"
+msgstr "안정적"
+
+#: timing_lane.gd
+msgid "Uneven"
+msgstr "불안정"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, on the beat"
+msgstr "%s, 정박에 맞음"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, on the offbeat"
+msgstr "%s, 엇박에 맞음"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, laid back: %d ms behind the beat"
+msgstr "%s, 레이드백: 정박보다 %d ms 늦음"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, laid back: %d ms behind the offbeat"
+msgstr "%s, 레이드백: 엇박보다 %d ms 늦음"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, pushing: %d ms ahead of the beat"
+msgstr "%s, 앞서감: 정박보다 %d ms 빠름"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, pushing: %d ms ahead of the offbeat"
+msgstr "%s, 앞서감: 엇박보다 %d ms 빠름"
+
+#: timing_lane.gd
+msgid "◀ early"
+msgstr "◀ 빠름"
+
+#: timing_lane.gd
+msgid "late ▶"
+msgstr "늦음 ▶"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Trim %s"
+msgstr "%s 줄이기"
+
+#: trim_dialog.gd
+#, c-format
+msgid "First bar: %d"
+msgstr "첫 마디: %d"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Last bar: %d"
+msgstr "마지막 마디: %d"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Use suggested %d bars"
+msgstr "추천 %d마디 사용"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Use all %d bars"
+msgstr "%d마디 모두 사용"
+
+#: tuner_dialog.gd
+msgid "Play one string"
+msgstr "줄 하나를 치세요"
+
+#: tuner_dialog.gd
+msgid "In tune"
+msgstr "맞음"
+
+#: tuner_dialog.gd
+msgid "Too low: tighten ↑"
+msgstr "너무 낮음: 조이기 ↑"
+
+#: tuner_dialog.gd
+msgid "Too high: loosen ↓"
+msgstr "너무 높음: 풀기 ↓"
+
+#: tuner_dialog.gd
+#, c-format
+msgid "%s string, heard %s, %.1f Hz, %+d cents"
+msgstr "%s현, 들린 음 %s, %.1f Hz, %+d 센트"
+
+#: main.gd
+msgid "built-in"
+msgstr "내장"
+
+#: main.gd
+msgid "headset"
+msgstr "헤드셋"
+
+#: main.gd
+msgid "OK"
+msgstr "OK"
+
+#: main.gd
+msgid "Cancel"
+msgstr "취소"
+
+#: key_button.gd
+msgid "none"
+msgstr "없음"

@@ -12,7 +12,7 @@ const QUALITIES := {
 	"": [0, 4, 7], "m": [0, 3, 7], "7": [0, 4, 7, 10], "maj7": [0, 4, 7, 11], "m7": [0, 3, 7, 10],
 	"5": [0, 7], "dim": [0, 3, 6], "sus4": [0, 5, 7],
 }
-const CREAM := Color(0.95, 0.93, 0.85)
+const CREAM := Color(0.988, 0.957, 0.898)
 const IN_TUNE := Color(0.45, 0.95, 0.55)
 const MAJOR_KEY := Color(1.0, 0.72, 0.25)
 const MINOR_KEY := Color(0.35, 0.8, 0.85)
@@ -126,8 +126,19 @@ func _draw_song(font: Font, box: Rect2) -> void:
 	for e in song:
 		total += font.get_string_size(e[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	total += font.get_string_size(sep, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x * (song.size() - 1)
+	# Keep long arrangements out of the wheel and the current part readable.
+	if total * 20.0 / fs > box.size.x:
+		var at := clampi(song_at, 0, song.size() - 1)
+		var title := "%d/%d   %s" % [at + 1, song.size(), song[at][0]]
+		var c: Color = song[at][1] if song_at >= 0 else CREAM
+		var base := box.position + Vector2(0, 32)
+		draw_string(font, base, title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 24, c)
+		if song_at >= 0:
+			var start := base + Vector2(0, 7)
+			draw_line(start, start + Vector2(box.size.x * _progress(), 0), c, 4.0)
+		return
 	if total > box.size.x:
-		var scaled := maxi(14, int(fs * box.size.x / total))
+		var scaled := int(fs * box.size.x / total)
 		total *= float(scaled) / fs
 		fs = scaled
 	var x := box.position.x + maxf(0.0, (box.size.x - total) * 0.5)

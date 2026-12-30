@@ -4,7 +4,8 @@
 //!   take (mono) ─÷4─► 12 kHz ─► per hop of 10.7 ms: onset flux, chroma, energy
 //!     period   lag with the best match of chroma and flux over the whole take (≥ 2 passes), the shortest of
 //!              its multiples that matches as well; refined to the sample on the envelope
-//!     bars     the bar count of 1, 2, 4, 8 or 16 whose beat the flux repeats most, with a prior for 80-160 BPM
+//!     bars     the bar count of 1, 2, 4, 8 or 16 whose beat the flux repeats most, with a prior for 80-160 BPM;
+//!              3, 6 or 12 when that is clearly the beat, and then the other count is a choice
 //!     start    the first strum: players start on the one
 //!     cut      pass by pass to the last one before the stop tap: each pass as a whole against the one before
 //!              (follows a drifting tempo), then both ends on the attacks of their downbeats (a clean seam)
@@ -41,6 +42,17 @@ const SNAP_BARS: f32 = 0.15;
 /// How far, in beats, a pass may be from whole bars of the take's beat.
 const ON_THE_BEAT: f32 = 0.25;
 const BAR_COUNTS: [u32; 7] = [1, 2, 4, 8, 16, 32, 64];
+/// The other lengths of a phrase. At 2/3 of the tempo they look like 2, 4 or 8 bars.
+const DOTTED_COUNTS: [u32; 3] = [3, 6, 12];
+/// They count unless the tempo of the usual length is this likely against theirs.
+const RIVAL: f32 = 0.85;
+/// How many tempos are compared, over so many passes, and how far apart two may be to be the same.
+const TEMPOS: usize = 4;
+const TEMPO_PASSES: f32 = 2.1;
+const SAME_TEMPO: f32 = 0.04;
+/// How far off whole bars such a pass may be: a part of its length, in bars at least `SNAP_BARS` and at most this.
+const DOTTED_OFF: f32 = 0.03;
+const DOTTED_MOST: f32 = 0.3;
 /// A take without a beat has a power of two of bars, up to 2^11: 30 minutes of 2/4 at 137 BPM.
 const MAX_LENGTH_LOG2: u32 = 11;
 /// How far a pass may lie from where the one before puts it: after the first, whose guess is the mean length,
@@ -233,6 +245,27 @@ fn bars_of(f: &Features, pass: f32, s: &Search, from: usize, to: usize) -> (u32,
     best
 }
 
+/// One of `DOTTED_COUNTS` when a pass of `pass` hops has that many bars at the likeliest tempo, clearly more so than
+/// `bars`.
+fn dotted_bars(f: &Features, pass: f32, bars: u32, s: &Search, first: usize) -> Option<u32> {
+    let to = (first + (TEMPO_PASSES * pass) as usize).min(f.flux.len());
+    let heard = Features {
+        flux: f.flux[..to].to_vec(),
+        chroma: f.chroma[..to].to_vec(),
+        energy: f.energy[..to].to_vec(),
+        envelope: Vec::new(),
+        ..*f
+    };
+    let found = groove::likely_beats(&heard, s.min_bpm, s.max_bpm, TEMPOS);
+    let bars_at = |beat: f32| pass / (beat * s.beats_per_bar as f32);
+    let counted = bars_at(found.first()?.0);
+    let n = DOTTED_COUNTS.into_iter().find(|&n| n as f32 == counted.round())?;
+    let off = (DOTTED_OFF * n as f32).clamp(SNAP_BARS, DOTTED_MOST);
+    let same = |beat: f32| (bars_at(beat) / bars as f32 - 1.0).abs() < SAME_TEMPO;
+    let rival = found.iter().find(|&&(beat, _)| same(beat)).map_or(0.0, |&(_, score)| score);
+    ((counted - n as f32).abs() <= off && rival <= RIVAL).then_some(n)
+}
+
 /// The steady beat of the take in hops, if there is one: the strongest flux period of 40-200 BPM.
 fn beat_of(f: &Features, s: &Search, from: usize, to: usize) -> Option<f32> {
     let rate_hops = f.hops_per_min;
@@ -313,9 +346,13 @@ fn by_repetition(f: &Features, rate: f32, first: usize, start: usize, end: usize
     let pass_hops = parabolic(&score, lag);
     let len = refine(f, start, pass_hops * f.hop);
     let (bars, _) = bars_of(f, len as f32 / f.hop, s, first, hops);
-    let bpm = f.hops_per_min / (len as f32 / f.hop / (bars * s.beats_per_bar) as f32);
+    let choice = |bars: u32| {
+        let bpm = f.hops_per_min / (len as f32 / f.hop / (bars * s.beats_per_bar) as f32);
+        Choice { len, bars, bpm }
+    };
+    let choices = dotted_bars(f, len as f32 / f.hop, bars, s, first).into_iter().chain([bars]).map(choice).collect();
     let passes = count_passes(f, first, lag, hops);
-    Some(Analysis { start, end, choices: vec![Choice { len, bars, bpm }], passes })
+    Some(Analysis { start, end, choices, passes })
 }
 
 /// The shortest divisor of `best_lag` that matches nearly as well: one pass, not two. `scores` begin at lag `lo`.

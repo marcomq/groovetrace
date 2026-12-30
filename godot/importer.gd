@@ -2,12 +2,13 @@ extends Node
 ## Brings a finished song into the app: asks for a WAV or MP3 file, has its sections found, shows them, and
 ## saves it as loops: the whole song as a single one, or one for every different part.
 
+const ImportDialog = preload("res://import_dialog.gd")
 const Library = preload("res://library.gd")
 const Exporter = preload("res://exporter.gd")
 var _guitar: Node
 var _library: Library
 var _settings: Dictionary
-var _dialog := preload("res://import_dialog.gd").new()
+var _dialog: ImportDialog
 ## The app's own copy of the file being imported: on Android the chosen place is no path the engine can open.
 var _copy := ""
 var _name := ""
@@ -28,6 +29,7 @@ func setup(guitar: Node, library: Library, settings: Dictionary) -> void:
 	_library = library
 	_settings = settings
 	_guitar.imported.connect(_on_imported)
+	_dialog = ImportDialog.new()
 	_dialog.setup(guitar)
 	_dialog.one_song.connect(func(name: String) -> void: _save(name, _guitar.import_as_one))
 	_dialog.as_parts.connect(func(name: String) -> void: _save(name, _guitar.import_as_parts))

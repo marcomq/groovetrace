@@ -111,12 +111,35 @@ msgstr ""
 msgid "Volume"
 msgstr ""
 
+#: effects.gd main.gd
+msgid "Effects"
+msgstr ""
+
+#: effects.gd latency_dialog.gd layers_dialog.gd part_menu.gd songs_menu.gd tuner_dialog.gd
+msgid "Close"
+msgstr ""
+
 #: effects.gd
 msgid "On"
 msgstr ""
 
 #: effects.gd
 msgid "Off"
+msgstr ""
+
+#: effects.gd main.gd
+#, c-format
+msgid "%d ms"
+msgstr ""
+
+#: effects.gd
+#, c-format
+msgid "%.1f s"
+msgstr ""
+
+#: effects.gd
+#, c-format
+msgid "%+d dB"
 msgstr ""
 
 #: exporter.gd import_dialog.gd
@@ -200,7 +223,7 @@ msgid "Drag in the upper picture for the rough place, in the lower one for the e
 msgstr ""
 
 #: fine_cut.gd
-msgid "The take is gone."
+msgid "The end moves by whole bars, so that the loop fits the other parts."
 msgstr ""
 
 #: fine_cut.gd main.gd parts.gd
@@ -211,16 +234,16 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: fine_cut.gd
+msgid "The take is gone."
+msgstr ""
+
+#: fine_cut.gd
 #, c-format
 msgid "%.2f s to %.2f s: %s, %.1f BPM"
 msgstr ""
 
 #: fretboard.gd
-msgid "Key: auto"
-msgstr ""
-
-#: fretboard.gd
-msgid "Guitar or bass"
+msgid "Guitar"
 msgstr ""
 
 #: fretboard.gd
@@ -228,7 +251,19 @@ msgid "Bass"
 msgstr ""
 
 #: fretboard.gd
-msgid "Guitar"
+msgid "5-string bass"
+msgstr ""
+
+#: fretboard.gd
+msgid "Ukulele"
+msgstr ""
+
+#: fretboard.gd
+msgid "Key: auto"
+msgstr ""
+
+#: fretboard.gd
+msgid "Instrument"
 msgstr ""
 
 #: fretboard.gd
@@ -372,10 +407,6 @@ msgstr ""
 msgid "Sound delay"
 msgstr ""
 
-#: latency_dialog.gd layers_dialog.gd part_menu.gd songs_menu.gd tuner_dialog.gd
-msgid "Close"
-msgstr ""
-
 #: latency_dialog.gd
 msgid "The sound comes late, over Bluetooth headphones very late. The app measures by how much, to put in time what you record and to tell whether you play in time."
 msgstr ""
@@ -480,6 +511,59 @@ msgstr ""
 msgid "  License: "
 msgstr ""
 
+#: looper_panel.gd
+msgid "Edit"
+msgstr ""
+
+#: looper_panel.gd part_menu.gd
+msgid "↻ Retake"
+msgstr ""
+
+#: looper_panel.gd part_menu.gd
+msgid "✕ Delete"
+msgstr ""
+
+#: looper_panel.gd
+msgid "↶ Undo"
+msgstr ""
+
+#: looper_panel.gd
+msgid "Redo"
+msgstr ""
+
+#: looper_panel.gd
+msgid "● Record"
+msgstr ""
+
+#: looper_panel.gd
+msgid "+ Layer"
+msgstr ""
+
+#: looper_panel.gd
+msgid "▶ Play song"
+msgstr ""
+
+#: looper_panel.gd part_menu.gd
+#, c-format
+msgid "Edit %s"
+msgstr ""
+
+#: looper_panel.gd
+msgid "■ Done"
+msgstr ""
+
+#: looper_panel.gd
+msgid "… cutting"
+msgstr ""
+
+#: looper_panel.gd
+msgid "■ Stop"
+msgstr ""
+
+#: main.gd
+msgid "The input clips: move the phone a bit away from the guitar."
+msgstr ""
+
 #: main.gd
 msgid "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
 msgstr ""
@@ -506,7 +590,11 @@ msgid "Error: %s"
 msgstr ""
 
 #: main.gd
-msgid "The input clips: move the phone a bit away from the guitar."
+msgid "macOS"
+msgstr ""
+
+#: main.gd
+msgid "Hiragino Sans"
 msgstr ""
 
 #: main.gd
@@ -545,11 +633,6 @@ msgstr ""
 #: main.gd
 #, c-format
 msgid "%d ms, changed since"
-msgstr ""
-
-#: main.gd
-#, c-format
-msgid "%d ms"
 msgstr ""
 
 #: main.gd settings_menu.gd
@@ -606,72 +689,28 @@ msgstr ""
 msgid "Metronome"
 msgstr ""
 
-#: main.gd settings_menu.gd
-msgid "Settings"
-msgstr ""
-
 #: main.gd
-msgid "Effects"
+msgid "Click on or off"
 msgstr ""
 
 #: main.gd
 msgid "Fretboard"
 msgstr ""
 
-#: main.gd
-msgid "Effects  ▾"
+#: main.gd settings_menu.gd
+msgid "Settings"
 msgstr ""
 
 #: main.gd
-msgid "Effects  ▸"
+msgid "Hall and echo on or off"
 msgstr ""
 
 #: main.gd
-msgid "Fretboard  ▾"
-msgstr ""
-
-#: main.gd
-msgid "Fretboard  ▸"
-msgstr ""
-
-#: main.gd
-msgid "No room for the fretboard: close the metronome or the effects."
+msgid "No room for the fretboard: close the metronome."
 msgstr ""
 
 #: main.gd
 msgid "Tap ● and just play."
-msgstr ""
-
-#: main.gd
-msgid "Edit"
-msgstr ""
-
-#: main.gd part_menu.gd
-msgid "↻ Retake"
-msgstr ""
-
-#: main.gd part_menu.gd
-msgid "✕ Delete"
-msgstr ""
-
-#: main.gd
-msgid "↶ Undo"
-msgstr ""
-
-#: main.gd
-msgid "Redo"
-msgstr ""
-
-#: main.gd
-msgid "● Record"
-msgstr ""
-
-#: main.gd
-msgid "+ Layer"
-msgstr ""
-
-#: main.gd
-msgid "▶ Play song"
 msgstr ""
 
 #: main.gd songs_menu.gd
@@ -765,23 +804,6 @@ msgid "The parts can play from %d to %d BPM"
 msgstr ""
 
 #: main.gd
-msgid "■ Done"
-msgstr ""
-
-#: main.gd
-msgid "… cutting"
-msgstr ""
-
-#: main.gd part_menu.gd
-#, c-format
-msgid "Edit %s"
-msgstr ""
-
-#: main.gd
-msgid "■ Stop"
-msgstr ""
-
-#: main.gd
 msgid "Listening: just play.\nTap ■ Done whenever you like."
 msgstr ""
 
@@ -809,7 +831,8 @@ msgid "Heard nothing. Tap ● and play again."
 msgstr ""
 
 #: main.gd
-msgid "All 16 parts are full: hold a part and delete it."
+#, c-format
+msgid "All %d parts are full: hold a part and delete it."
 msgstr ""
 
 #: main.gd
@@ -957,11 +980,35 @@ msgid "Parts: %d to %d BPM"
 msgstr ""
 
 #: metronome.gd
+msgid "To change the tempo: ■ Stop"
+msgstr ""
+
+#: metronome.gd
+msgid "To change the tempo: ■ Done"
+msgstr ""
+
+#: metronome.gd
+msgid "Only shown until the recording ends"
+msgstr ""
+
+#: metronome.gd
+msgid "While parts play, your hits need headphones"
+msgstr ""
+
+#: metronome.gd
+msgid "To see your hits, measure the sound delay"
+msgstr ""
+
+#: metronome.gd
 msgid "… BPM"
 msgstr ""
 
 #: metronome.gd
 msgid "Auto: just play, the click joins in"
+msgstr ""
+
+#: metronome.gd
+msgid "Auto: just play, it finds the beat"
 msgstr ""
 
 #: part_menu.gd
@@ -1159,7 +1206,7 @@ msgid "No songs saved yet."
 msgstr ""
 
 #: timing_lane.gd
-msgid "Play to the click: left is early, right is late"
+msgid "Play along: left is early, right is late"
 msgstr ""
 
 #: timing_lane.gd

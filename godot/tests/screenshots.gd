@@ -25,14 +25,15 @@ func _run() -> void:
 	await _add_layer(0, _tune([392.0, 440.0, 493.9, 587.3]))
 	await _add_layer(0, _tune([98.0, 73.4, 82.4, 65.4]))
 	await _stop()
-	await _record(times(_chorus, 3.1))
+	# Give the key detector a clear cadence even when the layers obscure the verse.
+	await _record(times(strummed([G, D, G, C], BPM), 3.1))
 	await _name_part(1, "Chorus")
 	await _stop()
-	await _record(times(strummed([EM, C, G, D], BPM), 3.1))
+	await _record(times(strummed([C, G, D, G], BPM), 3.1))
 	await _name_part(2, "Bridge")
 	await _stop()
 
-	await press(app._song_button, "▶ Play song", _is("playing", 0))
+	await press(app._controls.play, "▶ Play song", _is("playing", 0))
 	check(await until(func() -> bool: return app._dial.key_of(app._loop) == 1, 40.0), "the key is G")
 	await _play_along()
 	await _shot("1-loop")
@@ -54,9 +55,9 @@ func _name_part(slot: int, name: String) -> void:
 
 func _add_layer(slot: int, sound: PackedFloat32Array) -> void:
 	var n: int = app._layers(slot)
-	await press(app._layer_button, "+ Layer", app._is_layering)
+	await press(app._controls.layer, "+ Layer", app._is_layering)
 	await play(sound)
-	await press(app._layer_button, "■ Done", func() -> bool: return app._layers(slot) == n + 1 and not app._is_layering())
+	await press(app._controls.layer, "■ Done", func() -> bool: return app._layers(slot) == n + 1 and not app._is_layering())
 
 
 ## A plucked note on every beat, a bar each.
@@ -82,10 +83,10 @@ func _shot(name: String) -> void:
 
 
 func _fretboard_shot() -> void:
-	await press(button(app, "Fretboard  ▸"), "Fretboard", func() -> bool: return app._fretboard.visible)
+	await press(app._fretboard_button, "Fretboard", func() -> bool: return app._fretboard.visible)
 	await _play_along()
 	await _shot("3-fretboard")
-	await press(button(app, "Fretboard  ▾"), "Fretboard", func() -> bool: return not app._fretboard.visible)
+	await press(app._fretboard_button, "Fretboard", func() -> bool: return not app._fretboard.visible)
 
 
 func _layers_shot() -> void:

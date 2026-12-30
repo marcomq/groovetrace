@@ -1,10 +1,10 @@
 extends RefCounted
 ## The look of the app: its colours, and the rows, buttons and labels every screen is built from.
 
-const PEDAL := Color(0.08, 0.42, 0.36)
+const PEDAL := Color(0.02, 0.33, 0.34)
 const ALARM := Color(0.85, 0.15, 0.1)
-const GOLD := Color(0.95, 0.75, 0.3)
-const CREAM := Color(0.95, 0.93, 0.85)
+const GOLD := Color(0.96, 0.76, 0.42)
+const CREAM := Color(0.988, 0.957, 0.898)
 const CONTROL_HEIGHT := 76
 ## A press this long is a hold.
 const HOLD_S := 0.6
@@ -24,6 +24,21 @@ static func column(parent: Node, separation: int) -> VBoxContainer:
 	return column
 
 
+## A list that a finger can pull up and down, also by its buttons: by themselves they keep the finger.
+static func scroll(parent: Node, min_size: Vector2) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = min_size
+	scroll.scroll_deadzone = 16 # less is still a tap
+	var let_through := func(added: Node) -> void:
+		# A list of choices opens at the first touch already.
+		if added is BaseButton and not added is OptionButton and scroll.is_ancestor_of(added):
+			added.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.tree_entered.connect(func() -> void: scroll.get_tree().node_added.connect(let_through))
+	scroll.tree_exiting.connect(func() -> void: scroll.get_tree().node_added.disconnect(let_through))
+	parent.add_child(scroll)
+	return scroll
+
+
 ## Sets off what comes next: twice the parent's separation.
 static func gap(parent: Node) -> void:
 	parent.add_child(Control.new())
@@ -40,13 +55,14 @@ static func button(parent: Node, text: String, on_press: Callable, min_size := V
 
 
 ## A big, plainly coloured button.
-static func big(parent: Node, text: String, color: Color, on_press: Callable) -> Button:
+static func big(parent: Node, text: String, color: Color, on_press := Callable()) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 110)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	paint(b, color)
-	b.pressed.connect(on_press)
+	if on_press.is_valid():
+		b.pressed.connect(on_press)
 	parent.add_child(b)
 	return b
 
@@ -63,7 +79,7 @@ static func paint(b: Button, color: Color, border := Color(0, 0, 0, 0.5), font :
 	b.add_theme_stylebox_override("disabled", box(color.darkened(0.6), 18, border, 3, 10))
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(state, font)
-	b.add_theme_color_override("font_disabled_color", Color(CREAM, 0.35))
+	b.add_theme_color_override("font_disabled_color", Color(CREAM, 0.55))
 
 
 static func box(bg: Color, radius: int, border: Color, border_w: int, pad: int, thickness := 0) -> StyleBoxFlat:

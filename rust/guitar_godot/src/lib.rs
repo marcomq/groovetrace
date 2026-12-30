@@ -205,7 +205,7 @@ impl GuitarNode {
         KNOBS.iter().find(|k| k.0 == name).map(|k| vec![k.1, k.2, k.3]).unwrap_or_default().into_iter().collect()
     }
 
-    /// [rms, spectrum (`bins` levels 0..1, 40 Hz .. 16 kHz, log-spaced), wave (`points` samples -1..1, about
+    /// [rms, spectrum (`bins` levels 0..1, 70 Hz .. 5 kHz, log-spaced), wave (`points` samples -1..1, about
     /// 10 ms)] of the microphone, then the rms of the output; all zero while stopped.
     #[func]
     fn analyze(&mut self, bins: u32, points: u32) -> PackedFloat32Array {
@@ -311,6 +311,11 @@ impl GuitarNode {
         self.send(Command::TakeSettings { settings });
     }
 
+    #[func]
+    fn max_layers(&self) -> i64 {
+        guitar_pal::LAYERS as i64
+    }
+
     /// The names offered for a part: Intro, Verse, Chorus, Bridge, Solo.
     #[func]
     fn part_names(&self) -> PackedStringArray {
@@ -394,6 +399,12 @@ impl GuitarNode {
         self.send(Command::Metronome { on });
     }
 
+    /// Whether the metronome's clicks are heard; silent, it goes on.
+    #[func]
+    fn click(&mut self, on: bool) {
+        self.send(Command::Click { on });
+    }
+
     /// Before the first part: the metronome waits until it knows the tempo of what is played, then joins in: `groove`.
     #[func]
     fn auto_metronome(&mut self, on: bool) {
@@ -433,7 +444,7 @@ impl GuitarNode {
     /// out), layering, bar, bars, beat, beat_phase, bpm, beats_per_bar, metronome, song_part (or -1), slot_bars
     /// (bars per slot, 0 = empty), slot_gain (volume per slot), slot_layers (layers heard per slot),
     /// slot_muted / slot_solo (bits per slot: 1 the loop, 2 its first layer, ...), semitones (from the recorded pitch),
-    /// strikes to the metronome so far; the last one is strike_ms after (below 0: before) its strike_beat, or the eighth
+    /// strikes to the metronome or a loop so far; the last one is strike_ms after (below 0: before) its strike_beat, or the eighth
     /// after that beat if strike_offbeat. key: pitch class of the song's major key, -1 while unsure; key_minor: how much
     /// speaks for its relative minor, 0-1.
     #[func]

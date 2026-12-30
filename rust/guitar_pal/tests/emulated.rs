@@ -450,6 +450,88 @@ fn an_imported_song_becomes_parts_that_play() {
     }
 }
 
+/// Sections may be found at the wrong place: the fine cut reaches the song around a part, after a restart and at
+/// another tempo too, and for one part after the other.
+#[test]
+fn an_imported_part_is_cut_anew_out_of_the_song_around_it() {
+    let session = Session::start(Params::default(), 3.0);
+    let dir = std::env::temp_dir().join(format!("guitar_pal_around_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("song.wav");
+    let bar = 2 * SR as usize;
+    // Every frame of the song tells its place.
+    let mark = |i: usize| 0.1 + 0.8 * i as f32 / (12 * bar) as f32;
+    let ramp: Vec<f32> = (0..12 * bar).flat_map(|i| [mark(i); 2]).collect();
+    guitar_pal::song::write_wav(&path, SR as u32, &ramp).unwrap();
+    let mut import = Import::open(&path, SR as u32, 4).unwrap();
+    import.sheet.bpm = 120.0;
+    let section = |name: &str, from: usize, bars: u32| guitar_pal::import::Part {
+        name: name.into(),
+        group: from,
+        start_s: 2.0 * from as f64,
+        end_s: 2.0 * (from + bars as usize) as f64,
+        bars,
+    };
+    import.sheet.sections = vec![section("Verse", 3, 2), section("Bridge", 5, 1)];
+    import.write_parts(&dir, "Mine").unwrap();
+
+    let send = |command, after_s| session.run(&[], &[Tap { at_s: 0.05, command }], after_s);
+    let load = |name: &str| {
+        session.guitar.load_song(&dir, name).unwrap();
+        session.run(&[], &[], 0.5);
+    };
+    let cut = |slot: usize, by: [i64; 2]| {
+        send(Command::OpenCut { slot }, 1.0);
+        let now = session.guitar.fine_cut(slot).expect("it can be cut");
+        let at = |frame: usize, by: i64| (frame as i64 + by) as usize;
+        let (start, end) = (at(now.start, by[0]), at(now.start + now.len, by[1]));
+        send(Command::CutTake { slot, start, end, take: Some(now.take_id()) }, 1.0);
+        (now.start, now.frames())
+    };
+    // Which frame of the song the part in `slot` starts at and what it holds in its last bar, as it is saved.
+    let saved = |name: &str, slot: usize| {
+        send(Command::Loop { action: LoopAction::Stop, slot: None }, 0.5);
+        std::thread::scope(|s| {
+            s.spawn(|| feed_silence(2.0));
+            session.guitar.save_song(&dir, name).unwrap();
+        });
+        let song = guitar_pal::song::read(&dir.join(name)).unwrap();
+        let l = song.loops.into_iter().find(|l| l.slot == slot).unwrap();
+        let (_, v) = guitar_pal::song::read_wav(&dir.join(name).join(&l.file)).unwrap();
+        let place = |s: f32| ((s - 0.1) / 0.8 * 12.0 * 100.0).round() / 100.0;
+        let bars = l.bars as usize;
+        (place(v[0]), place(v[2 * (bars * bar - 1)]), l.bars)
+    };
+    let b = bar as i64;
+    load("Mine");
+    let (start, frames) = cut(0, [-2 * b - b / 2, 3 * b - b / 2]);
+    assert_eq!(start, 3 * bar, "all that is before the part");
+    assert!(frames >= 12 * bar, "and all after it: {frames}");
+    assert_eq!(saved("Longer", 0), (0.5, 7.5, 7), "from bar 0.5 to 7.5");
+    cut(1, [-b, 2 * b]);
+    assert_eq!(saved("Longer", 1), (4.0, 8.0, 4));
+    // The first one again, after a restart.
+    load("Longer");
+    assert_eq!(session.guitar.loop_state().slot_bars[..2], [7, 4]);
+    let (start, _) = cut(0, [2 * b, 4 * b]);
+    assert_eq!(start, bar / 2);
+    assert_eq!(saved("Longer", 0), (2.5, 11.5, 9), "over the song it was loaded from");
+    let files = std::fs::read_dir(dir.join("Longer")).unwrap().count();
+    assert_eq!(files, 4, "two parts, song.json and the song once");
+
+    // At another tempo it is cut at the same bars.
+    let slow = send(Command::Retime { bpm: 96.0, semitones: 0 }, 4.0);
+    assert!(slow.events.iter().any(|(_, e)| *e == LoopStatus::Retimed { bpm: 96.0 }), "{:?}", slow.events);
+    let slow_bar = b * 5 / 4;
+    let (start, _) = cut(1, [-slow_bar, 0]);
+    assert_eq!(start as i64, 4 * slow_bar);
+    send(Command::Loop { action: LoopAction::Stop, slot: None }, 0.5);
+    send(Command::Retime { bpm: 120.0, semitones: 0 }, 4.0);
+    assert_eq!(saved("Back", 1), (3.0, 8.0, 5));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The commands of a whole song wait for the audio at once, and songs from when there were 8 slots still open.
 #[test]
 fn a_full_song_and_one_of_eight_names_open() {

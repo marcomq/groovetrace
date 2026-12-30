@@ -201,6 +201,10 @@ msgid "Drag in the upper picture for the rough place, in the lower one for the e
 msgstr "Ziehe oben für die grobe Stelle, unten für die genaue."
 
 #: fine_cut.gd
+msgid "The end moves by whole bars, so that the loop fits the other parts."
+msgstr "Das Ende springt in ganzen Takten, damit der Loop zu den anderen Teilen passt."
+
+#: fine_cut.gd
 msgid "The take is gone."
 msgstr "Die Aufnahme ist nicht mehr da."
 
@@ -221,16 +225,24 @@ msgid "Key: auto"
 msgstr "Tonart: auto"
 
 #: fretboard.gd
-msgid "Guitar or bass"
-msgstr "Gitarre oder Bass"
+msgid "Guitar"
+msgstr "Gitarre"
 
 #: fretboard.gd
 msgid "Bass"
 msgstr "Bass"
 
 #: fretboard.gd
-msgid "Guitar"
-msgstr "Gitarre"
+msgid "5-string bass"
+msgstr "5-Saiter-Bass"
+
+#: fretboard.gd
+msgid "Ukulele"
+msgstr "Ukulele"
+
+#: fretboard.gd
+msgid "Instrument"
+msgstr "Instrument"
 
 #: fretboard.gd
 #, c-format
@@ -548,10 +560,20 @@ msgstr "nicht gemessen"
 msgid "%d ms, changed since"
 msgstr "%d ms, seitdem geändert"
 
-#: main.gd
+#: effects.gd main.gd
 #, c-format
 msgid "%d ms"
 msgstr "%d ms"
+
+#: effects.gd
+#, c-format
+msgid "%.1f s"
+msgstr "%.1f s"
+
+#: effects.gd
+#, c-format
+msgid "%+d dB"
+msgstr "%+d dB"
 
 #: main.gd settings_menu.gd
 #, c-format
@@ -611,67 +633,59 @@ msgstr "Metronom"
 msgid "Settings"
 msgstr "Einstellungen"
 
-#: main.gd
+#: effects.gd main.gd
 msgid "Effects"
 msgstr "Effekte"
+
+#: main.gd
+msgid "Hall and echo on or off"
+msgstr "Hall und Echo an oder aus"
+
+#: main.gd
+msgid "Click on or off"
+msgstr "Klick an oder aus"
 
 #: main.gd
 msgid "Fretboard"
 msgstr "Griffbrett"
 
 #: main.gd
-msgid "Effects  ▾"
-msgstr "Effekte  ▾"
-
-#: main.gd
-msgid "Effects  ▸"
-msgstr "Effekte  ▸"
-
-#: main.gd
-msgid "Fretboard  ▾"
-msgstr "Griffbrett  ▾"
-
-#: main.gd
-msgid "Fretboard  ▸"
-msgstr "Griffbrett  ▸"
-
-#: main.gd
-msgid "No room for the fretboard: close the metronome or the effects."
-msgstr "Kein Platz für das Griffbrett: Schließe das Metronom oder die Effekte."
+msgid "No room for the fretboard: close the metronome."
+msgstr "Kein Platz für das Griffbrett: Schließe das Metronom."
 
 #: main.gd
 msgid "Tap ● and just play."
 msgstr "Tippe auf ● und spiel einfach."
 
-#: main.gd
+#: looper_panel.gd
 msgid "Edit"
 msgstr "Ändern"
 
-#: main.gd part_menu.gd
+#: looper_panel.gd part_menu.gd
 msgid "↻ Retake"
-msgstr "↻ Neu"
+msgstr "↻ Ersetzen"
 
-#: main.gd part_menu.gd
+#: looper_panel.gd part_menu.gd
 msgid "✕ Delete"
 msgstr "✕ Löschen"
 
-#: main.gd
+#: looper_panel.gd
 msgid "↶ Undo"
-msgstr "↶ Zurück"
+msgstr "↶ Rückgängig"
 
-#: main.gd
+#: looper_panel.gd
 msgid "Redo"
 msgstr "Wiederholen"
 
-#: main.gd
+#: looper_panel.gd
 msgid "● Record"
 msgstr "● Aufnehmen"
 
-#: main.gd
+#: looper_panel.gd
 msgid "+ Layer"
 msgstr "+ Layer"
 
-#: main.gd
+#: looper_panel.gd
 msgid "▶ Play song"
 msgstr "▶ Abspielen"
 
@@ -765,20 +779,20 @@ msgstr "Beende zuerst den Layer: Tippe auf ■ Fertig."
 msgid "The parts can play from %d to %d BPM"
 msgstr "Die Teile können mit %d bis %d BPM spielen"
 
-#: main.gd
+#: looper_panel.gd
 msgid "■ Done"
 msgstr "■ Fertig"
 
-#: main.gd
+#: looper_panel.gd
 msgid "… cutting"
 msgstr "… schneide"
 
-#: main.gd part_menu.gd
+#: looper_panel.gd part_menu.gd
 #, c-format
 msgid "Edit %s"
 msgstr "%s ändern"
 
-#: main.gd
+#: looper_panel.gd
 msgid "■ Stop"
 msgstr "■ Stopp"
 
@@ -810,8 +824,9 @@ msgid "Heard nothing. Tap ● and play again."
 msgstr "Nichts gehört. Tippe auf ● und spiel noch einmal."
 
 #: main.gd
-msgid "All 16 parts are full: hold a part and delete it."
-msgstr "Alle 16 Teile sind belegt: Halte einen Teil gedrückt und lösche ihn."
+#, c-format
+msgid "All %d parts are full: hold a part and delete it."
+msgstr "Alle %d Teile sind belegt: Halte einen Teil gedrückt und lösche ihn."
 
 #: main.gd
 msgid "Busy right now: please tap again."
@@ -832,7 +847,7 @@ msgstr "Schneide auf %s …"
 
 #: main.gd
 msgid "Playing. Tap ■ to stop."
-msgstr "Läuft. ■ stoppt."
+msgstr "Wiedergabe läuft."
 
 #: main.gd
 #, c-format
@@ -964,6 +979,30 @@ msgstr "… BPM"
 #: metronome.gd
 msgid "Auto: just play, the click joins in"
 msgstr "Auto: Spiel einfach, der Klick steigt ein"
+
+#: metronome.gd
+msgid "Auto: just play, it finds the beat"
+msgstr "Auto: Spiel einfach, es findet den Takt"
+
+#: metronome.gd
+msgid "Only shown until the recording ends"
+msgstr "Nur Anzeige bis zum Ende der Aufnahme"
+
+#: metronome.gd
+msgid "While parts play, your hits need headphones"
+msgstr "Treffer bei laufenden Parts: nur mit Kopfhörer"
+
+#: metronome.gd
+msgid "To see your hits, measure the sound delay"
+msgstr "Für Treffer erst die Verzögerung messen"
+
+#: metronome.gd
+msgid "To change the tempo: ■ Stop"
+msgstr "Tempo ändern: ■ Stopp"
+
+#: metronome.gd
+msgid "To change the tempo: ■ Done"
+msgstr "Tempo ändern: ■ Fertig"
 
 #: part_menu.gd
 msgid "Part"
@@ -1160,8 +1199,8 @@ msgid "No songs saved yet."
 msgstr "Noch keine Songs gespeichert."
 
 #: timing_lane.gd
-msgid "Play to the click: left is early, right is late"
-msgstr "Spiel zum Klick: links zu früh, rechts zu spät"
+msgid "Play along: left is early, right is late"
+msgstr "Spiel mit: links zu früh, rechts zu spät"
 
 #: timing_lane.gd
 msgid "Slowing down against the click"

@@ -1,16 +1,45 @@
 //! Makes a part longer or shorter at the same pitch (WSOLA): overlapping pieces of the audio are laid closer or
 //! further apart, each taken from where it best continues the one before.
 
+/// By how much `fit` may change the speed: further away attacks land beside their place, and `replay` does better.
+pub const MOST: f64 = 0.08;
+
+/// How much of the source after the cut to keep for overlap and the loop seam.
+pub fn tail(seam: usize) -> usize {
+    2 * seam + REACH
+}
+
+/// Up to 2% change in playback speed, use tape speed. Compare integer frame counts so both
+/// directions include their exact boundary, even when the ratio is not exactly representable.
+fn tape_speed(from: usize, to: usize) -> bool {
+    from.abs_diff(to) <= to / 50
+}
+
+/// Fit an imported section to its bars. Unlike a loop replay the source continues past the cut.
+pub fn fit(stereo: &[f32], from: usize, to: usize, seam: usize) -> Vec<f32> {
+    if !tape_speed(from, to) {
+        return stretch(stereo, from, to, to + seam);
+    }
+    let samples = 2 * (to + seam);
+    let mut out = if from == to {
+        stereo[..samples.min(stereo.len())].to_vec()
+    } else {
+        super::linear(stereo, from as u32, to as u32)
+    };
+    out.resize(samples, 0.0);
+    out
+}
+
 /// Frames of a piece, half of which overlaps the next: about 85 ms.
 const PIECE: usize = 4096;
 const HOP: usize = PIECE / 2;
 /// How far from its place a piece may be taken: a period of the low E string.
-pub(super) const REACH: usize = 600;
+const REACH: usize = 600;
 /// Pieces are compared at every 4th frame and place.
 const STEP: usize = 4;
 
 /// `length` frames of `stereo`, of which `from` frames are played in the time of `to`.
-pub(super) fn stretch(stereo: &[f32], from: usize, to: usize, length: usize) -> Vec<f32> {
+fn stretch(stereo: &[f32], from: usize, to: usize, length: usize) -> Vec<f32> {
     let frames = stereo.len() / 2;
     let mut out = vec![0.0; 2 * length];
     let mut at = 0;
@@ -55,11 +84,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tape_speed_includes_exactly_two_percent() {
+        for from in [980, 1000, 1020] {
+            assert!(tape_speed(from, 1000));
+        }
+        for from in [979, 1021] {
+            assert!(!tape_speed(from, 1000));
+        }
+    }
+
+    #[test]
+    fn unchanged_sections_keep_the_following_audio_and_pad_only_a_missing_tail() {
+        let stereo = [0.1, -0.1, 0.2, -0.2, 0.3, -0.3];
+        assert_eq!(fit(&stereo, 1, 1, 1), stereo[..4]);
+        assert_eq!(fit(&stereo, 2, 2, 2), [0.1, -0.1, 0.2, -0.2, 0.3, -0.3, 0.0, 0.0]);
+    }
+
+    #[test]
     fn a_part_gets_longer_or_shorter_at_the_same_pitch_and_level() {
         let tone = |i: usize| 0.5 * (TAU * 110.0 * i as f32 / 48_000.0).sin();
         let stereo: Vec<f32> = (0..110_000).flat_map(|i| [tone(i), 0.5 * tone(i)]).collect();
         for to in [93_000, 100_000, 107_000] {
-            let out = stretch(&stereo, 100_000, to, to);
+            let out = fit(&stereo, 100_000, to, 0);
             let left: Vec<f32> = out.iter().copied().step_by(2).collect();
             let periods = left.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f32;
             let hertz = periods * 48_000.0 / to as f32;
@@ -74,7 +120,7 @@ mod tests {
     fn opposite_channels_keep_their_level() {
         let tone = |i: usize| 0.5 * (TAU * 110.0 * i as f32 / 48_000.0).sin();
         let stereo: Vec<f32> = (0..110_000).flat_map(|i| [tone(i), -tone(i)]).collect();
-        let out = stretch(&stereo, 100_000, 105_000, 105_000);
+        let out = fit(&stereo, 100_000, 105_000, 0);
         let left: Vec<f32> = out.iter().copied().step_by(2).collect();
         // Little more than a period, to see the level between the middles of the pieces too.
         let mut peaks = left.as_chunks::<500>().0.iter().map(|c| c.iter().copied().fold(0.0, f32::max));

@@ -7,15 +7,17 @@ const STEP_S := 0.01
 ## Half of what the close view shows.
 const CLOSE_S := 0.3
 const LINE := Color(0.35, 0.85, 0.7)
-const STRIKE := Color(0.95, 0.75, 0.3, 0.55)
+const STRIKE := Color(0.96, 0.76, 0.42, 0.55)
 var _guitar: Node
 var _slot := -1
 ## The take shown here: after a retake there is another one in the slot.
 var _take_id := 0
 var _frames := 0
 var _rate := 48000.0
-## The length is whole bars of the other parts: the end follows the start.
+## The length is whole bars of the other parts: the end follows the start, and by itself moves bar by bar.
 var _whole_bars := false
+## Frames of a bar as the loop is cut now.
+var _bar := 0
 var _start := 0
 var _end := 0
 ## Whether the end is being moved, not the start.
@@ -26,6 +28,8 @@ var _take := Control.new()
 var _close := Control.new()
 var _start_button: Button
 var _end_button: Button
+var _earlier: Button
+var _later: Button
 var _snap: CheckButton
 var _wave := PackedFloat32Array()
 
@@ -51,12 +55,11 @@ func setup(guitar: Node, slot: int, name: String, cut: Dictionary) -> void:
 	for b in [_start_button, _end_button]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
-	_end_button.disabled = _whole_bars
 	_view(box, _close, 170, _draw_close, _drag_close)
 	var steps := Ui.row(box)
-	var earlier := Ui.button(steps, "− 10 ms", func() -> void: _move_to(_edge() - int(STEP_S * _rate)))
-	var later := Ui.button(steps, "+ 10 ms", func() -> void: _move_to(_edge() + int(STEP_S * _rate)))
-	for b in [earlier, later]:
+	_earlier = Ui.button(steps, "", func() -> void: _move_to(_edge() - _step()))
+	_later = Ui.button(steps, "", func() -> void: _move_to(_edge() + _step()))
+	for b in [_earlier, _later]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_snap = CheckButton.new()
 	_snap.text = "Snap to strikes"
@@ -65,6 +68,8 @@ func setup(guitar: Node, slot: int, name: String, cut: Dictionary) -> void:
 	box.add_child(_snap)
 	Ui.big(box, "▶ Play seam", Ui.PEDAL.darkened(0.35), func() -> void: _guitar.play_seam(_slot, _start, _end))
 	Ui.dialog_label(box, "Drag in the upper picture for the rough place, in the lower one for the exact one.", 20)
+	if _whole_bars:
+		Ui.dialog_label(box, "The end moves by whole bars, so that the loop fits the other parts.", 20)
 	confirmed.connect(func() -> void:
 		_guitar.backing_stop()
 		_guitar.cut_take(_slot, _start, _end, _take_id)
@@ -105,10 +110,24 @@ func _edge() -> int:
 	return _end if _at_end else _start
 
 
+func _by_bars() -> bool:
+	return _at_end and _whole_bars
+
+
+## What − and + move the chosen edge by.
+func _step() -> int:
+	return _bar if _by_bars() else int(STEP_S * _rate)
+
+
 ## Moves the chosen edge to `at`, if a loop can be cut like that.
 func _move_to(at: int) -> void:
-	var start := _start if _at_end else at
-	var end := at if _at_end else _end + (at - _start if _whole_bars else 0)
+	if _at_end:
+		_cut(_start, at)
+	else:
+		_cut(at, _end + (at - _start if _whole_bars else 0))
+
+
+func _cut(start: int, end: int) -> void:
 	if start < 0:
 		return
 	var cut: Dictionary = _guitar.fine_cut_plan(_slot, start, end)
@@ -121,11 +140,15 @@ func _move_to(at: int) -> void:
 func _show() -> void:
 	_start_button.set_pressed_no_signal(not _at_end)
 	_end_button.set_pressed_no_signal(_at_end)
+	var step := tr_n("%d bar", "%d bars", 1) % 1 if _by_bars() else "10 ms"
+	_earlier.text = "− " + step
+	_later.text = "+ " + step
 	var cut: Dictionary = _guitar.fine_cut_plan(_slot, _start, _end)
 	get_ok_button().disabled = cut.is_empty()
 	if cut.is_empty():
 		_status.text = "The take is gone."
 	else:
+		_bar = (_end - _start) / cut.bars
 		var bars := tr_n("%d bar", "%d bars", cut.bars) % cut.bars
 		_status.text = tr("%.2f s to %.2f s: %s, %.1f BPM") % [_start / _rate, _end / _rate, bars, cut.bpm]
 	_take.queue_redraw()
@@ -136,7 +159,7 @@ func _show() -> void:
 
 func _drag_take(x: float, moved: float) -> void:
 	var at := clampi(int(x / _take.size.x * _frames), 0, _frames)
-	if moved == 0.0 and not _whole_bars:
+	if moved == 0.0:
 		_at_end = absi(at - _end) < absi(at - _start)
 	_move_to(_snapped(at) if _snap.button_pressed else at)
 
@@ -167,10 +190,15 @@ func _draw_take() -> void:
 
 # --- Around the chosen edge -------------------------------------------------------------------------------
 
-## The sound is pulled along under the line in the middle.
+## The sound is pulled along under the line in the middle, with the whole loop where the end can't move alone.
 func _drag_close(_x: float, moved: float) -> void:
-	if moved != 0.0:
-		_move_to(_edge() - roundi(moved * 2.0 * CLOSE_S * _rate / _close.size.x))
+	if moved == 0.0:
+		return
+	var by := -roundi(moved * 2.0 * CLOSE_S * _rate / _close.size.x)
+	if _by_bars():
+		_cut(_start + by, _end + by)
+	else:
+		_move_to(_edge() + by)
 
 
 func _draw_close() -> void:

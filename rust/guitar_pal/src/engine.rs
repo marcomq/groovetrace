@@ -2,11 +2,13 @@
 //! starts the listening thread, the looper's reporter and the headphones watcher; dropping it stops all of it, the
 //! audio first.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
+use cpal_duplex::Headphones;
 use dsp::Params;
 use dsp::backing::BackingCommand;
 use dsp::clock::BarClock;
@@ -18,12 +20,11 @@ use crate::backing_control::BackingControl;
 use crate::control::{Command, Control};
 use crate::export::{Export, LoopCopy, Recording};
 use crate::fine_cut::FineCut;
-use crate::headphones::Headphones;
 use crate::latency_control::LatencyControl;
 use crate::loop_control::{LoopAction, LoopControl, LoopStatus, Reporter, TrimRange, filled_up};
 use crate::mic_analysis::MicAnalysis;
 use crate::music::Music;
-use crate::originals::Original;
+use crate::originals::{Original, Tape};
 use crate::record_trigger::{Job, RecordTrigger};
 use crate::song::{self, SavedLayer, SavedLoop, SavedOriginal, Song};
 use crate::song_key::{SongKey, heard};
@@ -99,7 +100,20 @@ impl Guitar {
             .attach(audio.sample_rate as f32, audio.loop_state.clone());
         let reporter = Reporter::start(loop_reports, control.loop_publisher());
         let record_trigger = RecordTrigger::start(loop_control.clone(), control.loop_publisher(), temp_dir);
-        let headphones = (!emulated).then(|| Headphones::watch(control.command_publisher()));
+        let headphones = if emulated {
+            None
+        } else {
+            let commands = control.command_publisher();
+            Headphones::watch(move |connected| {
+                let sent = commands.blocking_send(Command::Headphones { connected }.to_message());
+                if let Err(e) = &sent {
+                    eprintln!("guitar_pal: headphones: {e}");
+                }
+                sent.is_ok()
+            })
+            .inspect_err(|e| eprintln!("guitar_pal: headphones watcher: {e}"))
+            .ok()
+        };
         let mic_analysis = MicAnalysis::start(audio.sample_rate, listening);
         let rate = audio.sample_rate as f32;
         Ok(Self {
@@ -225,6 +239,7 @@ impl Guitar {
         let names = self.slot_names();
         let bar = |bpm| BarClock::new(self.audio.sample_rate as f32, bpm, st.beats_per_bar).samples_per_bar();
         let (mut audio, mut loops, mut originals) = (Vec::new(), Vec::new(), Vec::new());
+        let mut tapes: Vec<(String, Arc<Tape>)> = Vec::new();
         for slot in full {
             let copy = Self::export(&self.loop_control, slot, false)?;
             let now = state.snapshot();
@@ -239,12 +254,21 @@ impl Guitar {
             let mut saved = Vec::new();
             for (track, file) in std::iter::once(&file).chain(layers.iter().map(|l| &l.file)).enumerate() {
                 let original = self.loop_control().original(copy.numbers[track]);
-                let Some(o) = original.filter(|o| (o.bpm, o.semitones) != (st.bpm, st.semitones)) else { continue };
+                let needed = |o: &Original| o.in_song().is_some() || (o.bpm, o.semitones) != (st.bpm, st.semitones);
+                let Some(o) = original.filter(needed) else { continue };
                 let trimmed = if track == 0 { copy.from / bar(st.bpm) * bar(o.bpm) } else { 0 };
+                if let Some((start, file)) = o.in_song() {
+                    let start = Some(start + trimmed as usize);
+                    saved.push(SavedOriginal { track, file: file.into(), bpm: o.bpm, semitones: o.semitones, start });
+                    if tapes.iter().all(|(name, _)| name != file) {
+                        tapes.push((file.into(), o.tape().clone()));
+                    }
+                    continue;
+                }
                 let (file, (bpm, semitones)) = (song::original_file_name(file), (o.bpm, o.semitones));
                 let frames = st.slot_bars[slot] as u64 * bar(bpm);
                 originals.push((file.clone(), o.cut(trimmed as usize, usize::MAX, bpm), frames as usize));
-                saved.push(SavedOriginal { track, file, bpm, semitones });
+                saved.push(SavedOriginal { track, file, bpm, semitones, start: None });
             }
             loops.push(SavedLoop {
                 slot,
@@ -272,7 +296,7 @@ impl Guitar {
             (l.slot, heard(tracks.iter().copied(), st.slot_muted[l.slot], samples))
         };
         self.song_key.listen(song.loops.iter().zip(&pcm).map(part).collect());
-        song::write_all(&folder, &song, &pcm, &originals)
+        song::write_all(&folder, &song, &pcm, &originals, &tapes)
     }
 
     /// The slots the song `name` in `dir` has loops for.
@@ -305,6 +329,7 @@ impl Guitar {
             let (from, pcm) = song::read_wav(&folder.join(file))?;
             Ok::<_, Error>(if from == rate { pcm } else { song::resample(&pcm, from, rate) })
         };
+        let mut tapes: HashMap<&str, Arc<Tape>> = HashMap::new();
         for l in &song.loops {
             let samples = 2 * l.bars as usize * bar;
             let mut pcm = read(&l.file)?;
@@ -319,6 +344,19 @@ impl Guitar {
             parts.push((l.slot, heard(tracks, l.muted_tracks().into(), samples)));
             let mut originals = Vec::new();
             for o in l.originals.iter().filter(|o| o.track <= layers.len()) {
+                if let Some(start) = o.start {
+                    if !tapes.contains_key(&*o.file) {
+                        match Tape::open_song(&folder.join(&o.file), rate) {
+                            Ok(tape) => drop(tapes.insert(&o.file, Arc::new(tape))),
+                            Err(e) => eprintln!("guitar_pal: {name}: the imported song is lost: {e}"),
+                        }
+                    }
+                    if let Some(tape) = tapes.get(&*o.file) {
+                        let start = (start as u64 * rate as u64 / song.rate.max(1) as u64) as usize;
+                        originals.push((o.track, Original::of_song(tape.clone(), start, o.bpm, o.semitones)));
+                    }
+                    continue;
+                }
                 let bar = BarClock::new(rate as f32, o.bpm, song.beats_per_bar).samples_per_bar() as usize;
                 match read(&o.file) {
                     Ok(mut pcm) if (0.5..=2.0).contains(&(song.bpm / o.bpm)) => {

@@ -31,9 +31,7 @@ func setup(settings: Dictionary) -> void:
 	_settings = settings
 	title = "Settings"
 	ok_button_text = "Done"
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(600, 900)
-	add_child(scroll)
+	var scroll := Ui.scroll(self, Vector2(600, 900))
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 14)

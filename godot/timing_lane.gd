@@ -14,7 +14,7 @@ const FAR := Color(1.0, 0.35, 0.1)
 ## The edges of the lane.
 const WIDE_MS := 100.0
 ## The verdict stands in the uppermost part, the marks rise below it.
-const HEIGHT := 64.0
+const HEIGHT := 83.0
 const TEXT_HEIGHT := 28.0
 const TEXT_SIZE := 18
 ## A strike this far from any eighth, in beats, was not meant for one.
@@ -33,7 +33,7 @@ const ON_BEAT_MS := 10.0
 const BARS := 4.0
 ## After a pause this long the player's place is found anew.
 const PAUSE_S := 6.0
-const WAITING := "Play to the click: left is early, right is late"
+const WAITING := "Play along: left is early, right is late"
 ## Of the last strikes, in ms: on the beats, and on the eighths between them.
 var _on: Array[float] = []
 var _off: Array[float] = []

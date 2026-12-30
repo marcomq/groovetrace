@@ -21,6 +21,7 @@ class FakeGuitar extends Node:
 	var calls := []
 	var problem := ""
 
+	func max_layers() -> int: return 8
 	func part_names() -> PackedStringArray: return ["Intro", "Verse", "Chorus", "Bridge", "Solo"]
 	func import_parts_problem() -> String: return problem
 	func import_sections(_sections: Array) -> void: pass
@@ -176,6 +177,10 @@ func _import_dialog() -> void:
 	await _press(dialog, open, "As parts", dialog.as_parts, ["Tune"])
 	await _press(dialog, open, "As one song", dialog.one_song, ["Tune"])
 	await _press(dialog, open, "Cancel", dialog.given_up, [])
+	var long := SONG.duplicate(true)
+	for k in 12:
+		long.sections.append(SECTION.duplicate())
+	await _scrolls("Import", dialog, func() -> void: dialog.open("Tune", long))
 	open.call()
 	dialog._join(0)
 	var names: Array = dialog._song.sections.map(func(s: Dictionary) -> String: return s.name)
@@ -273,6 +278,11 @@ func _song_menu() -> void:
 	await _fits("Arrange", menu, open)
 	await _press(menu, open, "+ Part 3", menu.changed, [])
 	_check(song.entries().back() == [3, 1], "+ Part 3 puts it at the end of the song")
+	for k in 20:
+		song.arranged.append([k % 16, 1])
+	var before := str(song.entries())
+	await _scrolls("Arrange", menu, open)
+	_check(str(song.entries()) == before, "scrolling leaves the order as it is")
 	menu.free()
 
 
@@ -281,6 +291,8 @@ func _songs_menu() -> void:
 	root.add_child(menu)
 	var open := func() -> void: menu.open("Mine", false, ["Old"])
 	await _fits("Library", menu, open)
+	await _scrolls("Library", menu, func() -> void:
+		menu.open("Mine", false, range(12).map(func(k: int) -> String: return "Song %d" % k)))
 	await _press(menu, open, "Save", menu.save_requested, ["Mine"])
 	await _press(menu, open, "Old", menu.open_requested, ["Old"])
 	await _press(menu, open, "✕", menu.delete_requested, ["Old"])
@@ -304,6 +316,7 @@ func _other_dialogs() -> void:
 	await _fits("Settings", settings, settings.open)
 	settings._fold.pressed.emit()
 	await _fits("Settings, advanced", settings, settings.open)
+	await _scrolls("Settings", settings, settings.open)
 	await _press(settings, settings.open, "Delete all parts", settings.delete_all, [])
 	await _press(settings, settings.open, "Measure …", settings.measure_delay, [])
 	await _press(settings, settings.open, "Restore defaults", settings.restore_defaults, [])
@@ -324,6 +337,7 @@ func _other_dialogs() -> void:
 	licenses.setup()
 	root.add_child(licenses)
 	await _fits("Licenses", licenses, licenses.open)
+	await _scrolls("Licenses", licenses, licenses.open)
 	var godot: Node = licenses._list.get_child(0)
 	_button(godot, "Godot Engine").pressed.emit()
 	_check(godot.get_child(1).text == Engine.get_license_text(), "a tap unfolds the license")
@@ -391,14 +405,14 @@ func _other_dialogs() -> void:
 	_guitar.calls.clear()
 	metronome.on_groove(96.2, 3, true)
 	metronome.refresh({"slot_bars": [0], "running": false, "bpm": 96.2, "click_bpm": 96.2, "beats_per_bar": 3, "strikes": 0},
-		{"beats_per_bar": 3, "bpm": 96.2}, false, false, false, 0.1)
+		{"beats_per_bar": 3, "bpm": 96.2, "click": true}, false, false, false, false, 0.1)
 	_check(_guitar.calls == [["metronome", false]], "a click that joins in too late is turned off: %s" % [_guitar.calls])
 	metronome.show()
 	var loop := {"slot_bars": [4], "running": false, "bpm": 120.0, "click_bpm": 120.0, "beats_per_bar": 4, "strikes": 0}
 	for wanted in [[250, true, "Parts: 60 to 240 BPM"], [240, false, "Play the parts at 240 BPM"]]:
-		metronome.refresh(loop, {"beats_per_bar": 4, "bpm": 120.0}, true, false, false, 0.1)
+		metronome.refresh(loop, {"beats_per_bar": 4, "bpm": 120.0, "click": true}, true, false, false, false, 0.1)
 		metronome._tempo.value = wanted[0]
-		metronome.refresh(loop, {"beats_per_bar": 4, "bpm": 120.0}, true, false, false, 0.1)
+		metronome.refresh(loop, {"beats_per_bar": 4, "bpm": 120.0, "click": true}, true, false, false, false, 0.1)
 		_check(metronome._tempo.value == wanted[0], "the click goes to %d BPM" % wanted[0])
 		_check(metronome._take_along.disabled == wanted[1] and metronome._take_along.text == wanted[2],
 			"at %d BPM: %s" % [wanted[0], metronome._take_along.text])
@@ -439,9 +453,21 @@ func _fine_cut() -> void:
 	_check(_guitar.calls == [["seam", 2, fine._start, 9450], ["cut", 2, fine._start, 9450, 7]], "%s" % [_guitar.calls])
 
 	fine = cut.call(false)
+	var whole := fine
+	await _fits("Fine cut in whole bars", fine, func() -> void: whole.popup_centered_clamped(Vector2i(680, 900), 0.95))
+	fine.popup_centered_clamped(Vector2i(680, 900), 0.95)
+	await process_frame
 	fine._move_to(2510)
 	_check([fine._start, fine._end] == [2510, 10510], "whole bars: the end comes along: %s %s" % [fine._start, fine._end])
-	_check(_button(fine, "End").disabled, "nor is the end moved alone")
+	_button(fine, "End").pressed.emit()
+	_button(fine, "− 1 bar").pressed.emit()
+	_check([fine._start, fine._end] == [2510, 8510], "the end moves by a bar: %s %s" % [fine._start, fine._end])
+	fine._drag_take(fine._take.size.x * 10400 / 20000.0, 1.0)
+	_check([fine._start, fine._end] == [2510, 10510], "dragged, it takes the nearest bar: %s %s" % [fine._start, fine._end])
+	fine._drag_close(0.0, 0.1 * fine._close.size.x)
+	_check([fine._start, fine._end] == [2450, 10450], "pulled closely, the loop comes along: %s %s" % [fine._start, fine._end])
+	fine._drag_close(0.0, -0.1 * fine._close.size.x)
+	_button(fine, "Start").pressed.emit()
 	fine._move_to(-5)
 	_check(fine._start == 2510, "nothing before the take: %s" % fine._start)
 	var ok: Button = fine.get_ok_button()
@@ -454,6 +480,7 @@ func _fine_cut() -> void:
 	fine._show()
 	_check(not ok.disabled, "a cut that can be played can be applied")
 	fine.canceled.emit()
+	await process_frame
 
 	fine = cut.call(true)
 	fine.popup_centered_clamped(Vector2i(680, 900), 0.95)
@@ -466,6 +493,7 @@ func _fine_cut() -> void:
 		var points := int(fine._close.size.x * (at[2] - at[1]) / 600.0)
 		_check(_guitar.waved == [at[1], at[2], points], "the sound around %d keeps its scale: %s" % [at[0], _guitar.waved])
 	fine.canceled.emit()
+	await process_frame
 
 
 ## Strikes as players play them, at 120 BPM.
@@ -485,7 +513,7 @@ func _timing_lane() -> void:
 		[scatter.map(func(ms: int) -> int: return ms * 5), "Uneven, "],
 		[range(12).map(func(i: int) -> int: return scatter[i] + 6 * i), "Slowing down"],
 		[range(12).map(func(i: int) -> int: return scatter[i] - 6 * i), "Speeding up"],
-		[[0, 0, 0], "Play to the click"],
+		[[0, 0, 0], "Play along"],
 	]:
 		var lane: Control = played.call(case[0])
 		_check(lane.verdict().begins_with(case[1].get_slice("#", 0)), "%s: %s" % [case[1], lane.verdict()])
@@ -632,18 +660,56 @@ func _looper_buttons() -> void:
 		_check(_guitar.calls == [expected[text]], "%s asks for %s: %s" % [text, expected[text], _guitar.calls])
 	for text in ["↻ Retake", "✕ Delete", "↶ Undo", "↷"]:
 		_check(_button(pedal, text).global_position.y == top, "%s is in one row with Edit" % text)
+	var positions := [main._controls.record.position.x, main._controls.layer.position.x, main._controls.play.position.x]
+	main._loop.slot_layers = PackedInt32Array([0, _guitar.max_layers()])
+	main._show_buttons()
+	_check(main._controls.layer.disabled, "a full part takes no more layers")
+	main._loop.erase("slot_layers")
+	main._show_buttons()
 	main._choices.show()
 	_button(pedal, "+ Layer").pressed.emit()
 	main._show_buttons()
 	_check(main._choices.visible, "the cuts stay while no layer is recorded")
 	main._loop = {"playing": 1, "layering": true, "slot_bars": PackedInt32Array([4, 8])}
 	main._show_buttons()
-	_check(_button(pedal, "■ Done") == main._layer_button and main._rec.disabled, "a layer is ended before anything else")
+	_check(_button(pedal, "■ Done") == main._controls.layer and main._controls.record.disabled, "a layer is ended before anything else")
 	_check(not main._choices.visible, "no other cut while a layer is recorded")
 	main._loop = {"playing": -1, "fading": true}
 	main._show_buttons()
+	await process_frame
+	await process_frame
+	_check(main._controls.layer.visible and main._controls.layer.disabled, "the middle pedal keeps its place")
+	_check(positions == [main._controls.record.position.x, main._controls.layer.position.x, main._controls.play.position.x],
+		"transport positions stay fixed")
 	_check(_button(pedal, "■ Stop") != null, "a part fading out can be stopped")
-	_check(_button(pedal, "✕ Delete") == null, "a part fading out is not there to delete")
+	_check(main._controls.delete_part.disabled, "a part fading out is not there to delete")
+	main._on_loop_event("queued", 1, 0, "")
+	main._on_loop_event("playing", 1, 0, "")
+	_check(main._msg.text == "Playing. Tap ■ to stop.", "the queued hint clears on playback")
+	main._message("Saved")
+	main._on_loop_event("playing", 0, 0, "")
+	_check(main._msg.text == "Saved", "playback leaves unrelated messages alone")
+	main._loop = {"playing": -1}
+	main._show_buttons()
+	for locale: String in ["en"] + Array(TranslationServer.get_loaded_locales()):
+		TranslationServer.set_locale(locale)
+		await process_frame
+		await process_frame
+		for b: Button in [main._controls.record, main._controls.layer, main._controls.play]:
+			var font := b.get_theme_font("font")
+			var fs := b.get_theme_font_size("font_size")
+			var width := font.get_string_size(b.tr(b.text), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var padding := b.get_theme_stylebox("normal").get_minimum_size().x
+			_check(width + padding <= b.size.x, "%s: %s fits its pedal" % [locale, b.tr(b.text)])
+	TranslationServer.set_locale("en")
+	var queued := {"slot_bars": PackedInt32Array([1, 16]), "queued": 1}
+	main._parts.refresh(queued, ["Verse", "Chorus"], 0.0)
+	var next: Button = main._parts._part_buttons[1]
+	var bright := next.get_theme_stylebox("normal") as StyleBoxFlat
+	_check(next.text.begins_with("▶"), "the queued part is marked even without colour")
+	main._parts.refresh(queued, ["Verse", "Chorus"], 0.75)
+	var dim := next.get_theme_stylebox("normal") as StyleBoxFlat
+	_check(bright.bg_color == dim.bg_color and bright.border_color != dim.border_color, "only the border blinks")
 	main._parts.refresh({"slot_bars": PackedInt32Array([1, 16])}, ["Verse", "A part with quite a long name"], 0.0)
 	_check(main._parts._part_buttons[0].text == "Verse\n1 bar", "a part shows its length: %s" % main._parts._part_buttons[0].text)
 	var full := PackedInt32Array()
@@ -658,6 +724,10 @@ func _looper_buttons() -> void:
 	_check(pedal.size.x <= SCREEN.x - 124, "16 parts of long names fit the pedal: %s" % pedal.size.x)
 	var last: Button = main._parts._part_buttons[15]
 	_check(last.visible and last.position.y == 3 * (last.size.y + 8), "16 parts are 4 rows: %s" % last.position)
+	full.append(1)
+	names.append("Extra")
+	main._parts.refresh({"slot_bars": full}, names, 0.0)
+	_check(main._parts._part_buttons.size() == full.size(), "the engine sets capacity, not the palette")
 	pedal.free()
 	for unused in main.get_property_list():
 		var value: Variant = main.get(unused.name) if unused.usage & PROPERTY_USAGE_SCRIPT_VARIABLE else null
@@ -676,7 +746,7 @@ func _check(ok: bool, what: String) -> void:
 
 ## Opens `dialog` twice: the first time, its texts were never laid out before.
 func _fits(what: String, dialog: AcceptDialog, open: Callable) -> void:
-	for locale: String in ["en", "de"]:
+	for locale: String in ["en"] + Array(TranslationServer.get_loaded_locales()):
 		TranslationServer.set_locale(locale)
 		for time in ["first", "second"]:
 			open.call()
@@ -687,9 +757,59 @@ func _fits(what: String, dialog: AcceptDialog, open: Callable) -> void:
 			_check(Rect2i(Vector2i.ZERO, SCREEN).encloses(place), "%s fits: %s" % [shown, place])
 			var ok := dialog.get_ok_button().get_global_rect()
 			_check(Rect2(Vector2.ZERO, dialog.size).encloses(ok), "%s shows its buttons: %s" % [shown, ok])
+			for page: ScrollContainer in dialog.find_children("*", "ScrollContainer", true, false):
+				_check(not page.get_h_scroll_bar().visible, "%s is not too wide: %s" % [shown, _widest(page)])
 			dialog.hide()
 			await process_frame
 	TranslationServer.set_locale("en")
+
+
+## A finger that pulls a button of the list up scrolls the list, and doesn't press the button.
+func _scrolls(what: String, dialog: AcceptDialog, open: Callable) -> void:
+	open.call()
+	for frame in 3:
+		await process_frame
+	var page: ScrollContainer = dialog.find_children("*", "ScrollContainer", true, false)[0]
+	var seen := page.get_global_rect()
+	var buttons := page.find_children("*", "Button", true, false).filter(func(b: Button) -> bool:
+		return b.is_visible_in_tree() and not b is OptionButton and seen.encloses(b.get_global_rect()))
+	_check(page.get_v_scroll_bar().visible and not buttons.is_empty(), what + " has something to scroll")
+	if buttons.is_empty():
+		return
+	var pressed := []
+	for b: Button in buttons:
+		b.pressed.connect(func() -> void: pressed.append(b.text))
+	Input.emulate_touch_from_mouse = true # else there is no finger to scroll with
+	var at := Vector2(dialog.position) + (buttons.back() as Button).get_global_rect().get_center()
+	for step in 8:
+		var event: InputEventMouse
+		if step in [1, 7]:
+			event = InputEventMouseButton.new()
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = step == 1
+		else:
+			event = InputEventMouseMotion.new()
+			event.relative = Vector2(0, -30 if step > 1 else 0)
+			at += event.relative
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if step in range(1, 7) else 0
+		event.position = at
+		event.global_position = at
+		root.push_input(event, true)
+		await process_frame
+	Input.emulate_touch_from_mouse = false
+	_check(page.scroll_vertical > 60, "%s scrolls by finger: %d" % [what, page.scroll_vertical])
+	_check(pressed.is_empty(), "%s: scrolling presses nothing: %s" % [what, pressed])
+	dialog.hide()
+	await process_frame
+
+
+## The rows of `page` that need more than its width.
+func _widest(page: ScrollContainer) -> Array:
+	var room := page.size.x - page.get_v_scroll_bar().size.x
+	var rows := page.find_children("*", "Container", true, false).filter(func(row: Container) -> bool:
+		return row.is_visible_in_tree() and row.get_combined_minimum_size().x > room)
+	return rows.map(func(row: Container) -> Array:
+		return [row.get_combined_minimum_size().x, row.get_children().map(func(c: Node) -> String: return tr(str(c.get("text"))))])
 
 
 ## Opens `dialog`, presses the button `text`, and wants `answer` with exactly `values`.

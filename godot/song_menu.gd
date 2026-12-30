@@ -23,10 +23,9 @@ func setup(song: Song, name_of: Callable) -> void:
 	ok_button_text = "Done"
 	var box := Ui.column(self, 14)
 	Ui.dialog_label(box, "Tap: more often (×1 … ×4).  Hold: remove.", 20)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 560)
+	var scroll := Ui.scroll(box, Vector2(0, 560))
+	scroll.scroll_started.connect(func() -> void: _held_since = INF)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
 	var list := Ui.column(scroll, 14)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_entries = HFlowContainer.new()
@@ -64,7 +63,7 @@ func _refresh() -> void:
 		var b := Button.new()
 		b.text = "%s ×%d" % [_name_of.call(entry[0]), entry[1]]
 		b.custom_minimum_size = Vector2(0, 70)
-		Ui.paint(b, Parts.SLOT_COLORS[entry[0]].darkened(0.4))
+		Ui.paint(b, Parts.SLOT_COLORS[entry[0] % Parts.SLOT_COLORS.size()].darkened(0.4))
 		b.button_down.connect(func() -> void: _held_since = Time.get_ticks_msec() / 1000.0)
 		b.button_up.connect(func() -> void: _on_entry_released(k))
 		_entries.add_child(b)
@@ -78,6 +77,8 @@ func _refresh() -> void:
 
 ## A tap repeats the `k`th entry of the song once more (after ×4 comes ×1); a hold removes it.
 func _on_entry_released(k: int) -> void:
+	if is_inf(_held_since):
+		return # the finger scrolled
 	_song.arranged = _song.entries()
 	if Time.get_ticks_msec() / 1000.0 - _held_since >= Ui.HOLD_S:
 		_song.arranged.remove_at(k)

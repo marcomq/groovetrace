@@ -37,10 +37,7 @@ func setup(guitar: Node) -> void:
 	_edit.placeholder_text = "Song name"
 	box.add_child(_edit)
 	_found = Ui.dialog_label(box, "", 20)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 520)
-	box.add_child(scroll)
-	_list = Ui.column(scroll, 8)
+	_list = Ui.column(Ui.scroll(box, Vector2(0, 520)), 8)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	Ui.dialog_label(box, "As one song: a single loop with everything in it. As parts: every different section becomes a loop.", 20)
 	_problem = Ui.dialog_label(box, "", 20)

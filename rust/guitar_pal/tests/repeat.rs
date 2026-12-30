@@ -102,6 +102,25 @@ fn the_loop_is_found_in_what_was_played() {
     assert!(failed.is_empty(), "failed: {failed:?}");
 }
 
+/// Phrases of 6 and 12 bars look like 4 and 8 at 2/3 of the tempo: that is offered then, but not taken.
+#[test]
+fn a_phrase_of_six_or_twelve_bars_is_no_shorter_one() {
+    let twelve = [D, G, EM, AM, C, G, AM, F, C, D, F, AM];
+    for (bars, others) in [(4, None), (6, Some(4)), (8, None), (12, Some(8))] {
+        for bpm in [118.0, 134.0] {
+            let progression = twelve[..bars].to_vec();
+            let take = Player { bpm, strums_per_beat: 2, progression, repeats: 3, ..Player::default() }.play();
+            let end = ((1.0 + 2.1 * bars as f32 * 240.0 / bpm) * SR) as usize;
+            let heard = &take.audio[..end + (POST_ROLL_S * SR) as usize];
+            let a = analyse(heard, SR, end, &Search::default()).expect("a loop");
+            let got: Vec<u32> = a.choices.iter().map(|c| c.bars).collect();
+            let want: Vec<u32> = [bars as u32].into_iter().chain(others).collect();
+            assert_eq!(got, want, "{bars} bars at {bpm}: {a:?}");
+            assert!((a.best().bpm / bpm - 1.0).abs() < 0.02, "{bars} bars at {bpm}: {a:?}");
+        }
+    }
+}
+
 /// Played once, without repeating: whole bars of the beat, and between two bar counts both, the nearer first.
 #[test]
 fn a_take_without_repetition_is_rounded_to_whole_bars() {

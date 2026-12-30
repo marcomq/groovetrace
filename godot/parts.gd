@@ -18,7 +18,10 @@ func _init() -> void:
 	columns = 4
 	add_theme_constant_override("h_separation", 8)
 	add_theme_constant_override("v_separation", 8)
-	for i in SLOT_COLORS.size():
+
+
+func _add_buttons(count: int) -> void:
+	for i in range(_part_buttons.size(), count):
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(0, Ui.CONTROL_HEIGHT)
 		b.add_theme_font_size_override("font_size", 20)
@@ -30,23 +33,26 @@ func _init() -> void:
 		add_child(b)
 		_part_buttons.append(b)
 
+
 ## A part's button: shown once it holds a loop; bright while it plays, blinking while it comes next.
 func refresh(state: Dictionary, names: PackedStringArray, blink: float) -> void:
+	var bars: PackedInt32Array = state.get("slot_bars", PackedInt32Array())
+	if bars.size() > _part_buttons.size():
+		_add_buttons(bars.size())
 	for i in _part_buttons.size():
 		var b := _part_buttons[i]
-		var bars: PackedInt32Array = state.get("slot_bars", PackedInt32Array())
 		var n := bars[i] if i < bars.size() and i < names.size() else 0
 		b.visible = n > 0
 		if n == 0:
 			continue
-		var c: Color = SLOT_COLORS[i]
+		var c: Color = SLOT_COLORS[i % SLOT_COLORS.size()]
 		var playing: bool = state.get("playing", -1) == i
+		var queued: bool = state.get("queued", -1) == i
+		var title := ("▶ " if queued else "") + names[i]
 		var bg := c.darkened(0.45)
 		if playing:
 			bg = c.lightened(0.05)
-			b.text = "%s\n%d / %d" % [names[i], state.get("bar", 0) + 1, n]
+			b.text = "%s\n%d / %d" % [title, state.get("bar", 0) + 1, n]
 		else:
-			b.text = names[i] + "\n" + tr_n("%d bar", "%d bars", n) % n
-		if state.get("queued", -1) == i and blink < 0.5:
-			bg = c.lightened(0.3)
-		Ui.paint(b, bg, c, Color(0.05, 0.05, 0.05) if playing else Ui.CREAM)
+			b.text = title + "\n" + tr_n("%d bar", "%d bars", n) % n
+		Ui.paint(b, bg, Ui.CREAM if queued and blink < 0.5 else c, Color(0.05, 0.05, 0.05) if playing else Ui.CREAM)

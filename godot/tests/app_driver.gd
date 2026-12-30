@@ -118,14 +118,14 @@ static func likeness(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
 	return ab / sqrt(aa * bb)
 
 
-## How much of the tone of `freq` Hz is in it.
+## How much of the tone of `freq` Hz is in it. Leaving out samples would mix higher tones in.
 static func strength(sound: PackedFloat32Array, freq: float) -> float:
 	var a := 0.0
 	var b := 0.0
-	for i in range(0, sound.size(), 8):
+	for i in sound.size():
 		a += sound[i] * cos(TAU * freq * i / RATE)
 		b += sound[i] * sin(TAU * freq * i / RATE)
-	return sqrt(a * a + b * b) / sound.size() * 8.0 + 1e-9
+	return sqrt(a * a + b * b) / sound.size() + 1e-9
 
 
 static func loudest(sound: PackedFloat32Array, from_s := 0.0, to_s := INF) -> int:
@@ -359,6 +359,14 @@ func id_of(c: Control) -> String:
 func never_pressed() -> PackedStringArray:
 	return PackedStringArray(_controls.keys().filter(func(id: String) -> bool:
 		return not _controls[id] and id != "main: OK"))
+
+
+## For `./build.sh`, which looks at the controls of all groups together.
+func print_controls() -> void:
+	for id in _controls:
+		print("control seen: ", id)
+		if _controls[id] or id == "main: OK":
+			print("control pressed: ", id)
 
 
 func how_many() -> int:

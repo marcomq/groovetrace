@@ -1,4 +1,4 @@
-extends VBoxContainer
+extends AcceptDialog
 ## The effect faders, and the switch that turns hall and echo off.
 
 const Ui = preload("res://ui.gd")
@@ -24,7 +24,7 @@ const GROUPS := [
 ]
 var _guitar: Node
 var _faders := {}
-## Hall and echo on or off; shown next to the "Effects" fold, so it can be reached while that is closed.
+## Hall and echo on or off.
 var on_switch: CheckButton
 
 ## A fader or the switch was moved.
@@ -34,22 +34,29 @@ signal changed
 ## `knobs`: the values saved last; a knob missing there starts at its default.
 func setup(guitar: Node, knobs: Dictionary) -> void:
 	_guitar = guitar
+	title = "Effects"
+	ok_button_text = "Close"
+	var box := Ui.column(self, 18)
 	on_switch = CheckButton.new()
+	on_switch.size_flags_horizontal = Control.SIZE_SHRINK_END
 	on_switch.button_pressed = knobs.get("effects", 1.0) > 0.5
 	on_switch.text = "On" if on_switch.button_pressed else "Off"
 	on_switch.toggled.connect(func(on: bool) -> void:
 		on_switch.text = "On" if on else "Off"
 		_guitar.set_knob("effects", float(on))
 		changed.emit())
-	# A finger that misses a fader must not scroll the page.
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_constant_override("separation", 18)
-	_group(self, GROUPS[0], knobs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var lower := Ui.row(self, 20)
+	box.add_child(on_switch)
+	_group(box, GROUPS[0], knobs)
+	var lower := Ui.row(box, 20)
 	for g in GROUPS.slice(1):
-		var box := _group(lower, g, knobs)
-		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		box.size_flags_stretch_ratio = g[1].size()
+		var group := _group(lower, g, knobs)
+		group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		group.size_flags_stretch_ratio = g[1].size()
+
+
+## Only as tall as the faders.
+func open() -> void:
+	popup_centered(Vector2i(660, 0))
 
 
 func values() -> Dictionary:
@@ -77,7 +84,7 @@ func restore_defaults() -> void:
 func _group(parent: Node, group: Array, knobs: Dictionary) -> Control:
 	var box := VBoxContainer.new()
 	parent.add_child(box)
-	var caption := Ui.label(box, group[0])
+	var caption := Ui.row_label(box, group[0])
 	caption.add_theme_color_override("font_color", Ui.GOLD)
 	var row := Ui.row(box, 4)
 	for f in group[1]:
@@ -90,8 +97,9 @@ func _fader(knob: String, text: String, unit: String, knobs: Dictionary) -> Cont
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 6)
-	var shown := Ui.label(col, "")
+	var shown := Ui.row_label(col, "")
 	shown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	shown.add_theme_font_size_override("font_size", 20)
 	var slider := VSlider.new()
 	slider.min_value = r[0]
 	slider.max_value = r[1]
@@ -107,7 +115,8 @@ func _fader(knob: String, text: String, unit: String, knobs: Dictionary) -> Cont
 	slider.add_theme_icon_override("grabber", cap)
 	slider.add_theme_icon_override("grabber_highlight", cap)
 	col.add_child(slider)
-	var caption := Ui.label(col, text, 20)
+	var caption := Ui.row_label(col, text)
+	caption.add_theme_font_size_override("font_size", 20)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var show := func(v: float) -> void: shown.text = _fmt(v, unit, r)
 	show.call(slider.value)
@@ -122,13 +131,13 @@ func _fader(knob: String, text: String, unit: String, knobs: Dictionary) -> Cont
 func _fmt(v: float, unit: String, r: PackedFloat32Array) -> String:
 	match unit:
 		"ms":
-			return "%d" % roundi(v)
+			return tr("%d ms") % roundi(v)
 		"s":
-			return "%.1f" % v
+			return tr("%.1f s") % v
 		"dB":
-			return "%+d" % roundi(v)
+			return tr("%+d dB") % roundi(v)
 		"volume":
-			return "Off" if v <= r[0] else "%+d" % roundi(v)
+			return "Off" if v <= r[0] else tr("%+d dB") % roundi(v)
 	return "%.1f" % (10.0 * (v - r[0]) / (r[1] - r[0]))
 
 

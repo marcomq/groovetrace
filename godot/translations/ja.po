@@ -1,0 +1,1321 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: GrooveTrace\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: dial.gd
+msgid "Am"
+msgstr "Am"
+
+#: dial.gd
+msgid "Em"
+msgstr "Em"
+
+#: dial.gd
+msgid "Bm"
+msgstr "Bm"
+
+#: dial.gd
+msgid "F♯m"
+msgstr "F♯m"
+
+#: dial.gd
+msgid "C♯m"
+msgstr "C♯m"
+
+#: dial.gd
+msgid "G♯m"
+msgstr "G♯m"
+
+#: dial.gd
+msgid "D♯m"
+msgstr "D♯m"
+
+#: dial.gd
+msgid "B♭m"
+msgstr "B♭m"
+
+#: dial.gd
+msgid "Fm"
+msgstr "Fm"
+
+#: dial.gd
+msgid "Cm"
+msgstr "Cm"
+
+#: dial.gd
+msgid "Gm"
+msgstr "Gm"
+
+#: dial.gd
+msgid "Dm"
+msgstr "Dm"
+
+#: dial.gd metronome.gd part_menu.gd settings_menu.gd
+#, c-format
+msgid "%d BPM"
+msgstr "%d BPM"
+
+#: effects.gd
+msgid "Hall"
+msgstr "リバーブ"
+
+#: effects.gd
+msgid "Mix"
+msgstr "ミックス"
+
+#: effects.gd
+msgid "Room"
+msgstr "ルーム"
+
+#: effects.gd
+msgid "Length"
+msgstr "長さ"
+
+#: effects.gd
+msgid "Tone"
+msgstr "トーン"
+
+#: effects.gd
+msgid "Wood"
+msgstr "ウッド"
+
+#: effects.gd
+msgid "Echo"
+msgstr "エコー"
+
+#: effects.gd
+msgid "Time"
+msgstr "タイム"
+
+#: effects.gd
+msgid "Repeat"
+msgstr "リピート"
+
+#: effects.gd
+msgid "Output"
+msgstr "出力"
+
+#: effects.gd
+msgid "Low"
+msgstr "低音"
+
+#: effects.gd
+msgid "High"
+msgstr "高音"
+
+#: effects.gd part_menu.gd
+msgid "Volume"
+msgstr "音量"
+
+#: effects.gd
+msgid "On"
+msgstr "オン"
+
+#: effects.gd
+msgid "Off"
+msgstr "オフ"
+
+#: exporter.gd import_dialog.gd
+msgid "Song"
+msgstr "曲"
+
+#: exporter.gd
+#, c-format
+msgid "%s layers"
+msgstr "%s レイヤー"
+
+#: exporter.gd
+msgid "Another file is still being written."
+msgstr "別のファイルを書き込み中です。"
+
+#: exporter.gd
+msgid "Saving files is not possible on this device."
+msgstr "この端末ではファイルを保存できません。"
+
+#: exporter.gd
+msgid "Export layers"
+msgstr "レイヤーを書き出す"
+
+#: exporter.gd
+msgid "Export as WAV"
+msgstr "WAVで書き出す"
+
+#: exporter.gd
+#, c-format
+msgid "Not exported: %s"
+msgstr "書き出せませんでした: %s"
+
+#: exporter.gd
+msgid "Writing the layers …"
+msgstr "レイヤーを書き出しています …"
+
+#: exporter.gd
+msgid "Writing the WAV file …"
+msgstr "WAVファイルを書き出しています …"
+
+#: exporter.gd
+#, c-format
+msgid "Exported: %s"
+msgstr "書き出しました: %s"
+
+#: exporter.gd
+msgid "the file was not written completely"
+msgstr "ファイルを最後まで書き込めませんでした"
+
+#: exporter.gd
+msgid "the file can't be read to its end"
+msgstr "ファイルを最後まで読み込めません"
+
+#: fine_cut.gd
+#, c-format
+msgid "Fine cut: %s"
+msgstr "微調整カット: %s"
+
+#: fine_cut.gd trim_dialog.gd
+msgid "Apply and play"
+msgstr "適用して再生"
+
+#: fine_cut.gd intro.gd
+msgid "Start"
+msgstr "始点"
+
+#: fine_cut.gd
+msgid "End"
+msgstr "終点"
+
+#: fine_cut.gd
+msgid "Snap to strikes"
+msgstr "アタックに合わせる"
+
+#: fine_cut.gd
+msgid "▶ Play seam"
+msgstr "▶ つなぎ目を再生"
+
+#: fine_cut.gd
+msgid "Drag in the upper picture for the rough place, in the lower one for the exact one."
+msgstr "上の画像をドラッグして大まかな位置を、下の画像で正確な位置を決めます。"
+
+#: fine_cut.gd
+msgid "The end moves by whole bars, so that the loop fits the other parts."
+msgstr "ループが他のパートに合うよう、終わりは小節単位で動きます。"
+
+#: fine_cut.gd
+msgid "The take is gone."
+msgstr "このテイクはもうありません。"
+
+#: fine_cut.gd main.gd parts.gd
+#, c-format
+msgid "%d bar"
+msgid_plural "%d bars"
+msgstr[0] "%d小節"
+
+#: fine_cut.gd
+#, c-format
+msgid "%.2f s to %.2f s: %s, %.1f BPM"
+msgstr "%.2f秒〜%.2f秒: %s、%.1f BPM"
+
+#: fretboard.gd
+msgid "Key: auto"
+msgstr "キー: 自動"
+
+#: fretboard.gd
+msgid "Guitar"
+msgstr "ギター"
+
+#: fretboard.gd
+msgid "Bass"
+msgstr "ベース"
+
+#: fretboard.gd
+msgid "5-string bass"
+msgstr "5弦ベース"
+
+#: fretboard.gd
+msgid "Ukulele"
+msgstr "ウクレレ"
+
+#: fretboard.gd
+msgid "Instrument"
+msgstr "楽器"
+
+#: fretboard.gd
+#, c-format
+msgid "%s major"
+msgstr "%s メジャー"
+
+#: fretboard.gd
+#, c-format
+msgid "%s minor"
+msgstr "%s マイナー"
+
+#: fretboard.gd
+msgid "The key is not sure yet: choose one above"
+msgstr "キーがまだ不明です: 上で選んでください"
+
+#: fretboard.gd
+msgid "Root"
+msgstr "ルート"
+
+#: fretboard.gd
+msgid "Third"
+msgstr "3度"
+
+#: fretboard.gd
+msgid "Fifth"
+msgstr "5度"
+
+#: import_dialog.gd
+msgid "Intro"
+msgstr "Intro"
+
+#: import_dialog.gd
+msgid "Verse"
+msgstr "Verse"
+
+#: import_dialog.gd
+msgid "Chorus"
+msgstr "Chorus"
+
+#: import_dialog.gd
+msgid "Bridge"
+msgstr "Bridge"
+
+#: import_dialog.gd layers_dialog.gd
+msgid "Solo"
+msgstr "Solo"
+
+#: import_dialog.gd
+msgid "Outro"
+msgstr "Outro"
+
+#: import_dialog.gd importer.gd
+msgid "Import song"
+msgstr "曲を読み込む"
+
+#: import_dialog.gd
+msgid "As one song"
+msgstr "1曲として"
+
+#: import_dialog.gd
+msgid "As parts"
+msgstr "パートとして"
+
+#: import_dialog.gd songs_menu.gd
+msgid "Song name"
+msgstr "曲名"
+
+#: import_dialog.gd
+msgid "As one song: a single loop with everything in it. As parts: every different section becomes a loop."
+msgstr "1曲として: 全体を1つのループにします。パートとして: 異なるセクションごとにループにします。"
+
+#: import_dialog.gd
+#, c-format
+msgid "%s, %d BPM. The names are guesses: tap a section to change it."
+msgstr "%s、%d BPM。名前は推測です: セクションをタップして変更できます。"
+
+#: import_dialog.gd
+#, c-format
+msgid "%s. No beat was found: it can only become a single loop."
+msgstr "%s。ビートが見つかりません: 1つのループにしかできません。"
+
+#: import_dialog.gd
+#, c-format
+msgid "%d bars"
+msgstr "%d小節"
+
+#: import_dialog.gd
+#, c-format
+msgid "Not as parts: %s"
+msgstr "パートにできません: %s"
+
+#: import_dialog.gd
+#, c-format
+msgid "Rename all %d that sound like it"
+msgstr "似ている%d個の名前をすべて変更"
+
+#: import_dialog.gd
+msgid "Join with the next section"
+msgstr "次のセクションとつなげる"
+
+#: importer.gd
+msgid "Opening files is not possible on this device."
+msgstr "この端末ではファイルを開けません。"
+
+#: importer.gd
+msgid "Looking for verse and chorus …"
+msgstr "バースとコーラスを探しています …"
+
+#: importer.gd main.gd
+#, c-format
+msgid "Not saved: %s"
+msgstr "保存できませんでした: %s"
+
+#: importer.gd
+#, c-format
+msgid "Not imported: %s"
+msgstr "読み込めませんでした: %s"
+
+#: intro.gd
+msgid "Welcome to GrooveTrace"
+msgstr "GrooveTraceへようこそ"
+
+#: intro.gd
+msgid "Use headphones."
+msgstr "ヘッドホンを使ってください。"
+
+#: intro.gd
+msgid "Turn on the metronome and play your loop twice. That way its start and end are found correctly."
+msgstr "メトロノームをオンにして、ループを2回弾いてください。始まりと終わりを正しく見つけられます。"
+
+#: intro.gd
+msgid "Set sound delay …"
+msgstr "遅延を設定 …"
+
+#: key_button.gd
+msgid "Press a key …"
+msgstr "キーを押してください …"
+
+#: latency_dialog.gd
+msgid "Sound delay"
+msgstr "音の遅延"
+
+#: latency_dialog.gd layers_dialog.gd part_menu.gd songs_menu.gd tuner_dialog.gd
+msgid "Close"
+msgstr "閉じる"
+
+#: latency_dialog.gd
+msgid "The sound comes late, over Bluetooth headphones very late. The app measures by how much, to put in time what you record and to tell whether you play in time."
+msgstr "音は遅れて届きます。Bluetoothヘッドホンでは大きく遅れます。アプリはその遅れを測り、録音をタイミングに合わせ、演奏が合っているかを判定します。"
+
+#: latency_dialog.gd
+msgid "Measure"
+msgstr "測定"
+
+#: latency_dialog.gd
+msgid "Measuring: keep still …"
+msgstr "測定中: お静かに …"
+
+#: latency_dialog.gd
+msgid "Take the headphones off and hold one earphone right at the microphone."
+msgstr "ヘッドホンを外し、片方をマイクのすぐそばに当ててください。"
+
+#: latency_dialog.gd
+msgid "Turn the volume up and keep quiet."
+msgstr "音量を上げて、静かにしてください。"
+
+#: latency_dialog.gd
+msgid "Then tap Measure: five short tones, 7 seconds."
+msgstr "次に「測定」をタップ: 短い音が5回、7秒です。"
+
+#: latency_dialog.gd
+#, c-format
+msgid "Not measured: %s"
+msgstr "測定できませんでした: %s"
+
+#: latency_dialog.gd
+msgid "The tones were not heard clearly. Turn the volume up, or hold the earphone closer to the microphone. Nothing was changed."
+msgstr "音がはっきり聞こえませんでした。音量を上げるか、イヤホンをマイクに近づけてください。何も変更していません。"
+
+#: latency_dialog.gd
+#, c-format
+msgid "Delay: %d ms, saved for this output."
+msgstr "遅延: %d ms、この出力用に保存しました。"
+
+#: latency_dialog.gd
+#, c-format
+msgid "Measured so far: %s ms"
+msgstr "これまでの測定: %s ms"
+
+#: layers_dialog.gd
+msgid "Export layers …"
+msgstr "レイヤーを書き出す …"
+
+#: layers_dialog.gd
+#, c-format
+msgid "Layers of %s"
+msgstr "%s のレイヤー"
+
+#: layers_dialog.gd
+msgid "Loop"
+msgstr "ループ"
+
+#: layers_dialog.gd
+#, c-format
+msgid "Layer %d"
+msgstr "レイヤー %d"
+
+#: layers_dialog.gd
+msgid "Mute"
+msgstr "ミュート"
+
+#: library.gd
+msgid "Last session"
+msgstr "前回のセッション"
+
+#: library.gd
+#, c-format
+msgid "the song was deleted, but its arrangement can't be removed: %s"
+msgstr "曲は削除しましたが、構成を削除できません: %s"
+
+#: library.gd
+#, c-format
+msgid "the arrangement can't be written: %s"
+msgstr "構成を書き込めません: %s"
+
+#: licenses_dialog.gd settings_menu.gd
+msgid "Licenses"
+msgstr "ライセンス"
+
+#: licenses_dialog.gd settings_menu.gd song_menu.gd
+msgid "Done"
+msgstr "完了"
+
+#: licenses_dialog.gd
+msgid "Godot Engine"
+msgstr "Godot Engine"
+
+#: licenses_dialog.gd
+msgid "Godot Engine: third-party components"
+msgstr "Godot Engine: サードパーティのコンポーネント"
+
+#: licenses_dialog.gd
+#, c-format
+msgid "Godot Engine: %s"
+msgstr "Godot Engine: %s"
+
+#: licenses_dialog.gd
+msgid "  License: "
+msgstr "  ライセンス: "
+
+#: main.gd
+msgid "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
+msgstr "音の遅延が変わりました。Bluetoothではよくあることです。\nタイミングを合わせるため、もう一度測定してください。"
+
+#: main.gd
+msgid "Stopped. ● for a new part, ▶ for the song."
+msgstr "停止しました。● で新しいパート、▶ で曲を再生。"
+
+#: main.gd
+msgid "Changing the parts …"
+msgstr "パートを変更しています …"
+
+#: main.gd
+msgid "built-in, back"
+msgstr "内蔵、背面"
+
+#: main.gd
+msgid "USB"
+msgstr "USB"
+
+#: main.gd
+#, c-format
+msgid "Error: %s"
+msgstr "エラー: %s"
+
+#: main.gd
+msgid "The input clips: move the phone a bit away from the guitar."
+msgstr "入力が大きすぎます: 端末をギターから少し離してください。"
+
+#: main.gd
+msgid "Microphone off."
+msgstr "マイクはオフです。"
+
+#: main.gd
+msgid "system default"
+msgstr "システムの既定"
+
+#: main.gd
+msgid "The microphone changes once the recording is done."
+msgstr "録音が終わるとマイクが切り替わります。"
+
+#: main.gd
+#, c-format
+msgid "The microphone \"%s\" can't be used."
+msgstr "マイク「%s」は使えません。"
+
+#: main.gd
+msgid "The microphone stays: the parts could not be saved."
+msgstr "マイクはそのままです: パートを保存できませんでした。"
+
+#: main.gd
+msgid "The sound drops out: this device needs a larger buffer.\nClose the app and open it again, then measure the sound delay."
+msgstr "音が途切れます: この端末にはより大きなバッファが必要です。\nアプリを閉じて開き直し、音の遅延を測定してください。"
+
+#: main.gd
+msgid "Finish the recording first."
+msgstr "先に録音を終えてください。"
+
+#: main.gd
+msgid "not measured"
+msgstr "未測定"
+
+#: main.gd
+#, c-format
+msgid "%d ms, changed since"
+msgstr "%d ms、その後変化あり"
+
+#: effects.gd main.gd
+#, c-format
+msgid "%d ms"
+msgstr "%d ms"
+
+#: effects.gd
+#, c-format
+msgid "%.1f s"
+msgstr "%.1f s"
+
+#: effects.gd
+#, c-format
+msgid "%+d dB"
+msgstr "%+d dB"
+
+#: main.gd settings_menu.gd
+#, c-format
+msgid "Sound delay: %s"
+msgstr "音の遅延: %s"
+
+#: main.gd
+msgid "Sound delay changed: measure again …"
+msgstr "遅延が変わりました: 再測定 …"
+
+#: main.gd
+msgid "Measure the sound delay …"
+msgstr "音の遅延を測定 …"
+
+#: main.gd
+msgid "Delete all parts?"
+msgstr "すべてのパートを削除しますか？"
+
+#: main.gd
+msgid "Delete all"
+msgstr "すべて削除"
+
+#: main.gd
+msgid "Restore all settings and effects to their defaults?\nThe parts stay."
+msgstr "すべての設定とエフェクトを初期値に戻しますか？\nパートは残ります。"
+
+#: main.gd
+msgid "Restore"
+msgstr "元に戻す"
+
+#: main.gd
+#, c-format
+msgid "Delete \"%s\"?\nThis can't be undone."
+msgstr "「%s」を削除しますか？\nこの操作は取り消せません。"
+
+#: main.gd songs_menu.gd
+msgid "Delete"
+msgstr "削除"
+
+#: main.gd
+msgid "GrooveTrace"
+msgstr "GrooveTrace"
+
+#: main.gd
+msgid "Starting audio…"
+msgstr "オーディオを開始中…"
+
+#: main.gd tuner_dialog.gd
+msgid "Tuner"
+msgstr "チューナー"
+
+#: main.gd
+msgid "Metronome"
+msgstr "メトロノーム"
+
+#: main.gd settings_menu.gd
+msgid "Settings"
+msgstr "設定"
+
+#: effects.gd main.gd
+msgid "Effects"
+msgstr "エフェクト"
+
+#: main.gd
+msgid "Hall and echo on or off"
+msgstr "リバーブとエコーのオン・オフ"
+
+#: main.gd
+msgid "Click on or off"
+msgstr "クリックのオン・オフ"
+
+#: main.gd
+msgid "Fretboard"
+msgstr "指板"
+
+#: main.gd
+msgid "No room for the fretboard: close the metronome."
+msgstr "指板を表示する場所がありません: メトロノームを閉じてください。"
+
+#: main.gd
+msgid "Tap ● and just play."
+msgstr "● をタップして弾くだけ。"
+
+#: looper_panel.gd
+msgid "Edit"
+msgstr "編集"
+
+#: looper_panel.gd part_menu.gd
+msgid "↻ Retake"
+msgstr "↻ 録り直す"
+
+#: looper_panel.gd part_menu.gd
+msgid "✕ Delete"
+msgstr "✕ 削除"
+
+#: looper_panel.gd
+msgid "↶ Undo"
+msgstr "↶ 戻す"
+
+#: looper_panel.gd
+msgid "Redo"
+msgstr "やり直す"
+
+#: looper_panel.gd
+msgid "● Record"
+msgstr "● 録音"
+
+#: looper_panel.gd
+msgid "+ Layer"
+msgstr "+ レイヤー"
+
+#: looper_panel.gd
+msgid "▶ Play song"
+msgstr "▶ 再生"
+
+#: main.gd songs_menu.gd
+msgid "Library"
+msgstr "曲一覧"
+
+#: main.gd song_menu.gd
+msgid "Arrange"
+msgstr "構成"
+
+#: main.gd
+msgid "Sure?"
+msgstr "確認"
+
+#: main.gd
+msgid "No"
+msgstr "いいえ"
+
+#: main.gd
+#, c-format
+msgid "\"%s\" already exists. Replace it?"
+msgstr "「%s」はすでにあります。置き換えますか？"
+
+#: main.gd
+msgid "Replace"
+msgstr "置き換える"
+
+#: main.gd
+#, c-format
+msgid "Saved: \"%s\""
+msgstr "保存しました: 「%s」"
+
+#: main.gd
+#, c-format
+msgid "Deleted: \"%s\""
+msgstr "削除しました: 「%s」"
+
+#: main.gd
+#, c-format
+msgid "Not deleted: %s"
+msgstr "削除できませんでした: %s"
+
+#: main.gd
+#, c-format
+msgid "Open \"%s\"?\nThe parts in the looper are replaced."
+msgstr "「%s」を開きますか？\nルーパーのパートは置き換えられます。"
+
+#: main.gd
+msgid "Open"
+msgstr "開く"
+
+#: main.gd
+#, c-format
+msgid "Not opened: %s"
+msgstr "開けませんでした: %s"
+
+#: main.gd
+#, c-format
+msgid "Opened: %s. ▶ plays the song."
+msgstr "開きました: %s。▶ で曲を再生。"
+
+#: main.gd
+msgid "Carry on where you left off."
+msgstr "前回の続きから始められます。"
+
+#: main.gd
+#, c-format
+msgid "Song: %s"
+msgstr "曲: %s"
+
+#: main.gd
+msgid "Song: no parts yet"
+msgstr "曲: パートはまだありません"
+
+#: main.gd
+#, c-format
+msgid "Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like."
+msgstr "%s に重ねて弾いてください: 1周ごとにレイヤーに加わります。\nいつでも ■ 完了 をタップ。"
+
+#: main.gd
+msgid "Record a part first: tap ●."
+msgstr "先にパートを録音してください: ● をタップ。"
+
+#: main.gd
+msgid "Finish the layer first: tap ■ Done."
+msgstr "先にレイヤーを終えてください: ■ 完了 をタップ。"
+
+#: main.gd part_menu.gd
+#, c-format
+msgid "The parts can play from %d to %d BPM"
+msgstr "パートは %d〜%d BPM で再生できます"
+
+#: looper_panel.gd
+msgid "■ Done"
+msgstr "■ 完了"
+
+#: looper_panel.gd
+msgid "… cutting"
+msgstr "… カット中"
+
+#: looper_panel.gd part_menu.gd
+#, c-format
+msgid "Edit %s"
+msgstr "%s を編集"
+
+#: looper_panel.gd
+msgid "■ Stop"
+msgstr "■ 停止"
+
+#: main.gd
+msgid "Listening: just play.\nTap ■ Done whenever you like."
+msgstr "聞いています: 弾くだけ。\nいつでも ■ 完了 をタップ。"
+
+#: main.gd
+#, c-format
+msgid ", played %d×"
+msgstr "、%d回演奏"
+
+#: main.gd
+#, c-format
+msgid "Hearing … %d bars%s, %d BPM"
+msgstr "聞き取り中 … %d小節%s、%d BPM"
+
+#: main.gd
+msgid "Cutting the loop …"
+msgstr "ループを切り出しています …"
+
+#: main.gd
+#, c-format
+msgid "%s: %d bars, %d BPM%s"
+msgstr "%s: %d小節、%d BPM%s"
+
+#: main.gd
+msgid "Heard nothing. Tap ● and play again."
+msgstr "何も聞こえませんでした。● をタップしてもう一度弾いてください。"
+
+#: main.gd
+#, c-format
+msgid "All %d parts are full: hold a part and delete it."
+msgstr "%dパートすべて使用中です: パートを長押しして削除してください。"
+
+#: main.gd
+msgid "Busy right now: please tap again."
+msgstr "処理中です: もう一度タップしてください。"
+
+#: main.gd
+msgid "The parts were replaced meanwhile: tap ● again."
+msgstr "その間にパートが置き換えられました: もう一度 ● をタップ。"
+
+#: main.gd
+msgid "Length:"
+msgstr "長さ:"
+
+#: main.gd
+#, c-format
+msgid "Cutting to %s …"
+msgstr "%s にカットしています …"
+
+#: main.gd
+msgid "Playing. Tap ■ to stop."
+msgstr "再生中。■ をタップで停止。"
+
+#: main.gd
+#, c-format
+msgid "%s comes at the loop end"
+msgstr "%s はループの終わりから始まります"
+
+#: main.gd
+#, c-format
+msgid "%s deleted"
+msgstr "%s を削除しました"
+
+#: main.gd
+#, c-format
+msgid "%s is back: %d bars"
+msgstr "%s を戻しました: %d小節"
+
+#: main.gd
+msgid "no layer"
+msgstr "レイヤーなし"
+
+#: main.gd
+#, c-format
+msgid "%d layer"
+msgid_plural "%d layers"
+msgstr[0] "%dレイヤー"
+
+#: main.gd
+#, c-format
+msgid "The parts play at %d BPM now"
+msgstr "パートは現在 %d BPM です"
+
+#: main.gd
+#, c-format
+msgid "The parts play at %d BPM now, %+d semitones"
+msgstr "パートは現在 %d BPM、%+d 半音です"
+
+#: main.gd
+#, c-format
+msgid "%s is empty"
+msgstr "%s は空です"
+
+#: main.gd
+#, c-format
+msgid "%s is playing: ■ Stop first"
+msgstr "%s は再生中です: 先に ■ 停止"
+
+#: main.gd
+msgid "Busy right now"
+msgstr "処理中です"
+
+#: main.gd
+msgid "The tempo is fixed while there are parts"
+msgstr "パートがある間はテンポは固定です"
+
+#: main.gd
+msgid "Parts can play between half and double the tempo they were recorded at"
+msgstr "パートは録音時の半分から2倍のテンポで再生できます"
+
+#: main.gd
+msgid "The original recording can't be read"
+msgstr "元の録音を読み込めません"
+
+#: main.gd
+msgid "There is no such part"
+msgstr "そのパートはありません"
+
+#: main.gd
+#, c-format
+msgid "%s can't be cut right now: please try again"
+msgstr "%s は今カットできません: もう一度お試しください"
+
+#: main.gd
+msgid "That take is gone: use Edit, Trim bars …"
+msgstr "そのテイクはもうありません: 編集の「小節を短く …」を使ってください"
+
+#: main.gd
+msgid "The part was recorded again meanwhile: open Fine cut anew."
+msgstr "その間にパートが録り直されました: 微調整カットを開き直してください。"
+
+#: main.gd
+msgid "Layers need headphones: the microphone would record the loop again."
+msgstr "レイヤーにはヘッドホンが必要です: マイクがループをまた録音してしまいます。"
+
+#: main.gd
+msgid "Bluetooth audio"
+msgstr "Bluetoothオーディオ"
+
+#: main.gd
+msgid "Loop playback works over Bluetooth. Live monitoring has a delay."
+msgstr "ループ再生はBluetoothで使えます。ライブモニターには遅延があります。"
+
+#: metronome.gd
+msgid "Tap"
+msgstr "タップ"
+
+#: metronome.gd
+msgid "Auto"
+msgstr "自動"
+
+#: metronome.gd settings_menu.gd
+msgid "Time signature"
+msgstr "拍子"
+
+#: metronome.gd
+#, c-format
+msgid "Sounds like %d BPM, %d/4: keep playing"
+msgstr "%d BPM、%d/4 のようです: 続けて弾いてください"
+
+#: metronome.gd
+#, c-format
+msgid "Heard %d BPM, %d/4? Tap %d/4 to change it"
+msgstr "%d BPM、%d/4？ 変えるには %d/4 をタップ"
+
+#: metronome.gd
+#, c-format
+msgid "Play the parts at %d BPM"
+msgstr "パートを %d BPM で再生"
+
+#: metronome.gd
+#, c-format
+msgid "Parts: %d to %d BPM"
+msgstr "パート: %d〜%d BPM"
+
+#: metronome.gd
+msgid "… BPM"
+msgstr "… BPM"
+
+#: metronome.gd
+msgid "Auto: just play, the click joins in"
+msgstr "自動: 弾くだけでクリックが加わります"
+
+#: metronome.gd
+msgid "Auto: just play, it finds the beat"
+msgstr "自動: 弾くだけで拍を見つけます"
+
+#: metronome.gd
+msgid "Only shown until the recording ends"
+msgstr "録音が終わるまで表示のみ"
+
+#: metronome.gd
+msgid "While parts play, your hits need headphones"
+msgstr "パート再生中の判定にはヘッドホンが必要"
+
+#: metronome.gd
+msgid "To see your hits, measure the sound delay"
+msgstr "判定するには音の遅れを測定"
+
+#: metronome.gd
+msgid "To change the tempo: ■ Stop"
+msgstr "テンポ変更: ■ 停止"
+
+#: metronome.gd
+msgid "To change the tempo: ■ Done"
+msgstr "テンポ変更: ■ 完了"
+
+#: part_menu.gd
+msgid "Part"
+msgstr "パート"
+
+#: part_menu.gd
+msgid "Own name"
+msgstr "好きな名前"
+
+#: part_menu.gd
+msgid "Rename"
+msgstr "名前を変更"
+
+#: part_menu.gd
+msgid "Layers: mute, solo, export …"
+msgstr "レイヤー: ミュート、ソロ、書き出し …"
+
+#: part_menu.gd
+msgid "Trim bars …"
+msgstr "小節を短く …"
+
+#: part_menu.gd
+msgid "Fine cut …"
+msgstr "微調整カット …"
+
+#: part_menu.gd
+msgid "A part with layers can't be cut."
+msgstr "レイヤーのあるパートはカットできません。"
+
+#: part_menu.gd
+msgid "Export as WAV …"
+msgstr "WAVで書き出す …"
+
+#: part_menu.gd
+#, c-format
+msgid "%d %%"
+msgstr "%d %%"
+
+#: part_menu.gd
+#, c-format
+msgid "%+d semitones"
+msgstr "%+d 半音"
+
+#: part_menu.gd
+#, c-format
+msgid "Play all parts at %d BPM"
+msgstr "全パートを %d BPM で再生"
+
+#: part_menu.gd
+#, c-format
+msgid "Play all parts at %d BPM, %+d semitones"
+msgstr "全パートを %d BPM、%+d 半音で再生"
+
+#: parts.gd
+#, c-format
+msgid "%s\n%d / %d"
+msgstr "%s\n%d / %d"
+
+#: pedal.gd
+msgid "Record / Done"
+msgstr "録音 / 完了"
+
+#: pedal.gd
+msgid "Play song / Stop"
+msgstr "曲を再生 / 停止"
+
+#: pedal.gd
+msgid "Next part"
+msgstr "次のパート"
+
+#: pedal.gd
+msgid "Layer / Done"
+msgstr "レイヤー / 完了"
+
+#: settings_menu.gd
+msgid "Microphone & headphones"
+msgstr "マイクとヘッドホン"
+
+#: settings_menu.gd
+msgid "Measure …"
+msgstr "測定 …"
+
+#: settings_menu.gd
+msgid "Hear the guitar live (headphones)"
+msgstr "ギターをライブで聞く（ヘッドホン）"
+
+#: settings_menu.gd
+msgid "Recording"
+msgstr "録音"
+
+#: settings_menu.gd
+msgid "Longest recording"
+msgstr "最長の録音時間"
+
+#: settings_menu.gd
+#, c-format
+msgid "%d min"
+msgstr "%d分"
+
+#: settings_menu.gd
+msgid "Uses 23 MB of memory per minute. Of a longer take, only the end is kept."
+msgstr "1分あたり23 MBのメモリを使います。長いテイクは終わりの部分だけが残ります。"
+
+#: settings_menu.gd
+msgid "Playback"
+msgstr "再生"
+
+#: settings_menu.gd
+msgid "Fade out on Stop (tap again to cut it short)"
+msgstr "停止時にフェードアウト（もう一度タップで即停止）"
+
+#: settings_menu.gd
+msgid "Delete all parts"
+msgstr "すべてのパートを削除"
+
+#: settings_menu.gd
+msgid "Show the welcome tips"
+msgstr "最初のヒントを表示"
+
+#: settings_menu.gd
+msgid "Privacy policy"
+msgstr "プライバシーポリシー"
+
+#: settings_menu.gd
+msgid "Advanced  ▸"
+msgstr "詳細設定  ▸"
+
+#: settings_menu.gd
+msgid "Advanced  ▾"
+msgstr "詳細設定  ▾"
+
+#: settings_menu.gd
+msgid "Round to whole bars (auto-quantize)"
+msgstr "小節単位に丸める（オートクオンタイズ）"
+
+#: settings_menu.gd
+msgid "Detect repeats"
+msgstr "繰り返しを検出"
+
+#: settings_menu.gd
+msgid "Slowest tempo"
+msgstr "最も遅いテンポ"
+
+#: settings_menu.gd
+msgid "Fastest tempo"
+msgstr "最も速いテンポ"
+
+#: settings_menu.gd
+msgid "Restore defaults"
+msgstr "初期設定に戻す"
+
+#: settings_menu.gd
+msgid "Microphone"
+msgstr "マイク"
+
+#: settings_menu.gd
+msgid "Bluetooth pedal or keyboard: tap a key below to change it."
+msgstr "Bluetoothペダルまたはキーボード: 変えるには下のキーをタップ。"
+
+#: song_menu.gd
+msgid "Tap: more often (×1 … ×4).  Hold: remove."
+msgstr "タップ: 回数を増やす（×1 … ×4）。  長押し: 外す。"
+
+#: song_menu.gd
+msgid "Add:"
+msgstr "追加:"
+
+#: song_menu.gd
+msgid "As recorded"
+msgstr "録音した順"
+
+#: song_menu.gd
+msgid "Endless (intro only the first time)"
+msgstr "エンドレス（イントロは最初だけ）"
+
+#: songs_menu.gd
+msgid "Save"
+msgstr "保存"
+
+#: songs_menu.gd
+msgid "Export song as WAV …"
+msgstr "曲をWAVで書き出す …"
+
+#: songs_menu.gd
+msgid "Import a song (WAV, MP3) …"
+msgstr "曲を読み込む（WAV、MP3） …"
+
+#: songs_menu.gd
+msgid "Open:"
+msgstr "開く:"
+
+#: songs_menu.gd
+msgid "No songs saved yet."
+msgstr "保存した曲はまだありません。"
+
+#: timing_lane.gd
+msgid "Play along: left is early, right is late"
+msgstr "弾いてみて: 左は早い、右は遅い"
+
+#: timing_lane.gd
+msgid "Slowing down against the click"
+msgstr "クリックより遅くなっています"
+
+#: timing_lane.gd
+msgid "Speeding up against the click"
+msgstr "クリックより速くなっています"
+
+#: timing_lane.gd
+msgid "Steady"
+msgstr "安定"
+
+#: timing_lane.gd
+msgid "Uneven"
+msgstr "不安定"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, on the beat"
+msgstr "%s、拍ぴったり"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, on the offbeat"
+msgstr "%s、裏拍ぴったり"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, laid back: %d ms behind the beat"
+msgstr "%s、後ノリ: 拍より %d ms 遅い"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, laid back: %d ms behind the offbeat"
+msgstr "%s、後ノリ: 裏拍より %d ms 遅い"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, pushing: %d ms ahead of the beat"
+msgstr "%s、前ノリ: 拍より %d ms 早い"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, pushing: %d ms ahead of the offbeat"
+msgstr "%s、前ノリ: 裏拍より %d ms 早い"
+
+#: timing_lane.gd
+msgid "◀ early"
+msgstr "◀ 早い"
+
+#: timing_lane.gd
+msgid "late ▶"
+msgstr "遅い ▶"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Trim %s"
+msgstr "%s を短く"
+
+#: trim_dialog.gd
+#, c-format
+msgid "First bar: %d"
+msgstr "最初の小節: %d"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Last bar: %d"
+msgstr "最後の小節: %d"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Use suggested %d bars"
+msgstr "おすすめの%d小節を使う"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Use all %d bars"
+msgstr "%d小節すべて使う"
+
+#: tuner_dialog.gd
+msgid "Play one string"
+msgstr "弦を1本弾いてください"
+
+#: tuner_dialog.gd
+msgid "In tune"
+msgstr "合っています"
+
+#: tuner_dialog.gd
+msgid "Too low: tighten ↑"
+msgstr "低い: 締める ↑"
+
+#: tuner_dialog.gd
+msgid "Too high: loosen ↓"
+msgstr "高い: 緩める ↓"
+
+#: tuner_dialog.gd
+#, c-format
+msgid "%s string, heard %s, %.1f Hz, %+d cents"
+msgstr "%s弦、検出 %s、%.1f Hz、%+d セント"
+
+#: main.gd
+msgid "built-in"
+msgstr "内蔵"
+
+#: main.gd
+msgid "headset"
+msgstr "ヘッドセット"
+
+#: main.gd
+msgid "OK"
+msgstr "OK"
+
+#: main.gd
+msgid "Cancel"
+msgstr "キャンセル"
+
+#: key_button.gd
+msgid "none"
+msgstr "なし"

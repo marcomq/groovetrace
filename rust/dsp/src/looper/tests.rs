@@ -892,6 +892,26 @@ fn the_metronome_joins_the_player_and_keeps_the_first_beat() {
 }
 
 #[test]
+fn a_part_heard_by_the_microphone_is_not_judged() {
+    for (headphones, judged) in [(Some(true), true), (Some(false), false), (None, false)] {
+        let (mut l, mut c) = looper();
+        l.set_headphones(headphones);
+        l.command(LoopCommand::Load { slot: 0, audio: vec![0.0; 2 * (BAR + 40)].into(), bars: 1 }, &mut c);
+        l.command(LoopCommand::Metronome(true), &mut c);
+        l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
+        let beat = (BAR / 4) as u64;
+        let strike = |i: u64| if i % beat < 40 { 0.4 * (i as f32 * 2.0).sin() } else { 0.0 };
+        run_in(&mut l, &mut c, BAR, 256, strike);
+        assert_eq!(l.state().snapshot().strikes > 0, judged, "{headphones:?}");
+        l.command(LoopCommand::Stop, &mut c);
+        run_in(&mut l, &mut c, BAR, 256, |_| 0.0);
+        let before = l.state().snapshot().strikes;
+        run_in(&mut l, &mut c, BAR, 256, strike);
+        assert!(l.state().snapshot().strikes > before, "without a part, {headphones:?}");
+    }
+}
+
+#[test]
 fn a_corrected_tempo_does_not_click_twice() {
     let (mut l, mut c) = looper();
     let beat = BAR / 4;
@@ -957,6 +977,22 @@ fn over_a_loudspeaker_the_metronome_is_silent_for_a_take_but_keeps_counting() {
         assert_eq!(clicks(&out).len(), 4, "afterwards, {headphones:?}");
         run_in(&mut l, &mut c, BAR - 1000, 256, |_| 0.0);
     }
+}
+
+#[test]
+fn without_its_sound_the_metronome_keeps_its_beats_and_hears_the_strikes() {
+    let (mut l, mut c) = looper();
+    l.command(LoopCommand::Metronome(true), &mut c);
+    l.command(LoopCommand::Click(false), &mut c);
+    let beat = BAR / 4;
+    let strike = |i: u64| if i % (beat as u64) < 40 { 0.4 * (i as f32 * 2.0).sin() } else { 0.0 };
+    run_in(&mut l, &mut c, BAR, 256, strike);
+    assert!(l.state().snapshot().strikes >= 2, "{} strikes", l.state().snapshot().strikes);
+    assert_eq!(clicks(&run_in(&mut l, &mut c, BAR, 256, |_| 0.0)), [], "silent");
+    l.command(LoopCommand::Click(true), &mut c);
+    run_in(&mut l, &mut c, 1000, 256, |_| 0.0);
+    let out = run_in(&mut l, &mut c, BAR, 256, |_| 0.0);
+    assert_eq!(clicks(&out), [beat - 1000, 2 * beat - 1000, 3 * beat - 1000, BAR - 1000], "at the beats it kept");
 }
 
 /// At every tempo each click lies within a sample of its beat, a hundred beats on too: no drift.

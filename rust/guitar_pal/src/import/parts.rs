@@ -3,20 +3,20 @@
 
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 
 use dsp::clock::BarClock;
 use dsp::looper::{SLOTS, SONG_PARTS, seam_frames};
+use dsp::stretch::section;
 
-use super::stretch::{REACH, stretch};
 use super::{Import, Part, Sheet, WHOLE};
 use crate::loop_control::filled_up;
-use crate::song::{self, SavedLoop, Song, err};
+use crate::originals::Tape;
+use crate::song::{self, SavedLoop, SavedOriginal, Song, err};
 use crate::{Error, Result};
 
-/// A part is brought to the song's average tempo as a tape would be: this much is not heard as out of tune.
-const MAX_TAPE: f64 = 0.02;
-/// Beyond that it keeps its pitch. Players drift, and 4 bars with a beat too many are 6 % off.
-const MAX_STRETCH: f64 = 0.08;
+/// Players drift, and 4 bars with a beat too many are 6 % off.
+const MAX_STRETCH: f64 = section::MOST;
 /// About -50 dB: what is softer before and after a song is no part of it.
 const SILENCE: u16 = 100;
 /// A song that starts or ends this close to a bar line is not filled up with another bar.
@@ -108,7 +108,7 @@ impl Import {
     /// as (slot, times).
     pub fn write_whole(&self, dir: &Path, name: &str) -> Result<Vec<(usize, u32)>> {
         let (clock, bars, audio) = self.whole();
-        self.write(dir, name, clock.bpm, [WHOLE].into_iter(), &[(bars, audio)])?;
+        self.write(dir, name, clock.bpm, [WHOLE].into_iter(), &[(bars, audio)], None)?;
         Ok(vec![(0, 1)])
     }
 
@@ -120,11 +120,12 @@ impl Import {
             return Err(err(format!("{} ends after the song", part.name)));
         }
         let loops: Vec<_> = parts.iter().map(|p| (p.bars, self.cut(p))).collect();
-        self.write(dir, name, self.sheet.bpm, parts.iter().map(|p| p.name.as_str()), &loops)?;
+        self.write(dir, name, self.sheet.bpm, parts.iter().map(|p| p.name.as_str()), &loops, Some(&parts))?;
         Ok(plan.song)
     }
 
-    /// `loops` are the bars and the audio of each slot in use, `parts` their names.
+    /// `loops` are the bars and the audio of each slot in use, `parts` their names. With the sections they are
+    /// `cut_from`, the song itself is written too.
     fn write<'a>(
         &self,
         dir: &Path,
@@ -132,12 +133,25 @@ impl Import {
         bpm: f32,
         parts: impl Iterator<Item = &'a str>,
         loops: &[(u32, Vec<f32>)],
+        cut_from: Option<&[&Part]>,
     ) -> Result<()> {
         let folder = song::folder(dir, name)?;
         if folder.exists() {
             return Err(err(format!("{name:?} already exists")));
         }
         let names = slot_names(parts);
+        let tape = cut_from.map(|_| Arc::new(Tape::song(self.audio.clone())));
+        let tapes: Vec<_> = tape.into_iter().filter_map(|t| Some((t.name()?.to_string(), t))).collect();
+        let original = |part: &Part, file: &str| {
+            let span = self.span(part);
+            let beats = (part.bars * self.sheet.beats_per_bar) as f64;
+            let bpm = (beats * 60.0 * self.rate as f64 / (span.end - span.start) as f64) as f32;
+            SavedOriginal { track: 0, file: file.into(), bpm, semitones: 0, start: Some(span.start) }
+        };
+        let from_song = |slot: usize| {
+            let part = cut_from.and_then(|parts| parts.get(slot));
+            part.zip(tapes.first()).map(|(part, (file, _))| original(part, file)).into_iter().collect()
+        };
         let saved = |(slot, &(bars, _)): (usize, &(u32, Vec<f32>))| SavedLoop {
             slot,
             bars,
@@ -145,7 +159,7 @@ impl Import {
             gain: 1.0,
             muted: false,
             layers: Vec::new(),
-            originals: Vec::new(),
+            originals: from_song(slot),
         };
         let song = Song {
             bpm,
@@ -156,7 +170,7 @@ impl Import {
             semitones: 0,
         };
         let audio: Vec<Vec<&[f32]>> = loops.iter().map(|(_, pcm)| vec![pcm.as_slice()]).collect();
-        song::write(&folder, &song, &audio)
+        song::write_all(&folder, &song, &audio, &[], &tapes)
     }
 
     /// The song as it was played, on its own bar lines: what comes before the first and after the last one is
@@ -204,17 +218,11 @@ impl Import {
         let bar = BarClock::new(rate, self.sheet.bpm, self.sheet.beats_per_bar).samples_per_bar() as usize;
         let (length, seam) = (part.bars as usize * bar, seam_frames(rate) as usize);
         let played = span.end - span.start;
-        let taken = played + 2 * seam + REACH;
+        let taken = played + section::tail(seam);
         let mut stereo: Vec<f32> =
             self.audio[2 * span.start..].iter().take(2 * taken).map(|&s| s as f32 / 32_768.0).collect();
         stereo.resize(2 * taken, 0.0);
-        let mut cut = if (played as f64 / length as f64 - 1.0).abs() > MAX_TAPE {
-            stretch(&stereo, played, length, length + seam)
-        } else {
-            song::resample(&stereo, played as u32, length as u32)
-        };
-        cut.resize(2 * (length + seam), 0.0);
-        cut
+        section::fit(&stereo, played, length, seam)
     }
 }
 

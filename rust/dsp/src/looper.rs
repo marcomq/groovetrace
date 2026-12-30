@@ -263,6 +263,7 @@ pub struct Looper {
     fading: Option<Fade>,
     queued: Option<(usize, u64)>,
     metronome: bool,
+    click_heard: bool,
     /// Beat 0 of the clicks: `origin`, or while the metronome runs alone, a grid of its own.
     grid: Option<u64>,
     /// The control side waits for a take: over a loudspeaker the metronome keeps quiet for it.
@@ -309,6 +310,7 @@ impl Looper {
             fading: None,
             queued: None,
             metronome: false,
+            click_heard: true,
             grid: None,
             listening: false,
             joined: false,
@@ -395,6 +397,7 @@ impl Looper {
             LoopCommand::Solo { slot, track, on } => self.choose_track(slot, track, on, |s| &mut s.solo, sink),
             LoopCommand::Semitones(semitones) => self.semitones = semitones,
             LoopCommand::Metronome(on) => (self.metronome, self.joined) = (on, false),
+            LoopCommand::Click(on) => self.click_heard = on,
             LoopCommand::Join { bpm, beats_per_bar, heard } => {
                 self.join(bpm, beats_per_bar, heard.saturating_sub(self.offset), sink)
             }
@@ -560,11 +563,12 @@ impl Looper {
         self.next_click = (grid + clock.beat_at(self.click_beat)).max(self.now);
     }
 
-    /// How far a strike is off the eighth it was meant for, for whoever plays to the metronome.
+    /// How far a strike is off the eighth it was meant for, for whoever plays to the metronome or a loop. Without
+    /// headphones the loop itself would be judged: then only while none is heard.
     fn judge(&mut self, input: f32) {
         let struck = self.struck.push_sure(input);
-        let loop_heard = self.headphones == Some(false) && (self.voice.is_some() || self.fading.is_some());
-        if !struck || !self.metronome || loop_heard {
+        let loop_heard = self.speaker() && (self.voice.is_some() || self.fading.is_some());
+        if !struck || loop_heard {
             return;
         }
         let late = self.offset + self.struck.sure_frames();
@@ -593,7 +597,7 @@ impl Looper {
         }
         let Some(grid) = self.grid else { return 0.0 };
         if self.now == self.next_click {
-            if self.metronome && !self.hushed() {
+            if self.metronome && self.click_heard && !self.hushed() {
                 let downbeat = self.click_beat.is_multiple_of(self.click_clock().beats_per_bar as u64);
                 self.click = (self.now, CLICK_HZ[usize::from(!downbeat)]);
             }

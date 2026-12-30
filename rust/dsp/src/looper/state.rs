@@ -65,7 +65,7 @@ pub struct LoopState {
     pub slot_solo: [AtomicU32; SLOTS],
     /// How far the parts are from the pitch they were played at.
     pub semitones: AtomicI32,
-    /// Strikes to the metronome so far. The last one is `strike_ms` after (before: below 0) its beat, or the eighth that
+    /// Strikes to the metronome or a loop so far. The last one is `strike_ms` after (before: below 0) its beat, or the eighth that
     /// follows that beat, whichever is nearest.
     pub strikes: AtomicU32,
     pub strike_beat: AtomicU32,

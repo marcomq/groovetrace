@@ -18,9 +18,15 @@ const ENDS: f32 = 0.1;
 /// A song whose second best key fits within this of the best may be in either.
 const UNSURE: f32 = 0.03;
 /// How well a chord fits a major key: major and minor triads by the semitones from the key's tonic to their root.
-/// The major chord on 4 leads to the relative minor; the one on 10 is common in rock.
-const MAJOR_FIT: [f32; 12] = [1.0, 0.0, 0.3, 0.0, 0.5, 1.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.0];
-const MINOR_FIT: [f32; 12] = [0.0, 0.0, 1.0, 0.0, 1.0, 0.3, 0.0, 0.3, 0.0, 1.0, 0.0, 0.0];
+/// The two chords at home, on 0 and minor on 9, count most. The major chord on 4 leads to the relative minor, the one
+/// on 2 is common there; the one on 10 is common in rock.
+const MAJOR_FIT: [f32; 12] = [1.0, 0.0, 0.5, 0.0, 0.5, 0.85, 0.0, 0.85, 0.0, 0.0, 0.5, 0.0];
+const MINOR_FIT: [f32; 12] = [0.0, 0.0, 0.85, 0.0, 0.85, 0.3, 0.0, 0.3, 0.0, 1.0, 0.0, 0.0];
+/// Songs and loops mostly begin at home, and some end there: what the first and the last chord add to that key's fit.
+const FIRST: f32 = 0.08;
+const LAST: f32 = 0.03;
+/// The same for a whole song, in frames, up to this many: a key change must still be found.
+const HOME_FRAMES: usize = 200;
 const MAJOR: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const MINOR: [&str; 12] = ["Cm", "C#m", "Dm", "D#m", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"];
 
@@ -60,7 +66,8 @@ pub fn keys(take: &[f32], rate: f32, most: usize) -> Vec<KeySpan> {
         let to = from + same.len();
         let end_s = if to == path.len() { take.len() as f64 / rate as f64 } else { seconds(to) };
         let mut keys: Vec<Key> = (0..12).filter_map(|tonic| key(&chords[from..to], tonic)).collect();
-        keys.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let ends = ends(&chords[from..to]);
+        keys.sort_by(|a, b| (b.score + ends[b.tonic]).total_cmp(&(a.score + ends[a.tonic])));
         keys.truncate(most);
         if !keys.is_empty() {
             spans.push(KeySpan { start_s: seconds(from), end_s, keys });
@@ -94,9 +101,11 @@ pub fn of_parts(parts: &[Chords]) -> PartKeys {
     let sure = |tonic: usize| {
         let here: Vec<Option<Triad>> =
             all.iter().zip(&path).filter(|&(_, t)| *t == tonic).map(|(chord, _)| *chord).collect();
+        let ends = ends(&here);
         let best = key(&here, tonic)?;
         let others = (0..12).filter(|&t| t != tonic).filter_map(|t| key(&here, t));
-        others.into_iter().all(|other| best.score - other.score >= UNSURE).then_some(best)
+        let least = best.score + ends[tonic] - UNSURE;
+        others.into_iter().all(|other| other.score + ends[other.tonic] <= least).then_some(best)
     };
     let mut from = 0;
     let part = |p: &Chords| {
@@ -107,8 +116,17 @@ pub fn of_parts(parts: &[Chords]) -> PartKeys {
     PartKeys { parts: parts.iter().map(part).collect(), main: most(&path).and_then(sure) }
 }
 
-/// Root and whether it is minor.
-type Triad = (usize, bool);
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Third {
+    Major,
+    Minor,
+    /// A power chord: its overtones sound like a major third, which nobody played.
+    Open,
+}
+use Third::{Major, Minor, Open};
+
+/// Its root and its third.
+type Triad = (usize, Third);
 
 /// The triad of each frame, `None` where there is none.
 #[derive(Debug, Clone)]
@@ -132,21 +150,41 @@ pub fn chords(take: &[f32], rate: f32) -> Chords {
     let triad = |i: usize| {
         let near = &chroma[i.saturating_sub(1)..(i + 2).min(chroma.len())];
         let c = std::array::from_fn(|pc| near.iter().map(|c| c[pc]).sum());
-        let all = (0..24).map(|t| (t % 12, t >= 12));
-        let fit = |(root, minor)| similarity(&c, root, if minor { Quality::Minor } else { Quality::Major });
-        let (best, score) = all.map(|t| (t, fit(t))).max_by(|a, b| a.1.total_cmp(&b.1))?;
-        (score >= CHORD).then_some(best)
+        let all = (0..24).map(|t| (t % 12, if t < 12 { Major } else { Minor }));
+        let fit = |(root, third)| similarity(&c, root, if third == Minor { Quality::Minor } else { Quality::Major });
+        let ((root, third), score) = all.map(|t| (t, fit(t))).max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let third = if similarity(&c, root, Quality::Power) >= score { Open } else { third };
+        (score >= CHORD).then_some((root, third))
     };
     Chords((0..chroma.len()).map(triad).collect())
 }
 
-fn fit((root, minor): Triad, tonic: usize) -> f32 {
-    (if minor { MINOR_FIT } else { MAJOR_FIT })[(root + 12 - tonic) % 12]
+fn fit((root, third): Triad, tonic: usize) -> f32 {
+    let step = (root + 12 - tonic) % 12;
+    match third {
+        Major => MAJOR_FIT[step],
+        Minor => MINOR_FIT[step],
+        Open => MAJOR_FIT[step].max(MINOR_FIT[step]),
+    }
+}
+
+/// Whether the major key on `tonic` or its relative minor is at home in this chord.
+fn is_home((root, third): Triad, tonic: usize) -> bool {
+    root == tonic && third != Minor || root == (tonic + 9) % 12 && third != Major
+}
+
+/// What the first and the last chord add to each major key.
+fn ends(chords: &[Option<Triad>]) -> [f32; 12] {
+    let mut heard = chords.iter().copied().flatten();
+    let first = heard.next();
+    let last = heard.next_back().or(first);
+    let add = |chord: Option<Triad>, tonic, much| if chord.is_some_and(|c| is_home(c, tonic)) { much } else { 0.0 };
+    std::array::from_fn(|tonic| add(first, tonic, FIRST) + add(last, tonic, LAST))
 }
 
 /// The major key of each frame that explains the chords best with few changes (Viterbi). Parts begin at `parts`.
 fn path(chords: &[Option<Triad>], parts: &[usize]) -> Vec<usize> {
-    let mut score = [0.0f32; 12];
+    let mut score = ends(chords).map(|at_home| at_home * chords.len().min(HOME_FRAMES) as f32);
     let mut came_from = Vec::with_capacity(chords.len());
     let best = |score: &[f32; 12]| (0..12).max_by(|&a, &b| score[a].total_cmp(&score[b])).unwrap_or(0);
     for (i, chord) in chords.iter().enumerate() {
@@ -180,9 +218,9 @@ fn key(chords: &[Option<Triad>], tonic: usize) -> Option<Key> {
     let (first, last) = (*heard.first()?, *heard.last()?);
     let count = heard.len() as f32;
     let relative = (tonic + 9) % 12;
-    let is_major = |c: &Triad| *c == (tonic, false);
+    let is_major = |c: &Triad| c.0 == tonic && c.1 != Minor;
     // Its own chord, and the major chord that leads to it.
-    let is_minor = |c: &Triad| *c == (relative, true) || *c == ((relative + 7) % 12, false);
+    let is_minor = |c: &Triad| c.0 == relative && c.1 != Major || *c == ((relative + 7) % 12, Major);
     let share = |is: &dyn Fn(&Triad) -> bool| {
         let ends = [first, last].iter().filter(|c| is(c)).count() as f32;
         heard.iter().filter(|c| is(c)).count() as f32 / count + ENDS * ends
@@ -209,19 +247,24 @@ mod tests {
             let phase = std::f32::consts::TAU * 440.0 * 2f32.powf((midi as f32 - 69.0) / 12.0) * t;
             (1..5).map(|h| (phase * h as f32).sin() * 0.5f32.powi(h)).sum::<f32>()
         };
-        let sample = |i: usize, (root, minor): Triad| {
+        let sample = |i: usize, (root, third): Triad| {
             let low = 48 + (root + up) % 12;
-            let notes = [low - 12, low, low + if minor { 3 } else { 4 }, low + 7];
+            let middle = match third {
+                Major => 4,
+                Minor => 3,
+                Open => 12,
+            };
+            let notes = [low - 12, low, low + middle, low + 7];
             0.1 * notes.iter().map(|&n| note(n, i as f32 / RATE)).sum::<f32>()
         };
         chords.iter().flat_map(|&c| (0..2 * RATE as usize).map(move |i| sample(i, c))).collect()
     }
 
-    const C: Triad = (0, false);
-    const F: Triad = (5, false);
-    const G: Triad = (7, false);
-    const E: Triad = (4, false);
-    const AM: Triad = (9, true);
+    const C: Triad = (0, Major);
+    const F: Triad = (5, Major);
+    const G: Triad = (7, Major);
+    const E: Triad = (4, Major);
+    const AM: Triad = (9, Minor);
 
     fn only(take: &[f32]) -> Key {
         let spans = keys(take, RATE, 1);
@@ -247,6 +290,25 @@ mod tests {
         assert!(major.minor_share < 0.3, "{major:?}");
         assert!(minor.minor_share > 0.7, "{minor:?}");
         assert!((0.4..=0.6).contains(&open.minor_share), "{open:?}");
+    }
+
+    #[test]
+    fn power_chords_and_the_chord_it_begins_with_tell_the_key() {
+        let open = |roots: [usize; 4]| roots.map(|root| (root, Open)).repeat(2);
+        let (d, em, a, bb) = ((2, Major), (4, Minor), (9, Major), (10, Major));
+        for (name, song, major) in [
+            ("E5 G5 A5 D5", open([4, 7, 9, 2]), "G"),
+            ("E5 C5 G5 D5", open([4, 0, 7, 2]), "G"),
+            ("A5 F5 G5 A5", open([9, 5, 7, 9]), "C"),
+            ("Em G D A", [em, G, d, a].repeat(2), "G"),
+            ("D G Em C", [d, G, em, C].repeat(2), "G"),
+            ("G F C G", [G, F, C, G].repeat(2), "G"),
+            ("C Bb F C", [C, bb, F, C].repeat(2), "C"),
+            ("D G A D", [d, G, a, d].repeat(2), "D"),
+        ] {
+            let song = of_parts(&[chords(&play(&song, 0), RATE)]);
+            assert_eq!(song.main.map(|k| k.major), Some(major), "{name}");
+        }
     }
 
     #[test]
@@ -280,7 +342,7 @@ mod tests {
         assert_eq!(tonics(&song), [Some(7), Some(5)]);
 
         // In C and in G alike.
-        let song = of_parts(&[part(&[C, G, C, G], 0)]);
+        let song = of_parts(&[part(&[AM, (2, Major), AM, (2, Major)], 0)]);
         assert_eq!((tonics(&song), song.main), (vec![None], None));
 
         assert_eq!(of_parts(&[]), PartKeys { main: None, parts: vec![] });

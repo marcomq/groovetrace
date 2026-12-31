@@ -58,6 +58,7 @@ fn every_open_string_has_its_pitch() {
                 .filter_map(|e| if let Event::Frame(f) = e { Some((f.freq.unwrap_or(1.0), f.clarity)) } else { None })
                 .skip(8)
                 .collect();
+            assert_eq!(heard.len(), 23, "{midi}: 2 s, a frame every 64 ms, without the first 8");
             let right = heard.iter().filter(|(g, clarity)| *clarity > 0.9 && (1200.0 * (g / f).log2()).abs() < 5.0);
             assert_eq!(right.count(), heard.len(), "{midi}, {f} Hz, phone: {phone}: {heard:?}");
         }

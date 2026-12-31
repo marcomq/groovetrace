@@ -1,6 +1,6 @@
 #!/bin/bash
 # Usage: ./check.sh [quick|full] [--force]
-# quick: after every change. full: once before handing over; CI runs the same with --force.
+# quick: after every change. full: once before handing over. CI runs `./build.sh test-all` instead: no format, no clippy.
 # A step that was green for the same files and command is skipped, so running it twice costs nothing.
 # Steps run in a copy (.check/tree): an open app, its data and its build stay untouched.
 set -u
@@ -52,14 +52,16 @@ stop() {
 rm -f .check/running/*
 
 # The files as they are now, uncommitted ones too; what is gone here goes from the copy as well.
-git ls-files -co --exclude-standard | sort -u | while IFS= read -r f; do
+# With -z git does not quote names; only a line break in one is not supported.
+git ls-files -z -co --exclude-standard | tr '\0' '\n' | LC_ALL=C sort -u | while IFS= read -r f; do
     if [ -f "$f" ]; then printf '%s\n' "$f"; fi
 done > .check/files.new
 touch .check/files
-comm -23 .check/files .check/files.new | while IFS= read -r f; do rm -f ".check/tree/$f"; done
+LC_ALL=C comm -23 .check/files .check/files.new | while IFS= read -r f; do rm -f ".check/tree/$f"; done
 mv .check/files.new .check/files
-rsync -ac --files-from=.check/files ./ .check/tree/ || exit 2
-(cd .check/tree && git hash-object --no-filters --stdin-paths < ../files) \
+# As ./name: a # or " at the beginning would mean something else to rsync and git.
+sed 's|^|./|' .check/files | rsync -ac --files-from=- ./ .check/tree/ || exit 2
+(cd .check/tree && sed 's|^|./|' ../files | git hash-object --no-filters --stdin-paths) \
     | paste - .check/files <(perl -lne 'print -x $_ ? "x" : "-"' .check/files) > .check/hashes
 
 # One number for the files in $1.
@@ -89,6 +91,8 @@ limited() {
 step() {
     name=$1; seconds=$2; cmd=$4; begin=$SECONDS
     key="$(state "$3") $cmd"
+    # The Rust tests read it: other seeds are another run.
+    if [ "$3" = rust ]; then key="$key${REPEAT_SEEDS:+ REPEAT_SEEDS=$REPEAT_SEEDS}"; fi
     if [ -z "$force" ] && [ "$(cat ".check/green/$name" 2>/dev/null)" = "$key" ]; then
         echo "same   $name: green for these files already"; return 0
     fi

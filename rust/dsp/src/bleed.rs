@@ -167,7 +167,8 @@ impl Bleed {
             for side in &mut self.sides {
                 side.room.iter_mut().zip(&side.span).for_each(|(w, x)| *w += by * x);
             }
-            self.learned = self.learned.saturating_add(1);
+            // A microphone that is still silent tells nothing about the room.
+            self.learned = self.learned.saturating_add(u32::from(self.powers[1] > 0.0));
         }
         for (p, now) in self.powers.iter_mut().zip([left, theirs]) {
             *p += self.fade * (now * now - *p);

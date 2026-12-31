@@ -938,7 +938,7 @@ fn beside_a_part_the_metronome_joins_the_player_and_the_part_keeps_its_tempo() {
 }
 
 /// A part of eighths over a loudspeaker, late and in a room; the player strikes the beats, 20 ms late. The part may
-/// be `wide`, another one on each side, and the microphone nearer to the left.
+/// be `wide`, another one on each side, and the microphone nearer to the left. It may hear nothing at first (`deaf`).
 #[test]
 fn over_a_loudspeaker_only_the_player_is_judged() {
     const RATE: usize = 48_000;
@@ -948,10 +948,16 @@ fn over_a_loudspeaker_only_the_player_is_judged() {
         let noise = ((at * 7919 + seed * 104_729) as f32 * 12.9898).sin() * 43_758.547;
         (noise - noise.floor() - 0.5) * (-(at as f32) / 1500.0).exp()
     };
-    for (headphones, ms, wide) in
-        [(None, 50, false), (Some(false), 50, false), (None, 10, false), (None, 50, true), (None, 10, true)]
-    {
-        let case = format!("{headphones:?}, {ms} ms, wide: {wide}");
+    for (headphones, ms, wide, deaf) in [
+        (None, 50, false, false),
+        (Some(false), 50, false, false),
+        (None, 10, false, false),
+        (None, 50, true, false),
+        (None, 10, true, false),
+        (None, 50, false, true),
+        (Some(false), 10, true, true),
+    ] {
+        let case = format!("{headphones:?}, {ms} ms, wide: {wide}, deaf: {deaf}");
         let delay = ms * RATE / 1000;
         let eighth = |i: usize, seed: usize| 0.5 * pick(i % (bar / 8), seed + i / (bar / 8));
         let part: Vec<f32> = (0..bar).flat_map(|i| [eighth(i, 1), eighth(i, if wide { 50 } else { 1 })]).collect();
@@ -964,7 +970,7 @@ fn over_a_loudspeaker_only_the_player_is_judged() {
         l.command(LoopCommand::Metronome(true), &mut c);
         l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
         let mut out = Vec::new();
-        let mut strikes = |bars: usize, plays: bool| {
+        let mut strikes = |bars: usize, plays: bool, deaf: bool| {
             let before = l.state().snapshot().strikes;
             for _ in 0..bars * bar / BLOCK {
                 let at = out.len();
@@ -974,7 +980,7 @@ fn over_a_loudspeaker_only_the_player_is_judged() {
                     _ => 0.0,
                 };
                 let mic = |i| 0.4 * heard(i, delay) + 0.15 * heard(i, delay + 500) + player(i);
-                let mut left: Vec<f32> = (at..at + BLOCK).map(mic).collect();
+                let mut left: Vec<f32> = (at..at + BLOCK).map(|i| if deaf { 0.0 } else { mic(i) }).collect();
                 let mut right = left.clone();
                 l.process(&mut left, &mut right, &mut [0.0; BLOCK], &mut c);
                 l.played(&left, &right);
@@ -983,8 +989,11 @@ fn over_a_loudspeaker_only_the_player_is_judged() {
             let now = l.state().snapshot();
             (now.strikes - before, now.strike_ms)
         };
-        assert!(strikes(6, false).0 <= 1, "{case}: the part strikes nothing");
-        let (count, ms) = strikes(4, true);
+        if deaf {
+            strikes(3, false, true);
+        }
+        assert!(strikes(6, false, false).0 <= 1, "{case}: the part strikes nothing");
+        let (count, ms) = strikes(4, true, false);
         assert!((14..=17).contains(&count), "{case}: {count} of 16");
         assert!((ms - 20.0).abs() < 3.0, "{case}: {ms} ms");
     }

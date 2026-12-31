@@ -56,6 +56,20 @@ impl Biquad {
         }
     }
 
+    pub fn lowpass(sample_rate: f32, hz: f32, q: f32) -> Self {
+        let (cos, alpha) = Self::omega(sample_rate, hz, q);
+        let a0 = 1.0 + alpha;
+        let b = (1.0 - cos) / 2.0;
+        Self {
+            b0: b / a0,
+            b1: 2.0 * b / a0,
+            b2: b / a0,
+            a1: -2.0 * cos / a0,
+            a2: (1.0 - alpha) / a0,
+            ..Self::passthrough()
+        }
+    }
+
     pub fn notch(sample_rate: f32, hz: f32, q: f32) -> Self {
         let (cos, alpha) = Self::omega(sample_rate, hz, q);
         let a0 = 1.0 + alpha;

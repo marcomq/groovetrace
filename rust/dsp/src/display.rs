@@ -6,12 +6,16 @@ use std::sync::Arc;
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
 
-const FFT_LEN: usize = 2048;
-const HISTORY: usize = 2048;
-const F_LO: f32 = 40.0;
-const F_HI: f32 = 16_000.0;
+const FFT_LEN: usize = 4096;
+const HISTORY: usize = 4096;
+/// The centres of the first and the last band: from a guitar's low E to the overtones of its highest notes.
+const F_LO: f32 = 70.0;
+const F_HI: f32 = 5_000.0;
 const DB_FLOOR: f32 = -66.0;
-const DB_CEIL: f32 = -6.0;
+const DB_CEIL: f32 = -10.0;
+/// What a guitar's overtones lose per octave, given back above `TILT_FROM`.
+const TILT_DB: f32 = 3.0;
+const TILT_FROM: f32 = 200.0;
 /// Samples the waveform spans (about 10 ms at 48 kHz).
 const WAVE_SPAN: usize = 512;
 
@@ -49,7 +53,7 @@ impl Display {
         self.history[HISTORY - n..].copy_from_slice(&samples[samples.len() - n..]);
     }
 
-    /// Fills `spectrum` (40 Hz .. 16 kHz, log-spaced) with levels in 0..1 and `wave` with the waveform in -1..1;
+    /// Fills `spectrum` (70 Hz .. 5 kHz, log-spaced) with levels in 0..1 and `wave` with the waveform in -1..1;
     /// returns the RMS of the last `WAVE_SPAN` samples.
     pub fn analyze(&mut self, spectrum: &mut [f32], wave: &mut [f32]) -> f32 {
         self.bands(spectrum);
@@ -77,10 +81,11 @@ impl Display {
         let bin_hz = self.sample_rate / FFT_LEN as f32;
         let last = FFT_LEN / 2 - 1;
         let mag = |b: usize| self.spectrum[b].norm();
-        let n = out.len();
+        let steps = (out.len() - 1) as f32;
+        let at = |k: f32| F_LO * (F_HI / F_LO).powf(k / steps);
         for (k, o) in out.iter_mut().enumerate() {
-            let b0 = F_LO * (F_HI / F_LO).powf(k as f32 / n as f32) / bin_hz;
-            let b1 = F_LO * (F_HI / F_LO).powf((k + 1) as f32 / n as f32) / bin_hz;
+            let b0 = at(k as f32 - 0.5) / bin_hz;
+            let b1 = at(k as f32 + 0.5) / bin_hz;
             // Bands narrower than a bin interpolate at their centre, else neighbours would share a bin (steps).
             let peak = if b1 - b0 < 1.0 {
                 let x = (0.5 * (b0 + b1)).clamp(1.0, (last - 1) as f32);
@@ -90,7 +95,8 @@ impl Display {
                 let lo = (b0.ceil() as usize).clamp(1, last);
                 (lo..=(b1.floor() as usize).clamp(lo, last)).map(mag).fold(0.0, f32::max)
             } * norm;
-            let db = 20.0 * peak.max(1e-9).log10();
+            let tilt = TILT_DB * (at(k as f32) / TILT_FROM).log2().max(0.0);
+            let db = 20.0 * peak.max(1e-9).log10() + tilt;
             *o = ((db - DB_FLOOR) / (DB_CEIL - DB_FLOOR)).clamp(0.0, 1.0);
         }
     }
@@ -124,11 +130,23 @@ mod tests {
         let (mut spectrum, mut wave) = ([0.0; 64], [0.0; 128]);
         let rms = d.analyze(&mut spectrum, &mut wave);
         let peak = (0..64).max_by(|&x, &y| spectrum[x].total_cmp(&spectrum[y])).unwrap();
-        let band = (64.0 * (1000.0f32 / F_LO).ln() / (F_HI / F_LO).ln()) as usize;
+        let band = (63.0 * (1000.0f32 / F_LO).ln() / (F_HI / F_LO).ln()).round() as usize;
         assert!(peak.abs_diff(band) <= 1, "peak {peak}, expected {band}");
         assert!(spectrum[peak] > 0.85, "level {}", spectrum[peak]);
         assert!(spectrum[5] < 0.2 && spectrum[60] < 0.2);
         assert!((rms - 0.5 / 2f32.sqrt()).abs() < 0.01, "rms {rms}");
+    }
+
+    #[test]
+    fn open_strings_have_bands_of_their_own() {
+        let peaks = [82.4, 110.0, 146.8, 196.0, 246.9, 329.6].map(|hz| {
+            let mut d = Display::new(48_000.0);
+            d.push(&sine(hz, 0.1));
+            let (mut spectrum, mut wave) = ([0.0; 27], [0.0; 128]);
+            d.analyze(&mut spectrum, &mut wave);
+            (0..27).max_by(|&x, &y| spectrum[x].total_cmp(&spectrum[y])).unwrap()
+        });
+        assert!(peaks.is_sorted_by(|a, b| a < b), "{peaks:?}");
     }
 
     #[test]

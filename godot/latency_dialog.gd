@@ -29,9 +29,14 @@ func setup(guitar: Node) -> void:
 	guitar.latency_measured.connect(_on_measured)
 
 
-func open(headphones: bool) -> void:
-	_how.text = (tr("Take the headphones off and hold one earphone right at the microphone.") if headphones
-		else tr("Turn the volume up and keep quiet.")) + " " + tr("Then tap Measure: five short tones, 7 seconds.")
+## On a computer it may be neither: nobody can tell.
+func open(headphones: bool, loudspeaker: bool) -> void:
+	var how := tr("Take the headphones off and hold one earphone right at the microphone.")
+	if loudspeaker:
+		how = tr("Turn the volume up and keep quiet.")
+	elif not headphones:
+		how = tr("With headphones: hold one earphone right at the microphone. With loudspeakers: turn the volume up and keep quiet.")
+	_how.text = how + " " + tr("Then tap Measure: five short tones, 7 seconds.")
 	if not _measure.disabled:
 		_status.text = ""
 	popup_centered(Vector2i(640, 560))

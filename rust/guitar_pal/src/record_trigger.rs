@@ -17,6 +17,8 @@
 //! Nothing starts or stops recording: the looper always writes the microphone to its history, and a take is cut out
 //! of it afterwards. The last one is kept (`Kept`), to be cut otherwise: another length, other bars, or finely.
 
+mod retime;
+
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -28,9 +30,9 @@ use std::time::{Duration, Instant};
 
 use dsp::clock::BarClock;
 use dsp::groove::{Settling, groove};
-use dsp::looper::{DEFAULT_TAKE_S, Layers, LoopCommand, LoopSnapshot, MAX_BARS, MAX_TAKE_S, SLOTS, seam_frames};
+use dsp::looper::{DEFAULT_TAKE_S, LoopCommand, LoopSnapshot, MAX_BARS, MAX_TAKE_S, SLOTS, seam_frames};
 use dsp::repeat::{self, Analysis, Choice, POST_ROLL_S, Search};
-use dsp::stretch::replay;
+use dsp::stretch::{replay, section};
 use mq_bridge::Publisher;
 use serde::{Deserialize, Serialize};
 
@@ -59,12 +61,8 @@ const HEARD_S: f32 = 0.15;
 const CLICK_RANGE: f32 = 1.06;
 /// A loop that starts this close to a click, in beats, was meant for it: the metronome then keeps its place.
 const ON_THE_CLICK: f64 = 0.15;
-/// `Job::Retime` keeps originals of up to this much together in memory, 70 MB at 48 kHz, and the others on disk.
-const ORIGINALS_S: f32 = 180.0;
-/// An octave either way.
-const MAX_SEMITONES: i32 = 12;
-/// The looper takes the new loops in with its next callback.
-const RETIME_WAIT: Duration = Duration::from_secs(1);
+/// How far the fine cut of an imported part reaches into the song before and after it.
+const AROUND_BARS: usize = 16;
 const PLACE_WAIT: Duration = Duration::from_secs(1);
 const JOIN_WAIT: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(5);
@@ -368,7 +366,7 @@ impl Worker {
     fn follow(&mut self) {
         let Some(f) = self.following.filter(|f| f.looked_at.elapsed() >= FOLLOW_EVERY) else { return };
         let Some((rate, st)) = self.state() else { return };
-        if st.playing.is_some() || !alone(&st, None) {
+        if st.playing.is_some() || (self.listening.is_some() && !alone(&st, None)) {
             return self.following = None;
         }
         let mut f = Following { looked_at: Instant::now(), ..f };
@@ -400,15 +398,15 @@ impl Worker {
         self.following = settled.is_none().then_some(f);
     }
 
-    /// Whether the metronome runs at `bpm` now: the looper refuses `LoopCommand::Join` once there is a part.
+    /// Whether the metronome runs at `bpm` now: the looper refuses `LoopCommand::Join` once a part plays.
     fn joined(&self, bpm: f32) -> bool {
         let start = Instant::now();
         while start.elapsed() < JOIN_WAIT {
             let Some((_, st)) = self.state() else { return false };
-            if st.playing.is_some() || !alone(&st, None) {
+            if st.playing.is_some() {
                 return false;
             }
-            if st.metronome && st.bpm == bpm {
+            if st.metronome && st.click_bpm == bpm {
                 return true;
             }
             std::thread::sleep(POLL);
@@ -583,18 +581,29 @@ impl Worker {
         let (rate, st) = self.state().ok_or("cut")?;
         let (bpm, beats_per_bar) = (st.bpm, st.beats_per_bar);
         let bar = BarClock::new(rate, bpm, beats_per_bar).samples_per_bar() as usize;
-        let (start, len) = (st.slot_start[slot] as usize * bar, st.slot_bars[slot] as usize * bar);
-        let end = st.slot_available[slot] as usize * bar;
+        let original = lock(&self.loops).original(copy.numbers[0]);
+        let around = original.as_ref().filter(|o| o.in_song().is_some()).map(|o| song_around(o, slot, &st, rate));
+        let (stereo, start, end, original) = match around {
+            Some(Ok(Around { stereo, start, end, original })) => (stereo, start, end, Some(original)),
+            other => {
+                if let Some(Err(e)) = other {
+                    eprintln!("guitar_pal: the imported song of slot {slot}: {e}");
+                }
+                let (start, end) = (st.slot_start[slot] as usize * bar, st.slot_available[slot] as usize * bar);
+                (copy.audio().to_vec(), start, end, original)
+            }
+        };
+        let (len, origin) = (st.slot_bars[slot] as usize * bar, start % bar);
         let first = alone(&st, Some(slot));
-        let take = Arc::new(TakeAudio::new(copy.audio().to_vec(), rate));
-        let range = TrimRange { start: st.slot_start[slot], available: st.slot_available[slot], suggested: None };
+        let take = Arc::new(TakeAudio::new(stereo, rate));
+        let (start_bar, available) = ((start / bar) as u32, ((end - origin) / bar) as u32);
+        let range = TrimRange { start: start_bar, available, suggested: None };
         let cut = FineCut { take: take.clone(), start, len, bpm, beats_per_bar, free: first };
         let mut loops = lock(&self.loops);
         if loops.generation() != generation || loops.slot_edits(slot) != edits {
             return Err("cut");
         }
         loops.keep_take(Some((slot, range, cut)));
-        let original = loops.original(copy.numbers[0]);
         drop(loops);
         self.kept = Some(Kept {
             slot,
@@ -602,7 +611,7 @@ impl Worker {
             from: None,
             end,
             analysis: Analysis { start: 0, end, choices: Vec::new(), passes: 1 },
-            grid: Grid { origin: 0, end, bpm },
+            grid: Grid { origin, end, bpm },
             first,
             choices: Vec::new(),
             beats_per_bar,
@@ -634,111 +643,6 @@ impl Worker {
         let before = start.saturating_sub(k.analysis.start) / bar;
         let grid = Grid { origin: start - before * bar, end: k.end.max(start + len), bpm };
         self.place(rate, Choice { len, bars, bpm }, grid, start, len, true);
-    }
-
-    fn retime(&mut self, bpm: f32, semitones: i32) -> Result<(), &'static str> {
-        let (rate, state) = lock(&self.loops).attached().ok_or("busy")?;
-        let audio = std::array::from_fn::<_, SLOTS, _>(|s| state.audio(s));
-        let revisions = audio.map(|a| a.0);
-        let st = state.snapshot();
-        if self.listening.is_some() || st.running || st.fading {
-            return Err("busy");
-        }
-        if !(-MAX_SEMITONES..=MAX_SEMITONES).contains(&semitones) {
-            return Err("range");
-        }
-        // The UI knows whole numbers: the one of the tempo now or of a recorded one is that tempo.
-        let bar = |bpm| BarClock::new(rate, bpm, st.beats_per_bar).samples_per_bar() as usize;
-        let mut originals: [Vec<Option<Original>>; SLOTS] = {
-            let mut loops = lock(&self.loops);
-            let mut original = |s: usize, track: usize| {
-                let o = loops.original(audio[s].1[track])?;
-                // Only the loop can be trimmed: layers are as long as what is left of it.
-                let trimmed = if track == 0 { st.slot_start[s] as usize * bar(o.bpm) } else { 0 };
-                Some(o.cut(trimmed, usize::MAX, o.bpm))
-            };
-            let tracks = |s: usize| if st.slot_bars[s] > 0 { 1 + st.slot_layers[s] as usize } else { 0 };
-            std::array::from_fn(|s| (0..tracks(s)).map(|track| original(s, track)).collect())
-        };
-        let recorded = originals.iter().flatten().flatten().map(|o| o.bpm);
-        let known = std::iter::once(st.bpm).chain(recorded).find(|known| known.round() == bpm);
-        let bpm = known.unwrap_or(bpm);
-        let clock = BarClock::new(rate, bpm, st.beats_per_bar);
-        if alone(&st, None) || (clock.bpm, semitones) == (st.bpm, st.semitones) {
-            return Ok(());
-        }
-        self.say(LoopStatus::Retiming);
-        let seam = seam_frames(rate) as usize;
-        let mut audio: [Option<Box<[f32]>>; SLOTS] = Default::default();
-        let mut layers: [Layers; SLOTS] = Default::default();
-        for slot in (0..SLOTS).filter(|&s| st.slot_bars[s] > 0) {
-            if originals[slot].iter().any(Option::is_none) {
-                let copy = Guitar::export(&self.loops, slot, false).map_err(|_| "busy")?;
-                let round = |layer: &[f32]| [layer, &layer[..2 * seam]].concat().into_boxed_slice();
-                let tracks = std::iter::once(copy.audio().into()).chain(copy.layers().map(round));
-                for (original, track) in originals[slot].iter_mut().zip(tracks) {
-                    original.get_or_insert_with(|| Original::new(track, st.bpm, st.semitones));
-                }
-            }
-            let bars = st.slot_bars[slot] as usize;
-            for (i, o) in originals[slot].iter().flatten().enumerate() {
-                if !(0.5..=2.0).contains(&(clock.bpm / o.bpm)) {
-                    return Err("range");
-                }
-                let (recorded, frames) = (bars * bar(o.bpm), bars * bar(clock.bpm));
-                let track = o.read(recorded, seam).map_err(|e| {
-                    eprintln!("guitar_pal: the original of slot {slot}: {e}");
-                    "original"
-                })?;
-                let mut track = replay(&track, recorded, frames, seam, semitones - o.semitones, rate);
-                if i == 0 {
-                    audio[slot] = Some(track.into());
-                } else {
-                    track.truncate(2 * frames);
-                    layers[slot][i - 1] = Some(track.into());
-                }
-            }
-        }
-        let retime = LoopCommand::Retime { bpm: clock.bpm, semitones, audio, layers, revisions };
-        lock(&self.loops).send(retime).map_err(|_| "busy")?;
-        self.forget_take();
-        let start = Instant::now();
-        let (mut made, mut all) = (HashMap::new(), true);
-        for (slot, originals) in originals.into_iter().enumerate().filter(|(_, o)| !o.is_empty()) {
-            let revision = revisions[slot] + 1;
-            let now = || (state.snapshot().bpm, state.snapshot().semitones);
-            let done =
-                || state.slot_revision[slot].load(Ordering::Relaxed) == revision && now() == (clock.bpm, semitones);
-            while !done() && start.elapsed() < RETIME_WAIT {
-                std::thread::sleep(POLL);
-            }
-            // Refused, or edited again already: then this is not what the slot was made from.
-            all &= done();
-            if done() {
-                made.extend(state.audio(slot).1.into_iter().zip(originals.into_iter().flatten()));
-            }
-        }
-        let mut loops = lock(&self.loops);
-        if all {
-            loops.set_originals(made)
-        } else {
-            loops.add_originals(made)
-        }
-        Ok(())
-    }
-
-    /// Puts the originals on disk that are too much together. One that can't go there stays in memory.
-    fn fit_originals(&self) {
-        let mut left = self.state().map_or(0, |(rate, _)| (ORIGINALS_S * rate) as usize);
-        let tapes = lock(&self.loops).tapes();
-        for tape in tapes {
-            let used = tape.in_memory() / 2;
-            if used <= left {
-                left -= used;
-            } else if let Err(e) = tape.move_to_disk(&self.temp_dir) {
-                eprintln!("guitar_pal: an original stays in memory: {e}");
-            }
-        }
     }
 
     /// Plays the selected range, in the bars of `grid`, while keeping the original audio for further adjustments;
@@ -842,6 +746,42 @@ impl Worker {
     fn refuse(&self, slot: usize, why: &str) {
         self.say(LoopStatus::Refused { slot: Some(slot), why: why.into() });
     }
+}
+
+/// An imported part in the song around it, at the tempo and the pitch of the parts.
+struct Around {
+    stereo: Vec<f32>,
+    /// The frame the part starts at, and the one the last whole bar ends at.
+    start: usize,
+    end: usize,
+    /// The song from frame 0 of `stereo` on.
+    original: Original,
+}
+
+/// `o` is what the loop in `slot` was made from.
+fn song_around(o: &Original, slot: usize, st: &LoopSnapshot, rate: f32) -> std::io::Result<Around> {
+    let bar = |bpm| BarClock::new(rate, bpm, st.beats_per_bar).samples_per_bar() as usize;
+    let (now, recorded) = (bar(st.bpm), bar(o.bpm));
+    let part = o.cut(st.slot_start[slot] as usize * recorded, usize::MAX, o.bpm);
+    let at = part.in_song().map_or(0, |(start, _)| start);
+    let before = at.min(AROUND_BARS * recorded);
+    let there = part.tape().frames().saturating_sub(at).div_ceil(recorded);
+    let own = st.slot_bars[slot] as usize;
+    let bars = there.clamp(own, own + AROUND_BARS);
+    let ratio = now as f64 / recorded as f64;
+    let start = (before as f64 * ratio).round() as usize;
+    let (from, end) = (before + bars * recorded, start + bars * now);
+    let original = part.earlier(before);
+    let seam = seam_frames(rate) as usize;
+    let semitones = st.semitones - o.semitones;
+    let stereo = if semitones == 0 && (ratio - 1.0).abs() <= section::MOST {
+        let song = original.read(from, section::tail(seam))?;
+        section::fit(&song, from, end, seam)
+    } else {
+        let song = original.read(from, seam)?;
+        replay(&song, from, end, seam, semitones, rate)
+    };
+    Ok(Around { stereo, start, end, original })
 }
 
 /// The audio of one pass of `frames` from `start` on, plus the `seam` that runs on into the next pass. A cut `len`

@@ -23,7 +23,8 @@ const BLOCK: usize = 32;
 const HIGHPASS_HZ: f32 = 60.0;
 const LOW_HZ: f32 = 200.0;
 const HIGH_HZ: f32 = 3000.0;
-const LIMIT: f32 = 0.89;
+/// The loudest `Chain::back` gets.
+pub const LIMIT: f32 = 0.89;
 const LIMITER_RELEASE_MS: f32 = 150.0;
 /// The limiter hears this much ahead, which delays everything as long.
 const LIMITER_AHEAD_MS: f32 = 1.0;

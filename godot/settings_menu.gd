@@ -1,5 +1,5 @@
 extends AcceptDialog
-## Everything under ⚙: microphone, recording and playback; folded away how takes are cut, the pedal, and "back
+## Everything under ⚙: microphone, recording, metronome and playback; folded away how takes are cut, the pedal, and "back
 ## to default".
 
 const Ui = preload("res://ui.gd")
@@ -31,9 +31,7 @@ func setup(settings: Dictionary) -> void:
 	_settings = settings
 	title = "Settings"
 	ok_button_text = "Done"
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(600, 900)
-	add_child(scroll)
+	var scroll := Ui.scroll(self, Vector2(600, 900))
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 14)
@@ -53,6 +51,10 @@ func setup(settings: Dictionary) -> void:
 	_build_meter(box)
 	_number(box, "Longest recording", "take_minutes", 1, 30, "%d min")
 	Ui.label(box, "Uses 23 MB of memory per minute. Of a longer take, only the end is kept.", 20)
+
+	_heading(box, "Metronome")
+	_volume(box, "click_volume", 0.1, 3.0)
+	_check(box, "click_accent", "Accent on the first beat of a bar")
 
 	_heading(box, "Playback")
 	_check(box, "fade_out", "Fade out on Stop (tap again to cut it short)")
@@ -111,6 +113,8 @@ func refresh() -> void:
 			(c as CheckButton).set_pressed_no_signal(v)
 		elif c is Stepper:
 			(c as Stepper).show_value(roundi(v))
+		elif c is HSlider:
+			(c as HSlider).value = v
 		elif c is OptionButton:
 			(c as OptionButton).select(maxi(METERS.find(v), 0))
 
@@ -212,3 +216,25 @@ func _number(parent: Node, text: String, key: String, lo: int, hi: int, format :
 	s.value_changed.connect(func(v: int) -> void: changed.emit(key, float(v)))
 	row.add_child(s)
 	_controls[key] = s
+
+
+func _volume(parent: Node, key: String, lo: float, hi: float) -> void:
+	var row := Ui.row(parent)
+	Ui.row_label(row, "Volume")
+	var slider := HSlider.new()
+	slider.min_value = lo
+	slider.max_value = hi
+	slider.step = 0.1
+	slider.custom_minimum_size.y = Ui.CONTROL_HEIGHT
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(slider)
+	var shown := Ui.row_label(row, "")
+	shown.custom_minimum_size.x = 80
+	var show_value := func(v: float) -> void: shown.text = "%d %%" % roundi(100.0 * v)
+	slider.value = _settings[key]
+	show_value.call(slider.value)
+	slider.value_changed.connect(func(v: float) -> void:
+		show_value.call(v)
+		if not is_equal_approx(v, _settings[key]):
+			changed.emit(key, v))
+	_controls[key] = slider

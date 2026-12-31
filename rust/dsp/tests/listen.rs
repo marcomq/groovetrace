@@ -37,6 +37,34 @@ fn a_melody_becomes_its_notes() {
     }
 }
 
+/// Guitar, ukulele and bass down to the low B, also through a phone's microphone, which hardly hears the deep.
+#[test]
+fn every_open_string_has_its_pitch() {
+    for phone in [false, true] {
+        for midi in [23, 28, 33, 38, 43, 40, 45, 50, 55, 59, 64, 67, 60, 69] {
+            let f = hz(midi);
+            let level = |h: f32| if phone { (h * f / 150.0).powi(2).min(1.0) } else { 1.0 };
+            let tone: Vec<f32> = (0..RATE as usize * 2)
+                .map(|i| {
+                    let t = i as f32 / RATE;
+                    (1..=8)
+                        .map(|h| h as f32)
+                        .map(|h| 0.2 * level(h) / h * (std::f32::consts::TAU * h * f * t).sin())
+                        .sum()
+                })
+                .collect();
+            let heard: Vec<(f32, f32)> = listen(&tone)
+                .iter()
+                .filter_map(|e| if let Event::Frame(f) = e { Some((f.freq.unwrap_or(1.0), f.clarity)) } else { None })
+                .skip(8)
+                .collect();
+            assert_eq!(heard.len(), 23, "{midi}: 2 s, a frame every 64 ms, without the first 8");
+            let right = heard.iter().filter(|(g, clarity)| *clarity > 0.9 && (1200.0 * (g / f).log2()).abs() < 5.0);
+            assert_eq!(right.count(), heard.len(), "{midi}, {f} Hz, phone: {phone}: {heard:?}");
+        }
+    }
+}
+
 #[test]
 fn strummed_chords_are_named() {
     let events = listen(&third(&strum(&CHORDS, 1.5, 0.25)));

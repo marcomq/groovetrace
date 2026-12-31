@@ -18,6 +18,17 @@ const BAR := 2.0
 ## Levels of what counts as sound, and as silence.
 const LOUD := 0.002
 const QUIET := 0.0002
+## What can be pressed in which state: `on`, `off`, `hint` (pale, says what is missing), `-` (not shown).
+## A new control or state gets its place here first.
+const STATES := {
+	"":                       "record layer play edit retake delete_part undo redo tempo tap auto meter",
+	"no part":                "on     hint  off  -    -      -           -    -    on    on  on   on",
+	"recording the first":    "on     off   off  -    -      -           -    -    off   off on   off",
+	"a part plays":           "on     on    on   on   on     on          hint hint off   off off  -",
+	"a layer is recorded":    "off    on    on   off  off    off         off  off  off   off off  -",
+	"stopped":                "on     hint  on   on   hint   hint        hint hint on    on  on   -",
+	"recording beside parts": "on     off   on   off  off    off         off  off  off   off off  -",
+}
 var _verse := strummed([G, D, EM, C], BPM)
 var _chorus := strummed([AM, F, C, G], BPM)
 var _took := 0
@@ -36,9 +47,24 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	await _start()
-	var parts: Array[Callable] = [_live_guitar, _faders, _tuner, _metronome, _auto_metronome, _fretboard, _first_part, _trim, _fine_cut, _delete_undo_retake, _layers,
-			_names, _next_part, _part_menu, _edit_cut_and_tempo, _order, _songs, _import, _playing_settings, _pedal, _restart, _take_settings,
-			_latency, _mics, _defaults, _about]
+	# Each group can run on its own, at the same time as the others: `./build.sh` starts one Godot for each.
+	var groups := [
+		[_live_guitar, _tuner, _metronome, _auto_metronome, _silent_metronome, _fretboard],
+		[_faders, _states],
+		[_first_part, _trim, _fine_cut, _delete_undo_retake, _layers],
+		[_names, _next_part, _part_menu, _edit_cut_and_tempo],
+		[_order, _songs, _import, _mics, _defaults, _about],
+		[_playing_settings, _pedal, _restart],
+		[_take_settings, _tempo_range],
+		[_latency],
+	]
+	var parts := []
+	var group := OS.get_environment("GROUP").split("/", false)
+	if group.is_empty():
+		for g in groups:
+			parts.append_array(g)
+	elif check(int(group[1]) == groups.size(), "build.sh runs %s groups, there are %d" % [group[1], groups.size()]):
+		parts = groups[int(group[0]) - 1]
 	var names := parts.map(func(part: Callable) -> String: return part.get_method().trim_prefix("_"))
 	var only := Array(OS.get_environment("ONLY").split(",", false)).map(
 		func(name: String) -> String: return name.strip_edges().trim_prefix("_"))
@@ -49,7 +75,9 @@ func _run() -> void:
 			var since := Time.get_ticks_msec()
 			await part.call()
 			print("%5.1f s  %s" % [(Time.get_ticks_msec() - since) / 1000.0, part.get_method().trim_prefix("_")])
-	if only.is_empty():
+	if not group.is_empty():
+		print_controls()
+	elif only.is_empty():
 		for id in never_pressed():
 			check(false, "never pressed: " + id)
 	print("%d controls" % how_many())
@@ -79,11 +107,11 @@ func _start() -> void:
 	check(not app._intro.visible, "the intro comes only at the first start")
 
 
-## The intro once more, now ended with Start; kept in the settings file, it stays away.
+## The intro once more, now ended with its button; kept in the settings file, it stays away.
 func _again_first() -> void:
 	check(FileAccess.file_exists(Settings.SETTINGS_PATH), "the intro was shown: kept")
 	app._intro.open()
-	await press(app._intro.get_ok_button(), "Intro: Start", _shown(app._intro, false))
+	await press(app._intro.get_ok_button(), "Intro: Get started", _shown(app._intro, false))
 
 
 func _is(key: String, value: Variant) -> Callable:
@@ -121,21 +149,21 @@ func _number(key: String, value: int) -> void:
 
 ## ●, `input`, ■ Done; the slot of the new part, -1 when there is none.
 func _record(input: PackedFloat32Array) -> int:
-	await press(app._rec, "● Record", func() -> bool: return app._take == "listening")
+	await press(app._controls.record, "● Record", func() -> bool: return app._take == "listening")
 	return await _until_done(input)
 
 
 ## ↻, `input`, ■ Done.
 func _retake(input: PackedFloat32Array) -> void:
-	await press(app._retake_button, "↻ Retake", func() -> bool: return app._take == "listening")
+	await press(app._controls.retake, "↻ Retake", func() -> bool: return app._take == "listening")
 	await _until_done(input)
 
 
 func _until_done(input: PackedFloat32Array) -> int:
-	check(app._rec.text == "■ Done", "● becomes ■ Done")
+	check(app._controls.record.text == "■ Done", "● becomes ■ Done")
 	await play(input)
 	var before := _took
-	await press(app._rec, "■ Done", func() -> bool: return _took > before and app._take == "", 0.0, 15.0)
+	await press(app._controls.record, "■ Done", func() -> bool: return _took > before and app._take == "", 0.0, 15.0)
 	return app._loop.playing
 
 
@@ -143,6 +171,12 @@ func _until_done(input: PackedFloat32Array) -> int:
 func _cut_to(bars: int) -> Callable:
 	var before := _took
 	return func() -> bool: return _took > before and app._bars(0) == bars and app._loop.playing == 0
+
+
+## For parts that need some and may run first: what `_first_part` and `_next_part` leave behind.
+func _have_parts(count: int) -> void:
+	for slot in range(app._song.order.size(), count):
+		await _record(times([_verse, _chorus][slot], 3.1))
 
 
 func _no_parts() -> bool:
@@ -162,62 +196,36 @@ func _delete_all() -> void:
 
 func _stop() -> void:
 	if app._sounds():
-		await press(app._song_button, "■ Stop", _is("playing", -1))
+		await press(app._controls.play, "■ Stop", _is("playing", -1))
 
 
 func _effects_open() -> void:
 	if not app._effects.visible:
-		await press(button(app, "Effects  ▸"), "Effects", func() -> bool: return app._effects.visible)
+		await press(button(app, "Effects"), "Effects", _shown(app._effects))
 
 
 func _effects_close() -> void:
-	await press(button(app, "Effects  ▾"), "Effects", func() -> bool: return not app._effects.visible)
+	await press(app._effects.get_ok_button(), "Effects: Close", _shown(app._effects, false))
 
 
 func _fader(knob: String, value: float) -> void:
 	await slide(app._effects._faders[knob], knob, value)
 
 
-## With the metronome above them they are too much for one screen. Opened, all effects are in view, and a finger beside the faders doesn't scroll them away.
+## The dialog fits the screen and leaves nothing empty below the faders. Hall and echo go off without it, too.
 func _effects_in_view() -> void:
-	await _metronome_on(true)
+	var window := Rect2(app._effects.position, app._effects.size)
+	check(Rect2(Vector2.ZERO, SCREEN).encloses(window), "the effects fit the screen: %s" % window)
+	var close: Button = app._effects.get_ok_button()
+	var faders: Control = app._effects._faders["output_gain_db"].get_parent()
+	var free := close.global_position.y - faders.get_global_rect().end.y
+	check(free < 60.0, "nothing empty below the faders: %d" % free)
 	await _effects_close()
-	app._pedal_scroll.scroll_vertical = 0
+	var on: CheckButton = app._effects.on_switch
+	for want in [false, true]:
+		await press(app._effects_switch, "Effects on/off", func() -> bool: return on.button_pressed == want)
+		check(guitar.get_knob("effects") == float(want), "the engine follows: %s" % guitar.get_knob("effects"))
 	await _effects_open()
-	await frames(5)
-	var page: ScrollContainer = app._pedal_scroll
-	var all := func() -> bool: return page.get_global_rect().grow(1.0).encloses(app._effects.get_global_rect())
-	check(all.call(), "all effects are in view: %s in %s" % [app._effects.get_global_rect(), page.get_global_rect()])
-	var before := page.scroll_vertical
-	var volume: Slider = app._effects._faders["output_gain_db"]
-	for from in [volume.global_position - Vector2(8, -40), volume.global_position + Vector2(40, volume.size.y + 12)]:
-		await _swipe(from, Vector2(0, 150))
-		check(page.scroll_vertical == before, "a swipe beside the faders: %d, was %d" % [page.scroll_vertical, before])
-	page.scroll_vertical = 0
-	await frames(2)
-	await _swipe(app._msg.get_global_rect().get_center(), Vector2(0, -150))
-	check(page.scroll_vertical > 0, "elsewhere a swipe scrolls the page")
-	await _metronome_on(false)
-	await fade_away()
-
-
-func _swipe(from: Vector2, by: Vector2) -> void:
-	Input.emulate_touch_from_mouse = true # only then does Godot scroll by dragging
-	for step in 12:
-		var event: InputEventMouse
-		if step == 0 or step == 11:
-			event = InputEventMouseButton.new()
-			event.button_index = MOUSE_BUTTON_LEFT
-			event.pressed = step == 0
-		else:
-			event = InputEventMouseMotion.new()
-			event.relative = by / 10.0
-		event.button_mask = MOUSE_BUTTON_MASK_LEFT if step < 11 else 0
-		event.position = from + by * minf(step, 10) / 10.0
-		event.global_position = event.position
-		root.push_input(event, true)
-		await process_frame
-	Input.emulate_touch_from_mouse = false
 
 
 # --- The guitar itself ------------------------------------------------------------------------------------
@@ -250,7 +258,26 @@ func _auto_on(on: bool) -> void:
 
 func _tuner() -> void:
 	await press(button(app, "Tuner"), "Tuner", _shown(app._tuner))
-	for string in [[82.41, "E2", "In tune"], [107.0, "A2", "Too low"], [251.0, "B3", "Too high"]]:
+	await _tune_strings([[82.41, "E2", "In tune"], [107.0, "A2", "Too low"], [251.0, "B3", "Too high"]])
+	var instruments: OptionButton = app._tuner._instrument
+	for want in [
+		["Ukulele", "ukulele", [[392.0, "G4", "In tune"], [196.0, "G3", "In tune"], [255.0, "C4", "Too low"], [440.0, "A4", "In tune"]]],
+		["Bass", "bass", [[41.2, "E1", "In tune"], [53.5, "A1", "Too low"], [98.0, "G2", "In tune"]]],
+		["5-string bass", "bass5", [[30.87, "B0", "In tune"]]],
+		["Guitar", "guitar", [[329.63, "E4", "In tune"]]],
+	]:
+		await press(instruments, "Tuner: instrument", func() -> bool: return instruments.get_popup().visible)
+		await _choose(instruments.get_popup(), want[0])
+		check(app._settings.instrument == want[1] and app._fretboard._strings().size() == app._tuner._strings().size(),
+			"%s: the fretboard goes along" % want[0])
+		await _tune_strings(want[2])
+	check(await until(func() -> bool: return app._tuner._string == "", 10.0), "in silence it waits for a string")
+	await press(app._tuner.get_ok_button(), "Tuner: Close", _shown(app._tuner, false))
+
+
+## Plays each of [Hz, string, advice] until the tuner says so.
+func _tune_strings(strings: Array) -> void:
+	for string in strings:
 		var tone := PackedFloat32Array()
 		for i in 4 * RATE:
 			tone.append(0.2 * sin(TAU * string[0] * i / RATE) + 0.1 * sin(TAU * 2.0 * string[0] * i / RATE))
@@ -258,8 +285,6 @@ func _tuner() -> void:
 		check(await until(func() -> bool:
 			return app._tuner._string == string[1] and app._tuner._advice.text.begins_with(string[2])),
 			"%s Hz: %s, %s" % [string[0], app._tuner._note.text, app._tuner._advice.text])
-	check(await until(func() -> bool: return app._tuner._string == "", 10.0), "in silence it waits for a string")
-	await press(app._tuner.get_ok_button(), "Tuner: Close", _shown(app._tuner, false))
 
 
 ## Without parts: it clicks at its tempo, is silent while the microphone records it, and the part takes its tempo.
@@ -269,7 +294,12 @@ func _metronome() -> void:
 	check(await until(func() -> bool: return app._metronome._auto == app._metronome.Auto.LISTENING), "it starts with Auto")
 	await _auto_on(false)
 	check(await until(_is("bpm", 120.0)), "it starts at the tempo of the settings: %s" % app._loop.bpm)
-	check(level(await hear(BAR)) > LOUD, "it clicks without a part")
+	var clicks := await hear(BAR)
+	check(level(clicks) > LOUD, "it clicks without a part")
+	var before: int = app._loop.strikes
+	await hear(BAR + 0.5, clicks)
+	await frames(3)
+	check(app._loop.strikes == before, "the metronome picked up by the microphone gives no timing feedback")
 	await _dots_wait_for_the_sound()
 	await _in_time()
 	await press(app._metronome._tap, "Tap", func() -> bool: return app._metronome._taps.size() == 1)
@@ -284,9 +314,11 @@ func _metronome() -> void:
 		check(await until(_is("beats_per_bar", beats)), "%d/4: %s" % [beats, app._loop.beats_per_bar])
 		check(app._settings.beats_per_bar == beats and meter.text == "%d/4" % beats, "it is kept and shown: " + meter.text)
 	await _plug(false)
-	await press(app._rec, "● Record", func() -> bool: return app._take == "listening")
+	await press(app._controls.record, "● Record", func() -> bool: return app._take == "listening")
 	await hear(0.5)
 	check(level(await hear(BAR)) < QUIET, "over the speaker it is silent while recording")
+	check(app._metronome._lane.verdict() == "Over the speaker the click is silent while recording",
+		"and says why: " + app._metronome._lane.verdict())
 	check(app._metronome._tap.disabled, "the tempo stays while recording")
 	await _until_done(times(_verse, 2.1))
 	check(absf(app._loop.bpm - 120.0) < 0.01, "the part has the metronome's tempo: %s" % app._loop.bpm)
@@ -313,7 +345,11 @@ func _auto_metronome() -> void:
 	await hear(0.5)
 	check(level(await hear(BAR)) < QUIET, "Auto waits in silence")
 	check(lane.visible and lane.verdict().begins_with("Auto: just play"), "it says what to do: " + lane.verdict())
+	var place := auto.global_position
 	await press(auto, "Auto again", func() -> bool: return metronome._auto == metronome.Auto.OFF)
+	await frames(3)
+	check(auto.global_position == place, "the buttons stay where they are: %s, were %s" % [auto.global_position, place])
+	check(lane.verdict() == "To see your hits, measure the sound delay", "then what is missing: " + lane.verdict())
 	check(await until(_is("metronome", true)), "the click is back")
 	check(await until(_is("bpm", 120.0)), "at the tempo it had: %s" % app._loop.bpm)
 	var verse := strummed([G, D, EM, C], 96.0)
@@ -328,7 +364,7 @@ func _auto_metronome() -> void:
 	check(level(await hear(BAR)) > LOUD, "to be heard over the loudspeaker, too")
 	await _plug(true)
 	await press(auto, "Auto", listens)
-	await press(app._rec, "● Record", func() -> bool: return app._take == "listening")
+	await press(app._controls.record, "● Record", func() -> bool: return app._take == "listening")
 	guitar.player_play(times(verse, 2.05))
 	check(await until(_is("metronome", true), 12.0), "the click joins in during the take")
 	check(await until(func() -> bool: return lane.verdict().begins_with("Heard 96 BPM")), "it says so: " + lane.verdict())
@@ -344,14 +380,147 @@ func _auto_metronome() -> void:
 		check(not metronome._by_ear, "set by hand, Auto is off")
 		metronome._heard = "Heard"
 	await until(func() -> bool: return guitar.player_done(), 30.0)
-	await press(app._rec, "■ Done", func() -> bool: return app._take == "")
+	await press(app._controls.record, "■ Done", func() -> bool: return app._take == "")
 	check(await until(func() -> bool: return app._loop.slot_bars[0] == 4), "the part has 4 bars: %s" % app._loop.slot_bars)
 	check(absf(app._loop.bpm - 96.0) < 0.5, "and the tempo heard: %s" % app._loop.bpm)
-	check(auto.disabled, "with a part, the tempo is known")
+	await _auto_beside_a_part(verse)
+	metronome._heard = "Heard"
+	metronome._heard_s = metronome.HEARD_S
+	await _metronome_on(false)
+	await frames(2)
+	check(metronome._heard == "", "closed, it forgets what it heard")
+	await _plug(null)
+	await _delete_all()
+	app._put("bpm", 120.0)
+
+
+## The switch is only for the sound: Auto and the strikes go on. Opened during a take, nothing starts.
+func _silent_metronome() -> void:
+	await fade_away()
+	await _plug(true)
+	var metronome: Control = app._metronome
+	var lane: Control = metronome._lane
+	var sound := func(on: bool) -> void:
+		await press(app._click_switch, "Click on/off", func() -> bool: return app._settings.click == on)
+	await sound.call(false)
+	check(not metronome.visible, "the switch opens nothing")
+	await _metronome_on(true)
+	await _auto_on(true)
+	check(lane.verdict().begins_with("Auto: just play, it finds"), "no click is promised: " + lane.verdict())
+	check(not app._route in app._latency, "the delay is not measured")
+	guitar.player_play(times(strummed([G, D, EM, C], 96.0), 3.0))
+	check(await until(_is("metronome", true), 12.0), "Auto finds the tempo in silence")
+	check(metronome._tempo.value == 96, "the tempo shows it: %d" % metronome._tempo.value)
+	var before: int = app._loop.strikes
+	check(await until(func() -> bool: return app._loop.strikes >= before + 6 and not lane._marks.is_empty(), 10.0),
+		"the strikes are shown")
+	check(absf(app._loop.strike_ms) < 60.0, "near the beat Auto found: %.0f ms" % app._loop.strike_ms)
+	guitar.player_play(PackedFloat32Array([0.0]))
+	await fade_away()
+	check(level(await hear(BAR)) < QUIET and app._loop.metronome, "it runs without a sound")
+	await sound.call(true)
+	var usual := await hear(2 * BAR)
+	check(level(usual) > LOUD, "the switch brings the click back")
+	await _settings_open()
+	await slide(app._settings_menu._controls.click_volume, "click volume", 3.0)
+	await _switch("click_accent", false)
+	await _settings_close()
+	var loud := await hear(2 * BAR)
+	check(level(loud) > 2.0 * level(usual), "the click is louder: %.4f, before %.4f" % [level(loud), level(usual)])
+	check(strength(loud, 1600.0) < strength(usual, 1600.0), "no beat stands out: %.5f, before %.5f" % [
+		strength(loud, 1600.0), strength(usual, 1600.0)])
+	await _settings_open()
+	await slide(app._settings_menu._controls.click_volume, "click volume", 1.0)
+	await _switch("click_accent", true)
+	await _settings_close()
+	await press(button(app, "Tuner"), "Tuner", _shown(app._tuner))
+	check(await until(_is("metronome", false)), "quiet for the tuner")
+	await press(app._tuner.get_ok_button(), "Tuner: Close", _shown(app._tuner, false))
+	check(await until(_is("metronome", true)) and not metronome._joined, "then a click that joined nobody")
+	await sound.call(false)
+	check(await until(func() -> bool: return metronome._auto == metronome.Auto.LISTENING), "without a sound, Auto joins in anew")
+	await sound.call(true)
+	await _metronome_on(false)
+	check(await until(_is("metronome", false)), "closed, it is off")
+	check(level(await hear(BAR)) < QUIET, "and silent")
+
+	var bpm: float = app._settings.bpm
+	await press(app._controls.record, "● Record", func() -> bool: return app._take == "listening")
+	await _metronome_on(true)
+	guitar.player_play(times(_verse, 3.1))
+	await until(func() -> bool: return guitar.player_done(), 40.0)
+	check(not app._loop.metronome and metronome._auto == metronome.Auto.OFF, "opened during a take, it does not start")
+	check(app._settings.bpm == bpm and lane.verdict() == "Only shown until the recording ends", "nor set a tempo: " + lane.verdict())
+	await press(app._controls.record, "■ Done", func() -> bool: return app._take == "", 0.0, 15.0)
+	check(await until(func() -> bool: return app._bars(0) == 4), "the part is as without it: %d bars" % app._bars(0))
+	check(await until(_is("metronome", true)), "after the take it starts by itself")
+	await _parts_are_no_strikes(lane)
+	check(metronome._locked.visible and not metronome._take_along.visible, "while the part plays it says why the tempo stays")
 	await _metronome_on(false)
 	await _plug(null)
 	await _delete_all()
 	app._put("bpm", 120.0)
+
+
+## A part plays. Over the speaker the microphone hears it too, and still only what the player strikes is shown.
+func _parts_are_no_strikes(lane: Control) -> void:
+	for headphones in [false, null, true]:
+		await _plug(headphones)
+		app._latency[app._route] = 200.0
+		app._use_latency()
+		guitar.player_echo(0.0 if headphones == true else 0.4, 200.0)
+		await fade_away()
+		await create_timer(2.0).timeout
+		var before: int = app._loop.strikes
+		await create_timer(5.0).timeout
+		check(app._loop.running and app._loop.strikes - before <= 1,
+			"headphones %s: the part alone: %d strikes" % [headphones, app._loop.strikes - before])
+		var beats := {}
+		before = app._loop.strikes
+		guitar.player_play(_verse)
+		await until(func() -> bool:
+			beats[app._loop.heard_beat] = true
+			return guitar.player_done(), 40.0)
+		check(beats.size() == 4, "the beats run beside the part: %s" % [beats.keys()])
+		check(app._loop.strikes - before > 8, "headphones %s: %d strikes" % [headphones, app._loop.strikes - before])
+		check(lane.visible and lane.says == "" and not lane._marks.is_empty(), "they are shown: " + lane.verdict())
+	guitar.player_echo(0.0, 0.0)
+	app._latency.erase(app._route)
+	app._use_latency()
+
+
+## What of the metronome can be pressed, by what goes on: a button that is greyed out needs a reason to be here.
+func _can_press(when: String, tempo: bool, tap: bool, auto: bool) -> void:
+	var m: Control = app._metronome
+	var can := [not m._tempo._plus.disabled, not m._tap.disabled, not m._auto_button.disabled]
+	check(can == [tempo, tap, auto], "%s: +, Tap and Auto can be pressed: %s" % [when, can])
+
+
+## The part has 96 BPM and plays. Stopped, Auto finds another tempo for the metronome alone.
+func _auto_beside_a_part(verse: PackedFloat32Array) -> void:
+	var m: Control = app._metronome
+	var recorded: float = app._loop.bpm
+	await frames(3)
+	_can_press("a part plays", false, false, false)
+	await _stop()
+	await frames(3)
+	_can_press("a part is there", true, true, true)
+	await fade_away()
+	await press(m._auto_button, "Auto beside a part", func() -> bool: return m._auto == m.Auto.LISTENING)
+	guitar.player_play(times(strummed([G, D, EM, C], 120.0), 3.0))
+	check(await until(func() -> bool: return m._found and app._loop.metronome, 12.0), "it finds the tempo beside a part")
+	await frames(3)
+	check(absf(app._loop.click_bpm - 120.0) < 1.5 and m._tempo.value == roundi(app._loop.click_bpm),
+		"the click has the tempo played: %s, shown %d" % [app._loop.click_bpm, m._tempo.value])
+	check(app._loop.bpm == recorded and absf(app._settings.bpm - 96.0) < 1.0, "the part and the settings keep theirs: %s, %s" % [
+		app._loop.bpm, app._settings.bpm])
+	guitar.player_play(PackedFloat32Array([0.0]))
+	await press(m._auto_button, "Auto again beside a part", func() -> bool: return m._auto == m.Auto.LISTENING)
+	await press(m._auto_button, "Auto off beside a part", func() -> bool: return m._auto == m.Auto.OFF)
+	await press(app._controls.play, "▶ Play", _is("running", true))
+	await frames(3)
+	check(app._loop.click_bpm == recorded, "a part that plays has the click back: %s" % app._loop.click_bpm)
+	_can_press("it plays again", false, false, false)
 
 
 ## The dots show the beat heard, not the one the engine is at: by the delay measured, else by the one reported.
@@ -378,6 +547,7 @@ func _in_time() -> void:
 	for known in [false, true]:
 		if known:
 			app._latency[app._route] = 0.0
+			await frames(2)
 		var before: int = app._loop.strikes
 		var seen := {}
 		var said := {}
@@ -388,7 +558,8 @@ func _in_time() -> void:
 			said[lane.verdict().get_slice(":", 0)] = true
 			return app._loop.strikes >= before + (45 if known else 10), 20.0)
 		check(app._loop.strikes > before, "it hears the strikes")
-		check(lane.visible == known and seen.has(TimingLane.FAR) == known, "delay known: %s, colours: %s" % [known, seen])
+		check(seen.has(TimingLane.FAR) == known, "delay known: %s, colours: %s" % [known, seen])
+		check(said.has("To see your hits, measure the sound delay") == (not known), "it says what is missing: %s" % [said.keys()])
 		check(not known or said.has("Slowing down against the click"), "slower than the click: %s" % [said.keys()])
 		guitar.player_play(PackedFloat32Array([0.0]))
 	await _laid_back()
@@ -541,16 +712,23 @@ func _brightness(sound: PackedFloat32Array) -> float:
 func _fretboard() -> void:
 	var neck: Control = app._fretboard
 	var open := func() -> bool: return neck.visible
-	await press(button(app, "Fretboard  ▸"), "Fretboard", open)
+	await press(app._fretboard_button, "Fretboard", open)
 	check(neck._key == -1 and neck._major.disabled, "no key without a part")
 	await _pick_key("D♭ / B♭m")
 	check(neck._major.text == "D♭ major" and not neck._is_minor, "a key chosen by hand: " + neck._major.text)
 	await press(neck._minor, "minor", func() -> bool: return neck._is_minor)
 	await press(neck._major, "major", func() -> bool: return not neck._is_minor)
-	await press(neck._instrument, "Guitar/Bass", func() -> bool: return app._settings.bass)
-	await press(neck._instrument, "Guitar/Bass", func() -> bool: return not app._settings.bass)
+	check(app._settings.instrument == "guitar" and neck._strings().size() == 6, "it starts with the guitar")
+	var instruments: PopupMenu = neck._instrument.get_popup()
+	for want in [["Bass", "bass", 4], ["5-string bass", "bass5", 5], ["Ukulele", "ukulele", 4], ["Guitar", "guitar", 6]]:
+		await press(neck._instrument, "Instrument", func() -> bool: return instruments.visible)
+		await _choose(instruments, want[0])
+		check(app._settings.instrument == want[1] and neck._strings().size() == want[2], "%s: %s" % [want[0], neck._strings()])
+	check(neck._keys.selected == 0 and app._dial.key_of(app._loop) == 7, "it stays on auto, and the circle shows it")
 	await _pick_key("Key: auto")
-	await press(button(app, "Fretboard  ▾"), "Fretboard", func() -> bool: return not neck.visible)
+	check(neck._key == -1, "auto again: no key without a part")
+	await _pick_key("D♭ / B♭m")
+	await press(app._fretboard_button, "Fretboard", func() -> bool: return not neck.visible)
 
 	await _record(times(strummed([G, D, G, C], BPM), 3.1))
 	check(await until(func() -> bool: return app._dial.key_of(app._loop) == 1, 10.0), "G D G C is in G: %s" % app._loop.key)
@@ -558,8 +736,17 @@ func _fretboard() -> void:
 	check(neck.visible and neck._key == 1 and not neck._is_minor, "a tap on the circle shows G major: %s" % neck._key)
 	check(app._dial._wheel.is_finite() and not app._dial.pedal.get_global_rect().intersects(neck.get_global_rect()),
 		"the circle and the pedal stay in view")
+	await _pick_key("D / Bm")
+	check(neck._key == 2 and neck._keys.selected == 0, "the key heard is corrected: %s" % neck._key)
+	await press(neck._minor, "minor", func() -> bool: return neck._is_minor)
+	check(app._loop.key_minor == 1.0, "the circle shows the minor one, too")
 	await _tap_wheel()
 	check(not neck.visible, "another tap closes it")
+	await _stop()
+	await _delete_all()
+	check(await until(func() -> bool: return app._dial.key_of(app._loop) == -1), "the next song has a key of its own")
+	await _record(times(strummed([G, D, G, C], BPM), 3.1))
+	check(await until(func() -> bool: return app._dial.key_of(app._loop) == 1, 10.0), "heard anew: %s" % app._loop.key)
 	await _stop()
 	await _delete_all()
 
@@ -581,7 +768,7 @@ func _tap_wheel() -> void:
 # --- Parts ------------------------------------------------------------------------------------------------
 
 func _first_part() -> void:
-	check(app._song_button.disabled, "▶ Play song is off without a part")
+	check(app._controls.play.disabled, "▶ Play song is off without a part")
 	var slot := await _record(times(_verse, 3.1))
 	check(slot == 0 and app._bars(0) == 4, "4 bars played 3 times are a loop of 4: %d" % app._bars(0))
 	check(app._parts._part_buttons[0].visible, "the part has a button")
@@ -595,7 +782,7 @@ func _first_part() -> void:
 	await fade_away()
 	var after := level(await hear(1.0))
 	check(after < QUIET, "■ Stop is silent: %.5f" % after)
-	await press(app._song_button, "▶ Play song", _is("playing", 0))
+	await press(app._controls.play, "▶ Play song", _is("playing", 0))
 	await fade_away()
 	check(level(await hear(2.0)) > LOUD, "▶ Play song sounds")
 	check(not app._msg.text.contains("Stopped"), "while the song plays: " + app._msg.text)
@@ -715,28 +902,73 @@ func _drag(c: Control, from: Vector2, to: Vector2) -> void:
 
 
 func _delete_undo_retake() -> void:
-	await press(app._delete_button, "✕ Delete", func() -> bool: return _no_parts() and app._bars(0) == 0)
+	await press(app._controls.delete_part, "✕ Delete", func() -> bool: return _no_parts() and app._bars(0) == 0)
 	await fade_away()
 	check(level(await hear(1.0)) < QUIET, "a deleted part is silent")
-	await press(app._undo_button, "↶ Undo", func() -> bool: return app._song.order == [0] and app._bars(0) == 4)
+	await press(app._controls.undo, "↶ Undo", func() -> bool: return app._song.order == [0] and app._bars(0) == 4)
 	await _stop()
-	await press(app._song_button, "▶ Play song", _is("playing", 0))
+	for missing in [[app._controls.retake, "Retake records"], [app._controls.delete_part, "Delete removes"]]:
+		await press(missing[0], missing[1], func() -> bool: return app._msg.text.begins_with(missing[1]))
+	check(app._song.order == [0] and app._take == "", "without a playing part they only say what is missing")
+	await press(app._controls.play, "▶ Play song", _is("playing", 0))
 	await fade_away()
 	check(_chorusness(await hear(4 * BAR)) < 1.0, "Undo brings the sound back")
 	await _retake(times(_chorus, 3.1))
 	check(app._song.order == [0], "a retake is the same part: %s" % [app._song.order])
 	await fade_away()
 	check(_chorusness(await hear(4 * BAR)) > 1.5, "the retake sounds new")
-	await press(app._undo_button, "↶ Undo", func() -> bool: return app._msg.text.contains("is back"))
+	await press(app._controls.redo, "↷ with nothing to redo", func() -> bool: return app._msg.text == "There is nothing to redo.")
+	await press(app._controls.undo, "↶ Undo", func() -> bool: return app._msg.text.contains("is back"))
 	await _stop()
-	await press(app._song_button, "▶ Play song", _is("playing", 0))
+	await press(app._controls.play, "▶ Play song", _is("playing", 0))
 	await fade_away()
 	check(_chorusness(await hear(4 * BAR)) < 1.0, "Undo brings back what was there before the retake")
 
 
+## The whole table `STATES`, each state reached the way a player gets there.
+func _states() -> void:
+	await _have_parts(1)
+	await _delete_all()
+	await _metronome_on(true)
+	await _auto_on(true)
+	await _in_state("no part")
+	await press(app._controls.record, "● Record", func() -> bool: return app._take == "listening")
+	await _in_state("recording the first")
+	await _until_done(times(_verse, 3.1))
+	await _in_state("a part plays")
+	app._hinted_route = app._route
+	await press(app._controls.layer, "+ Layer", func() -> bool: return app._is_layering())
+	await _in_state("a layer is recorded")
+	await _stop()
+	await until(func() -> bool: return not app._sounds() and not app._loop.running)
+	await _in_state("stopped")
+	await press(app._controls.play, "▶ Play song", _is("playing", 0))
+	await press(app._controls.record, "● Record", func() -> bool: return app._take == "listening")
+	await _in_state("recording beside parts")
+	await _open_part(0)
+	await press(button(app._part_menu, "↻ Retake"), "↻ Retake while recording",
+		func() -> bool: return app._msg.text == "Finish the recording first.")
+	await _until_done(times(_chorus, 3.1))
+	await _metronome_on(false)
+	await _delete_all()
+
+
+func _in_state(state: String) -> void:
+	await frames(3)
+	var expected: PackedStringArray = STATES[state].split(" ", false)
+	for name in STATES[""].split(" ", false):
+		var m: Control = app._metronome
+		var c: Button = {"tempo": m._tempo._plus, "tap": m._tap, "auto": m._auto_button, "meter": m._meter}.get(name,
+			app._controls.get(name))
+		var can := "-" if not c.is_visible_in_tree() else "off" if c.disabled else "hint" if c.modulate.a < 1.0 else "on"
+		check(can == expected[0], "%s, %s: %s, the table says %s" % [state, name, can, expected[0]])
+		expected.remove_at(0)
+
+
 ## Above 1 it is the chorus, below 1 the verse: only the chorus has a low F, only the verse an E minor.
+## Both tones go evenly into the 8 s of the loop, so it doesn't matter where in it the sound begins.
 func _chorusness(sound: PackedFloat32Array) -> float:
-	return strength(sound, 87.3) / strength(sound, 123.5)
+	return strength(sound, 87.25) / strength(sound, 123.5)
 
 
 func _has_layers(n: int) -> Callable:
@@ -758,34 +990,41 @@ func _layers() -> void:
 	for i in int(4 * BAR * RATE):
 		tone.append(0.1 * sin(TAU * 1760.0 * i / RATE))
 	var layering := func() -> bool: return app._is_layering()
-	await press(app._layer_button, "+ Layer", layering)
-	check(app._rec.disabled and not app._undo_button.visible, "first the layer is ended")
+	await press(app._controls.layer, "+ Layer", layering)
+	check(app._controls.record.disabled and app._controls.undo.disabled, "first the layer is ended")
 	await play(tone)
-	await press(app._layer_button, "■ Done", _has_layers(1))
+	await press(app._controls.layer, "■ Done", _has_layers(1))
 	var with := await _whistle()
 	check(with > 20.0 * before, "the layer is heard: %.6f, before %.6f" % [with, before])
 	check(_chorusness(await hear(4 * BAR)) < 1.0, "with the loop below")
-	await press(app._undo_button, "↶ Undo", _has_layers(0))
+	await press(app._controls.undo, "↶ Undo", _has_layers(0))
 	var off := await _whistle()
 	check(off < 0.1 * with, "Undo takes it off: %.6f" % off)
-	await press(app._redo_button, "↷", _has_layers(1))
+	await press(app._controls.redo, "↷", _has_layers(1))
 	var again := await _whistle()
 	check(absf(again / with - 1.0) < 0.02, "Redo puts it back: %.6f, %.6f" % [again, with])
 	await _mute_solo_export(with)
-	await press(app._undo_button, "↶ Undo", _has_layers(0))
+	await press(app._controls.undo, "↶ Undo", _has_layers(0))
 	await _plug(false)
-	await press(app._layer_button, "+ Layer over the speaker", func() -> bool: return app._msg.text.contains("headphones"))
+	await press(app._controls.layer, "+ Layer over the speaker", func() -> bool: return app._msg.text.contains("headphones"))
 	check(not app._is_layering(), "no layer over the speaker")
 	await _plug(true)
 	await until(func() -> bool: return guitar.headphones())
-	await press(app._layer_button, "+ Layer, not measured", _shown(app._latency_dialog))
+	await press(app._controls.layer, "+ Layer, not measured", _shown(app._latency_dialog))
 	await _close_latency()
-	await press(app._layer_button, "+ Layer, not measured again", layering)
+	await press(app._controls.layer, "+ Layer, not measured again", layering)
 	await _stop()
 	check(await until(_has_layers(1)), "Stop ends the layer")
 	await _plug(null)
-	await press(app._song_button, "▶ Play song", _is("playing", 0))
-	await press(app._undo_button, "↶ Undo", _has_layers(0))
+	await press(app._controls.play, "▶ Play song", _is("playing", 0))
+	app._hinted_route = ""
+	await press(app._controls.layer, "+ Layer, perhaps headphones, not measured", layering)
+	check(app._msg.text.contains("may come late"), "it starts, with a hint: " + app._msg.text)
+	await _stop()
+	check(await until(_has_layers(2)), "a second layer")
+	await press(app._controls.play, "▶ Play song", _is("playing", 0))
+	await press(app._controls.undo, "↶ Undo", _has_layers(1))
+	await press(app._controls.undo, "↶ Undo again", _has_layers(0))
 	for knob in ["reverb_mix", "echo_mix"]:
 		guitar.set_knob(knob, app._effects._faders[knob].value)
 
@@ -833,7 +1072,8 @@ func _named(slot: int, name: String) -> Callable:
 
 
 func _names() -> void:
-	await press(app._edit_button, "Edit", _shown(app._part_menu))
+	await _have_parts(1)
+	await press(app._controls.edit, "Edit", _shown(app._part_menu))
 	await press(button(app._part_menu, "Bridge"), "Bridge", _named(0, "Bridge"))
 	for name in ["Verse", "Chorus", "Solo", "Intro"]:
 		await _open_part(0)
@@ -880,7 +1120,7 @@ func _part_menu() -> void:
 	check(app._song.order == [0, 1] and app._name(0) == "Lick", "recorded again under its name")
 	await _open_part(1)
 	await press(button(app._part_menu, "✕ Delete"), "Part: ✕ Delete", func() -> bool: return app._song.order == [0])
-	await press(app._undo_button, "↶ Undo", func() -> bool: return app._song.order == [0, 1])
+	await press(app._controls.undo, "↶ Undo", func() -> bool: return app._song.order == [0, 1])
 	var path := OS.get_user_data_dir().path_join("part.wav")
 	app._exporter.path = path
 	await _open_part(1)
@@ -937,7 +1177,7 @@ func _edit_cut_and_tempo() -> void:
 ## An octave up and back, at the same tempo.
 func _transposed(recorded: float) -> void:
 	await fade_away()
-	var low := func(sound: PackedFloat32Array) -> float: return strength(sound, 87.3) / level(sound)
+	var low := func(sound: PackedFloat32Array) -> float: return strength(sound, 87.25) / level(sound)
 	var tones := [low.call(await hear(4 * BAR))]
 	for semitones in [12, 0]:
 		await _open_part(1)
@@ -960,7 +1200,12 @@ func _fine_cut_of_older_part() -> void:
 	check(not app._choices.visible, "no lengths are offered for a take that is gone")
 	if cut == null:
 		return
-	check(cut._whole_bars and cut._end_button.disabled, "beside another part it stays whole bars")
+	check(cut._whole_bars, "beside another part it stays whole bars")
+	var length: int = cut._end - cut._start
+	await press(cut._end_button, "older part: End", func() -> bool: return cut._at_end)
+	await press(button(cut, "− 1 bar"), "older part: − 1 bar", func() -> bool: return cut._end - cut._start == length * 3 / 4)
+	await press(button(cut, "+ 1 bar"), "older part: + 1 bar", func() -> bool: return cut._end - cut._start == length)
+	await press(cut._start_button, "older part: Start", func() -> bool: return not cut._at_end)
 	await press(button(cut, "+ 10 ms"), "older part: + 10 ms", func() -> bool: return cut._start == 480)
 	var before := _took
 	await press(cut.get_ok_button(), "older part: Apply", func() -> bool: return _took > before and app._loop.playing == 1)
@@ -986,6 +1231,7 @@ func _check_wav(path: String, seconds: float) -> void:
 # --- The song ---------------------------------------------------------------------------------------------
 
 func _order() -> void:
+	await _have_parts(2)
 	await _stop()
 	var song: RefCounted = app._song
 	var menu: AcceptDialog = app._song_menu
@@ -1021,7 +1267,7 @@ func _order() -> void:
 
 ## Plays the song: which part sounds in each stretch of 4 bars.
 func _parts_played(n: int) -> Array:
-	await press(app._song_button, "▶ Play song", func() -> bool: return app._loop.playing >= 0)
+	await press(app._controls.play, "▶ Play song", func() -> bool: return app._loop.playing >= 0)
 	var heard := []
 	await hear(2 * BAR)
 	for _i in n:
@@ -1067,7 +1313,7 @@ func _songs() -> void:
 		func() -> bool: return app._song.order == [0, 1] and app._bars(0) == bars and not app._song.is_loading())
 	check(app._song.entries() == [[0, 2], [1, 1]], "the song has its order back: %s" % [app._song.entries()])
 	check(app._name(0) == "Intro", "and its names: " + app._name(0))
-	await press(app._song_button, "▶ Play song", _is("playing", 0))
+	await press(app._controls.play, "▶ Play song", _is("playing", 0))
 	await fade_away()
 	check(level(await hear(BAR)) > LOUD, "an opened song sounds")
 	await _stop()
@@ -1088,7 +1334,7 @@ func _songs() -> void:
 func _delete_part_of_song() -> void:
 	await _stop()
 	await press(app._parts._part_buttons[0], "tap a part", _is("playing", 0))
-	await press(app._delete_button, "✕ Delete", func() -> bool: return app._song.order == [1])
+	await press(app._controls.delete_part, "✕ Delete", func() -> bool: return app._song.order == [1])
 
 
 ## A finished song: verse and chorus twice, written by the test.
@@ -1118,13 +1364,35 @@ func _import() -> void:
 	await type(dialog._edit, "import name", "Pieces", false)
 	await press(dialog._parts_button, "As parts", _shown(app._confirm), 0.0, 20.0)
 	await press(app._confirm.get_ok_button(), "Open", _opened("Pieces"), 0.0, 20.0)
-	await press(app._song_button, "▶ Play song", func() -> bool: return app._loop.playing >= 0)
+	await press(app._controls.play, "▶ Play song", func() -> bool: return app._loop.playing >= 0)
 	await fade_away()
 	check(level(await hear(BAR)) > LOUD, "an imported song sounds")
 	await _stop()
+	await _fine_cut_of_imported_part()
 	await _open_songs()
 	await press(button(app._songs_menu, "One"), "open One", _shown(app._confirm))
 	await press(app._confirm.get_ok_button(), "Open", _opened("One"))
+
+
+## Its section may be found at the wrong place: the song before and after it is still there.
+func _fine_cut_of_imported_part() -> void:
+	var bars: int = app._bars(1)
+	var cut := await _open_fine_cut(1)
+	if cut == null:
+		return
+	var from: int = cut._start
+	check(from >= cut._bar and cut._frames >= cut._end + cut._bar,
+		"the song is there around the part: %d to %d of %d" % [from, cut._end, cut._frames])
+	await press(cut._end_button, "imported part: End", func() -> bool: return cut._at_end)
+	await press(button(cut, "+ 1 bar"), "imported part: + 1 bar", func() -> bool: return cut._end - cut._start == (bars + 1) * cut._bar)
+	await press(cut._start_button, "imported part: Start", func() -> bool: return not cut._at_end)
+	await press(button(cut, "− 10 ms"), "imported part: − 10 ms", func() -> bool: return cut._start == from - 480)
+	var before := _took
+	await press(cut.get_ok_button(), "imported part: Apply", func() -> bool: return _took > before and app._loop.playing == 1)
+	check(app._bars(1) == bars + 1, "it is a bar longer: %d" % app._bars(1))
+	await fade_away()
+	check(level(await hear(BAR)) > LOUD, "and sounds")
+	await _stop()
 
 
 func _choose_import(dialog: Window) -> void:
@@ -1192,6 +1460,7 @@ func _volume(slot: int, gain: float) -> void:
 
 ## The click, and the fade on Stop.
 func _playing_settings() -> void:
+	await _have_parts(2)
 	await _stop()
 	await fade_away()
 	await _volume(0, 0.0)
@@ -1202,7 +1471,7 @@ func _playing_settings() -> void:
 	check(level(await hear(BAR)) > LOUD, "the click is heard while a part plays")
 	check(app._metronome._tap.disabled, "the parts set the tempo now")
 	_fits_with_all_parts()
-	await press(app._song_button, "■ Stop", func() -> bool: return not app._loop.running and not app._sounds())
+	await press(app._controls.play, "■ Stop", func() -> bool: return not app._loop.running and not app._sounds())
 	var tempo: Stepper = app._metronome._tempo
 	var of_parts: float = app._loop.bpm
 	check(tempo.value == roundi(of_parts), "without a part playing it starts at their tempo: %d" % tempo.value)
@@ -1220,13 +1489,20 @@ func _playing_settings() -> void:
 	await _switch("fade_out", true)
 	await _settings_close()
 	await fade_away()
-	await press(app._song_button, "■ Stop fades", _is("fading", true))
+	await press(app._controls.play, "■ Stop fades", _is("fading", true))
 	var sound := await hear(4.5)
 	check(level(sound, 0.5, 1.5) > LOUD, "it still sounds after a second")
 	check(not app._loop.fading, "and ends after 4 seconds")
-	await press(app._song_button, "▶ Play song", func() -> bool: return app._loop.playing >= 0)
-	await press(app._song_button, "■ Stop fades", _is("fading", true))
-	await press(app._song_button, "■ Stop again", func() -> bool: return not app._sounds(), 0.0, 0.2)
+	await press(app._controls.play, "▶ Play song", func() -> bool: return app._loop.playing >= 0)
+	await press(app._controls.play, "■ Stop fades", _is("fading", true))
+	await press(app._controls.play, "■ Stop again", func() -> bool: return not app._sounds(), 0.0, 0.2)
+	for fades in [false, true]:
+		await press(app._controls.play, "▶ Play song", func() -> bool: return app._loop.playing >= 0)
+		if fades:
+			await press(app._controls.play, "■ Stop fades", _is("fading", true))
+		await press(button(app, "Tuner"), "Tuner", _shown(app._tuner))
+		check(await until(func() -> bool: return not app._sounds(), 0.5), "the tuner hears no part, fading before: %s" % fades)
+		await press(app._tuner.get_ok_button(), "Tuner: Close", _shown(app._tuner, false))
 	await _switch("fade_out", false)
 	await _settings_close()
 
@@ -1322,13 +1598,13 @@ func _by_foot(actions: Dictionary) -> void:
 		if action == "pedal_layer":
 			await key(app._settings[action])
 			check(await until(_has_layers(1)), "the pedal ends the layer")
-			await press(app._undo_button, "↶ Undo", _has_layers(0))
+			await press(app._controls.undo, "↶ Undo", _has_layers(0))
 	await play(times(_verse, 2.0))
 	var parts: int = app._song.order.size()
 	await key(app._settings.pedal_record)
 	check(await until(func() -> bool: return app._song.order.size() == parts + 1 and app._take == "", 15.0),
 		"the pedal ends the take")
-	await press(app._delete_button, "✕ Delete", func() -> bool: return app._song.order.size() == parts)
+	await press(app._controls.delete_part, "✕ Delete", func() -> bool: return app._song.order.size() == parts)
 
 
 ## Everything is as it was left: after the audio broke off, and after the app was closed.
@@ -1355,7 +1631,7 @@ func _restart() -> void:
 		check(str(_state()) == str(before), "after %s started again: %s, not %s" % [how, _state(), before])
 		check(is_equal_approx(guitar.get_knob("room"), before.knobs.room), "the engine has the knobs")
 		check(guitar.get_knob("effects") == 0.0, "the effects stay off")
-		await press(app._song_button, "▶ Play song", _is("playing", 0))
+		await press(app._controls.play, "▶ Play song", _is("playing", 0))
 		await fade_away()
 		check(level(await hear(BAR)) > LOUD / 2.0, "the parts sound after %s started again" % how)
 		await _stop()
@@ -1386,6 +1662,31 @@ func _take_settings() -> void:
 	await _alone()
 	await _meter("4/4", 4)
 
+	await _switch("quantize", false)
+	await _settings_close()
+	# It ends with the tap: at full speed a slow computer taps a second late.
+	guitar.player_speed(1.0)
+	await _record(times(_verse, 0.84))
+	guitar.player_speed(SPEED)
+	check(absf(_loop_s() - 6.72) < 0.7, "not rounded: %.2f s as played" % _loop_s())
+	await _alone()
+	await _switch("quantize", true)
+
+	await _number("take_minutes", 1)
+	await _switch("repeats", false)
+	await _settings_close()
+	guitar.player_speed(12.0)
+	await _record(times(_verse, 9.0))
+	guitar.player_speed(SPEED)
+	check(_loop_s() > 45.0 and _loop_s() < 63.0, "of 72 s the last minute is kept: %.0f s" % _loop_s())
+	await _alone()
+	await _number("take_minutes", 10)
+	await _switch("repeats", true)
+	await _settings_close()
+
+
+func _tempo_range() -> void:
+	await _alone()
 	# The range is where the beat is looked for first: the same strums are slow quarters or fast ones.
 	var eighths := strummed([G, G, D, D, EM, EM, C, C], 2.0 * BPM)
 	await _number("min_bpm", 170)
@@ -1401,24 +1702,6 @@ func _take_settings() -> void:
 		check(absf(app._loop.bpm - tempo[2]) < 3.0, "tempo from %d to %d: %.0f BPM, not %d" % [
 			tempo[0], tempo[1], app._loop.bpm, tempo[2]])
 		await _alone()
-
-	await _switch("quantize", false)
-	await _settings_close()
-	await _record(times(_verse, 0.84))
-	check(absf(_loop_s() - 6.72) < 0.7, "not rounded: %.2f s as played" % _loop_s())
-	await _alone()
-	await _switch("quantize", true)
-
-	await _number("take_minutes", 1)
-	await _switch("repeats", false)
-	await _settings_close()
-	guitar.player_speed(12.0)
-	await _record(times(_verse, 9.0))
-	guitar.player_speed(SPEED)
-	check(_loop_s() > 45.0 and _loop_s() < 63.0, "of 72 s the last minute is kept: %.0f s" % _loop_s())
-	await _alone()
-	await _number("take_minutes", 10)
-	await _switch("repeats", true)
 	await _settings_close()
 
 
@@ -1499,7 +1782,10 @@ func _latency() -> void:
 	loud.resize(100)
 	loud.fill(1.2)
 	guitar.player_play(loud)
+	var info: String = app._info.text
 	check(await until(func() -> bool: return app._info.text.contains("clips")), "a guitar too loud gets the hint")
+	guitar.player_play(PackedFloat32Array([0.0]))
+	check(await until(func() -> bool: return app._info.text == info, app.CLIPS_S + 3.0), "and it goes again: " + app._info.text)
 	check(app._latency_dialog._status.text.contains("800, 200 ms"), app._latency_dialog._status.text)
 	await _close_latency()
 	check(not app._measure_button.visible, "once measured it doesn't ask again")
@@ -1575,6 +1861,7 @@ func _mics() -> void:
 	await _stop()
 	await _plug(true)
 	app._on_latency(300.0)
+	app._song_key.choose(8, app._loop)
 	await _settings_open()
 	var mics: OptionButton = app._settings_menu._mic
 	for mic in [["back", "built-in, back"], ["usb", "USB"], ["headset", "headset"], ["builtin", "built-in"]]:
@@ -1583,6 +1870,7 @@ func _mics() -> void:
 		check(await until(func() -> bool: return guitar.mic_source() == mic[0]), "%s is used: %s" % [mic[1], guitar.mic_source()])
 		check(app._settings.mic_source == mic[0], "it is kept: %s" % app._settings.mic_source)
 		check(await until(func() -> bool: return app._song.order.size() == 1 and not app._is_busy()), "the part is back")
+		check(await until(_is("key", 8)), "in the key the player chose: %s" % app._loop.key)
 		var want := 300.0 if mic[0] == "builtin" else 0.0
 		check(await until(func() -> bool: return is_equal_approx(guitar.get_knob("latency_ms"), want)),
 			"%s: its own latency, %s" % [mic[0], guitar.get_knob("latency_ms")])
@@ -1596,6 +1884,7 @@ func _mics() -> void:
 
 func _defaults() -> void:
 	await _switch("monitor", true)
+	await slide(app._settings_menu._controls.click_volume, "click volume", 2.0)
 	await press(button(app._settings_menu, "Restore defaults"), "Restore defaults", _shown(app._confirm))
 	await press(app._confirm.get_ok_button(), "Restore defaults: yes",
 		func() -> bool: return str(app._settings) == str(Settings.DEFAULTS))
@@ -1603,6 +1892,8 @@ func _defaults() -> void:
 		var c: Control = app._settings_menu._controls[key_]
 		if c is CheckButton:
 			check(c.button_pressed == Settings.DEFAULTS[key_], "the switch shows the default: " + key_)
+		elif c is HSlider:
+			check(c.value == Settings.DEFAULTS[key_], "the slider shows the default: " + key_)
 	check(await until(func() -> bool: return guitar.mic_source() == "builtin"), "the built-in microphone is back")
 	check(not app._latency.is_empty(), "what was measured stays")
 	for knob in app._effects.values():
@@ -1614,12 +1905,28 @@ func _defaults() -> void:
 	check(level(await hear(2.0, _verse.slice(0, 2 * RATE))) < QUIET, "the guitar is silent again")
 
 
+## A bass player from before there were more instruments keeps the bass.
+func _older_settings() -> void:
+	app._save_settings()
+	var cfg := ConfigFile.new()
+	check(cfg.load(Settings.SETTINGS_PATH) == OK, "the settings are there")
+	cfg.erase_section_key("app", "instrument")
+	for bass in [true, false]:
+		cfg.set_value("app", "bass", bass)
+		cfg.save(Settings.SETTINGS_PATH)
+		var restored := {}
+		Settings.restore(restored, {}, {}, {})
+		check(restored.instrument == ("bass" if bass else "guitar"), "bass %s: %s" % [bass, restored.instrument])
+	app._save_settings()
+
+
 ## The welcome tips again, the privacy policy and the licenses.
 func _about() -> void:
+	_older_settings()
 	var menu: AcceptDialog = app._settings_menu
 	await _settings_open()
 	await press(button(menu, "Show the welcome tips"), "Show the welcome tips", _shown(app._intro))
-	await press(app._intro.get_ok_button(), "Welcome tips: Start", _shown(app._intro, false))
+	await press(app._intro.get_ok_button(), "Welcome tips: Get started", _shown(app._intro, false))
 	# Heard here, not by the browser.
 	var opened := []
 	for connection in menu.show_privacy_policy.get_connections():

@@ -4,6 +4,10 @@ An Android and macOS guitar looper with reverb, echo and a display for notes, ch
 
 <img src="docs/demo.webp" width="300" alt="Setting the metronome, recording a phrase to the click, which becomes a loop, adding a layer, playing the song and changing the effects">
 
+| Metronome | Fretboard | Layers | Effects |
+|---|---|---|---|
+| <img src="docs/screenshots/metronome.webp" width="200" alt="The metronome shows how early or late each stroke is, here 12 ms behind the beat"> | <img src="docs/screenshots/fretboard.webp" width="200" alt="The notes of G major on the guitar's fretboard, with root, third and fifth in colour"> | <img src="docs/screenshots/layers.webp" width="200" alt="The layers of a part, each with Mute and Solo, and their export"> | <img src="docs/screenshots/effects.webp" width="200" alt="Faders for hall, echo and output"> |
+
 ## First session
 
 1. Build with the [commands below](#build). Allow microphone access for recording. Start at low volume. Use headphones,
@@ -21,9 +25,11 @@ The circle of fifths shows the key of the parts as a pair: the major key in oran
 which have the same notes. The likelier one is stronger, and both are alike when it stays open. It appears a few seconds
 after a part is recorded and follows the part that plays. While the key is unsure, the bar number is there instead.
 
-A tap on the circle, or **Fretboard** at the bottom, shows where the notes of that key lie on the guitar or the bass, with
-the root, third and fifth in colour. It follows the parts, or stays on a key chosen by hand. It needs free space above the
-controls: close the metronome or the effects if it does not appear.
+A tap on the circle, or **Fretboard** above the controls, shows where the notes of that key lie on the guitar, the bass with
+four or five strings, or the ukulele, with
+the root, third and fifth in colour. It follows the parts. A key chosen from the list
+corrects the one heard, on the circle too, until the song is another one; **Key: auto** in the list takes that back. It needs free space above the
+controls: close the metronome if it does not appear.
 
 ### When the guitar itself is heard
 
@@ -68,9 +74,13 @@ The looper (`dsp::looper`) always keeps the last minutes in its ring; a tap on *
 ## Build
 
 ```sh
+./check.sh           # after a change: format, clippy, quick tests, screens; in a copy, skips what is green already
+./check.sh full      # all tests, once before handing over
 ./build.sh test      # the quick tests, for every change; `cd rust && cargo test -p dsp` for the DSP only (seconds)
 ./build.sh test-all  # all tests, for changes to looper, recording or audio and before a merge; CI runs these
 ./build.sh test-ui   # the screens only: dialogs fit a phone, buttons work (seconds, needs Godot)
+./build.sh guitarset # length, tempo and key on 180 recordings of real guitarists (GuitarSet, CC BY 4.0), against what was
+                     # found so far; for changes to the detection. Loads 700 MB the first time
 ./build.sh test-app  # the whole app without a window: presses every control and measures the sound (needs Godot);
                      # `ONLY=fine_cut,trim` in front runs only these parts
 ./build.sh demo      # renders build/demo-*.wav from synthetic chords, to listen to
@@ -127,7 +137,8 @@ After a strum, notes wait 64 ms and chords 256 ms, until their frame holds only 
 Up to 16 named parts share a bar grid. The first automatic recording establishes the tempo.
 The time signature is chosen in the settings or in the metronome. A new part always takes the tempo of the parts there are;
 to play them all faster, slower, higher or lower, see [Tempo and pitch](#tempo-and-pitch).
-**Done** automatically cuts the take and starts playback. **Edit**, or holding a part, has
+**Done** automatically cuts the take and starts playback. Where the length could be read in two ways, the other
+one is offered below, e.g. 12 bars or 8 at a slower tempo. **Edit**, or holding a part, has
 **Trim bars …** for its first and last bar and **Fine cut …** for any part without layers. **Apply and play** auditions the new
 range, and the suggested cut can be restored. **Fine cut …** moves the start and the end to the millisecond: roughly on the picture of the whole
 take, then closely around one of them, by dragging or in steps. Both snap to where strings were struck unless
@@ -159,8 +170,9 @@ what is muted. A saved song keeps its layers apart. In songs saved by older vers
 stay so.
 
 Layers need headphones: over the loudspeaker the microphone would record the loop again. A computer can't tell
-whether headphones are connected, so there it is up to you. The first **+ Layer** asks to measure the headphone
-delay if it isn't known; without it, layers from Bluetooth headphones come late.
+whether headphones are connected, so there it is up to you. The first **+ Layer** over headphones asks to
+measure the sound delay if it isn't known, and gives a hint where nobody can tell; without it, layers from Bluetooth
+headphones come late.
 
 ### Tempo and pitch
 
@@ -188,10 +200,19 @@ the value by itself, and headphones that report nothing, or something wrong, go 
 
 ### Tuner and metronome
 
-**Tuner** finds the string you play (standard tuning, E A D G B E) and shows how many cents it is off; green is
+**Tuner** finds the string you play (standard tuning: guitar E A D G B E, bass E A D G, with five strings B E A D G, or ukulele
+G C E A with a high or low G) and shows how many cents it is off; green is
 within 5 cents.
 
-**Metronome** clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots, as late as the sound is heard (the sound delay, or what the
+**Metronome** opens the metronome, which then runs; closed, it is off. The switch beside it is only for the sound: without
+it, the beats and how you play to them are still shown. Opened while something is recorded, it is only shown, so that
+it changes nothing, and starts once the recording has ended.
+
+While a part plays, your hits are shown as well, once the sound delay is measured. Over the loudspeaker the microphone
+hears the part, too: the app knows what it plays and takes that away, for which it needs about two seconds. The louder the
+loudspeaker is beside the guitar, the more hits it misses; headphones are more exact.
+
+It clicks at the tempo set with − and +, or with **Tap**, and shows the beats as dots, as late as the sound is heard (the sound delay, or what the
 output reports until that is measured). The time signature goes from 2/4 to 7/4. The first part
 recorded with it takes its tempo and time signature; after that it
 starts at those of the parts. The clicks stay where they are when the part begins to loop, and what you played a little
@@ -199,7 +220,7 @@ late or early stays so; only a part that starts clearly beside a click takes the
 recorded, it goes back to theirs. **Play the parts at … BPM** takes all parts along to the tempo set, see
 [Tempo and pitch](#tempo-and-pitch). Over the loudspeaker the click is silent while
 the microphone records, so it is never in the recording, and the dots go on. With headphones it stays audible.
-The effects and the volume leave the click as it is.
+The effects and the volume leave the click as it is; its own volume, and whether the first beat is accented, are in ⚙.
 
 Before the first part the metronome stands on **Auto** and sets itself by what you play: just play. It shows its guess of
 tempo and time signature and keeps correcting it; once the guess holds, after 5 to 10 seconds, the click joins in on your
@@ -207,13 +228,14 @@ beat. Tap, − and + or a time signature set by hand switch Auto off, a tap on A
 guess from accents and chord changes: 4/4, unless another one is clearly heard. A tap on it changes it; set 6/4 by hand.
 The click always joins in, with loose or syncopated playing on the best guess: if it is wrong, set it by hand or switch
 the metronome off. Over the loudspeaker the click is to be heard as well, except while the microphone records.
+With parts it starts at their tempo. While none plays, a tap on **Auto** finds the tempo you play now, for the metronome only.
 
 Play along, and every strike is a mark that rises through a lane: left of the middle is early, right is late. To be
 always a little late or early is a style, not a mistake: the green band moves to where your strikes gather, and only
 strikes beside it turn yellow (over 20 ms) or orange (over 45 ms). Beats and the eighths between them have a place of
 their own, so a swing is fine too; when you play only offbeats, band and words are about those. Above them stands what it amounts to, e.g. "Steady, laid back: 18 ms behind the beat",
-or that you are slowing down or speeding up against the click. This needs the sound delay measured once, and over the
-loudspeaker it pauses while a loop plays.
+or that you are slowing down or speeding up against the click. This needs the sound delay measured once, except with the click switched off
+and the tempo found by Auto.
 
 ### Microphone
 
@@ -236,6 +258,7 @@ The same commands go to `fx.control` as JSON, slots by name:
 | `layer` | none; records over the part that plays, again: done |
 | `metronome` | `on` |
 | `tempo` | `bpm`, `beats_per_bar`; refused while there are parts |
+| `click` | `on`; whether the metronome is heard, it goes on without |
 | `auto_metronome` | `on`; finds tempo and time signature in what is played, then the metronome joins in |
 | `retime` | `bpm`, `semitones` (from the recorded pitch, 0 if left out); all parts, while nothing plays |
 | `mute`, `solo` | `slot`, `track` (0 is the loop, 1 its first layer), `on` |
@@ -300,10 +323,11 @@ likely; where the key changes, a new line begins.
 
 ## Translations
 
-The app is in English and German, and its English texts are the keys. `./build.sh pot` collects them in
+The app is in English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Japanese and Korean, and
+its English texts are the keys. `./build.sh pot` collects them in
 `godot/translations/groovetrace.pot`. For another language:
 
-1. Make a `.po` file from it, for example `godot/translations/fr.po`, with Poedit or `msginit`, and translate it.
+1. Make a `.po` file from it, for example `godot/translations/sv.po`, with Poedit or `msginit`, and translate it.
 2. Add it in Godot under **Project Settings → Localization → Translations**. The app then follows the system's language.
 
 Texts put together in a script need `tr()` around the whole phrase; Godot translates fixed ones by itself. Some errors

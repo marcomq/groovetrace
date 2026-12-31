@@ -12,10 +12,8 @@ var _list: VBoxContainer
 func setup() -> void:
 	title = "Licenses"
 	ok_button_text = "Done"
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(600, 900)
+	var scroll := Ui.scroll(self, Vector2(600, 900))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
 	_list = Ui.column(scroll, 8)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 

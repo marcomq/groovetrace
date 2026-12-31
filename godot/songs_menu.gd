@@ -31,10 +31,7 @@ func _init() -> void:
 		hide()
 		import_requested.emit())
 	Ui.dialog_label(box, "Open:")
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 430)
-	box.add_child(scroll)
-	_list = Ui.column(scroll, 10)
+	_list = Ui.column(Ui.scroll(box, Vector2(0, 430)), 10)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 

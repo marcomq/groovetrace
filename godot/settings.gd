@@ -20,7 +20,10 @@ const DEFAULTS := {
 	"mic_source": "builtin",
 	"endless": false,
 	"fade_out": false,
-	"bass": false,
+	"instrument": "guitar",
+	"click": true,
+	"click_volume": 1.0,
+	"click_accent": true,
 	"pedal_record": KEY_PAGEDOWN,
 	"pedal_play": KEY_PAGEUP,
 	"pedal_next": KEY_RIGHT,
@@ -37,6 +40,9 @@ static func restore(settings: Dictionary, knobs: Dictionary, latency: Dictionary
 		var v = cfg.get_value("app", key, DEFAULTS[key])
 		if typeof(v) == typeof(DEFAULTS[key]) or (DEFAULTS[key] is float and v is int):
 			settings[key] = v
+	# Older versions had a switch for the bass only.
+	if not cfg.has_section_key("app", "instrument") and is_same(cfg.get_value("app", "bass", false), true):
+		settings.instrument = "bass"
 	for key in cfg.get_section_keys("knobs") if cfg.has_section("knobs") else []:
 		knobs[key] = float(cfg.get_value("knobs", key))
 	for found in [["latency", latency], ["reported", reported]]:

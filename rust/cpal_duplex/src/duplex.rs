@@ -2,13 +2,14 @@
 //! there (`MicBuffer`) and calls `render`. The ring holds only a few bursts, so the delay from microphone to
 //! loudspeaker stays at a few milliseconds plus what the devices add.
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Stream, StreamConfig};
 
 use crate::mic_buffer::MicBuffer;
+use crate::mic_watch::MicWatch;
 use crate::stats::{CLIPPED, Stats};
 use crate::unwrap::Unwrap;
 use crate::{Error, Result, devices};
@@ -21,6 +22,9 @@ const BUFFER_FRAMES: Option<u32> = if cfg!(any(target_os = "android", target_os 
 
 /// The microphone's reserve to begin with: on a Pixel 6a it grew to this anyway, by a gap for every ms.
 const MIC_RESERVE_S: f32 = if cfg!(target_os = "android") { 0.005 } else { 0.0 };
+
+/// Where the microphone's frames go. Shared only to outlive a stream: one at a time uses it, so it is never waited for.
+type Sink<const CH: usize> = Arc<Mutex<(rtrb::Producer<[f32; CH]>, Box<dyn FnMut(&[f32]) + Send>)>>;
 
 /// How to open the devices; the default is a mono microphone at 48 kHz with the smallest buffer known to hold.
 #[derive(Clone, Debug)]
@@ -58,10 +62,15 @@ pub struct Mic {
     pub source: String,
 }
 
+enum Input {
+    Watched { _watch: MicWatch },
+    Plain { _stream: Stream },
+}
+
 /// Plays until it is dropped.
 pub struct Duplex {
     _output: Stream,
-    _input: Option<Stream>,
+    _input: Option<Input>,
     /// Of both devices.
     pub sample_rate: u32,
     /// `None` without one; why it failed is on stderr.
@@ -97,13 +106,12 @@ fn on_error(stats: &Arc<Stats>, side: &'static str) -> impl FnMut(cpal::Error) +
     }
 }
 
-/// Opens the microphone; its frames go into `ring` and to `tap`.
+/// Opens the microphone; its frames go into `sink`.
 fn open_mic<const CH: usize>(
     dev: &cpal::Device,
     rate: u32,
     buffer_frames: Option<u32>,
-    mut ring: rtrb::Producer<[f32; CH]>,
-    mut tap: impl FnMut(&[f32]) + Send + 'static,
+    sink: Sink<CH>,
     stats: &Arc<Stats>,
 ) -> Result<Stream> {
     let channels = dev.default_input_config().map(|c| c.channels()).unwrap_or(1).clamp(1, 2) as usize;
@@ -113,6 +121,9 @@ fn open_mic<const CH: usize>(
         .build_input_stream(
             config(rate, channels as u16, buffer_frames),
             move |data: &[f32], info: &cpal::InputCallbackInfo| {
+                measured.input_frames.fetch_add(data.len() / channels, Relaxed);
+                let Ok(mut sink) = sink.try_lock() else { return };
+                let (ring, tap) = &mut *sink;
                 measured.input_burst.fetch_max(data.len() / channels, Relaxed);
                 measured.input_latency.report(info.timestamp().callback.duration_since(info.timestamp().capture));
                 let clipped = data.iter().filter(|s| s.abs() >= CLIPPED).count();
@@ -181,10 +192,18 @@ impl Duplex {
 
         let stats = Arc::new(Stats::default());
         let (mic_tx, mic_rx) = rtrb::RingBuffer::<[f32; CH]>::new(MAX_FRAMES * 4);
-        let opened = match (&mic, &opts.mic) {
-            (Some((dev, source)), _) => open_mic(dev, rate, mic_frames, mic_tx, tap, &stats).map(|stream| {
+        let sink: Sink<CH> = Arc::new(Mutex::new((mic_tx, Box::new(tap))));
+        let opened = match (mic, &opts.mic) {
+            (Some((dev, source)), _) => open_mic(&dev, rate, mic_frames, sink.clone(), &stats).map(|stream| {
                 let name = dev.description().map_or_else(|_| "?".into(), |d| d.name().to_string());
-                Some((stream, Mic { name, source: source.clone() }))
+                let input = if cfg!(target_os = "android") {
+                    let measured = stats.clone();
+                    let open = move || open_mic(&dev, rate, mic_frames, sink.clone(), &measured);
+                    Input::Watched { _watch: MicWatch::start(stream, rate, stats.clone(), open) }
+                } else {
+                    Input::Plain { _stream: stream }
+                };
+                Some((input, Mic { name, source }))
             }),
             (None, Some(_)) => Err(Error::NoMicrophone),
             (None, None) => Ok(None),

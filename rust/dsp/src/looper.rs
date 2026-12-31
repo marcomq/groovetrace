@@ -50,6 +50,7 @@ mod trim;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::{Relaxed, Release};
 
+use crate::bleed::Bleed;
 use crate::clock::BarClock;
 use crate::params::Smoothed;
 use crate::strike::Strikes;
@@ -85,6 +86,8 @@ const CLICK_GAIN: f32 = 0.15;
 /// Frames an export or a capture copies for every frame of the callback, 10 minutes in 2 s: a callback of 2 ms has
 /// no time for more.
 pub const COPY_SPEED: u64 = 300;
+/// The room and the effects are heard so long after a part.
+const ECHO_S: f32 = 0.5;
 /// The loudest a part can be set to, relative to how it was recorded.
 pub const MAX_GAIN: f32 = 2.0;
 /// The longest `LoopCommand::FadeOut`.
@@ -263,6 +266,9 @@ pub struct Looper {
     fading: Option<Fade>,
     queued: Option<(usize, u64)>,
     metronome: bool,
+    click_heard: bool,
+    click_volume: f32,
+    accent: bool,
     /// Beat 0 of the clicks: `origin`, or while the metronome runs alone, a grid of its own.
     grid: Option<u64>,
     /// The control side waits for a take: over a loudspeaker the metronome keeps quiet for it.
@@ -274,6 +280,9 @@ pub struct Looper {
     click: (u64, f32),
     offset: u64,
     struck: Strikes,
+    /// The same over a loudspeaker, while and shortly after a part plays: until this frame.
+    bleed: Bleed,
+    sounds_until: u64,
     /// Whether headphones are connected, if anybody can tell.
     headphones: Option<bool>,
     /// Off: the input is recorded, but only the loops and clicks come out.
@@ -309,6 +318,9 @@ impl Looper {
             fading: None,
             queued: None,
             metronome: false,
+            click_heard: true,
+            click_volume: 1.0,
+            accent: true,
             grid: None,
             listening: false,
             joined: false,
@@ -317,6 +329,8 @@ impl Looper {
             click: (0, 0.0),
             offset: 0,
             struck: Strikes::new(rate, CLICK_HZ),
+            bleed: Bleed::new(rate, CLICK_HZ),
+            sounds_until: 0,
             headphones: Some(true),
             monitor: true,
             export: None,
@@ -350,6 +364,11 @@ impl Looper {
     /// Whether the input comes out too, besides being recorded.
     pub fn set_monitor(&mut self, on: bool) {
         self.monitor = on;
+    }
+
+    /// How loud the metronome clicks, 1 as usual, and whether the first beat of a bar stands out.
+    pub fn set_click(&mut self, volume: f32, accent: bool) {
+        (self.click_volume, self.accent) = (volume, accent);
     }
 
     fn seam(&self) -> u64 {
@@ -395,6 +414,7 @@ impl Looper {
             LoopCommand::Solo { slot, track, on } => self.choose_track(slot, track, on, |s| &mut s.solo, sink),
             LoopCommand::Semitones(semitones) => self.semitones = semitones,
             LoopCommand::Metronome(on) => (self.metronome, self.joined) = (on, false),
+            LoopCommand::Click(on) => self.click_heard = on,
             LoopCommand::Join { bpm, beats_per_bar, heard } => {
                 self.join(bpm, beats_per_bar, heard.saturating_sub(self.offset), sink)
             }
@@ -424,7 +444,7 @@ impl Looper {
 
     fn set_tempo(&mut self, bpm: f32, beats_per_bar: u32, sink: &mut impl Sink) {
         // Only another meter: the bars still begin where the player did.
-        if let Some(grid) = self.grid.filter(|_| self.joined && bpm == self.clock.bpm) {
+        if let Some(grid) = self.grid.filter(|_| self.joined && bpm == self.click_clock().bpm) {
             return self.join(bpm, beats_per_bar, grid, sink);
         }
         if self.origin.is_some() || self.listening {
@@ -441,24 +461,32 @@ impl Looper {
         sink.event(LoopEvent::Tempo { bpm: self.clock.bpm, beats_per_bar: self.clock.beats_per_bar });
     }
 
-    /// The metronome runs from beat 0 at frame `grid` on, as if it always had; also during a take.
+    /// The metronome runs from beat 0 at frame `grid` on, as if it always had; also during the first take. Beside
+    /// parts it has this tempo for itself, in their meter.
     fn join(&mut self, bpm: f32, beats_per_bar: u32, grid: u64, sink: &mut impl Sink) {
-        if self.origin.is_some() || grid > self.now || self.slots.iter().any(|s| s.buffer.is_some()) {
+        let parts = self.slots.iter().any(|s| s.buffer.is_some());
+        if self.origin.is_some() || grid > self.now || (parts && self.listening) {
             return sink.event(LoopEvent::Refused { slot: None, why: Refusal::Tempo });
         }
-        self.free = None;
-        self.clock = BarClock::new(self.rate, bpm, beats_per_bar);
+        let clock = BarClock::new(self.rate, bpm, if parts { self.clock.beats_per_bar } else { beats_per_bar });
+        if parts {
+            self.free = Some(clock);
+        } else {
+            (self.free, self.clock) = (None, clock);
+        }
         let since = self.now - grid;
-        let p = self.clock.position(since);
-        let mut beat = p.bar * self.clock.beats_per_bar as u64 + p.beat as u64;
+        let p = clock.position(since);
+        let mut beat = p.bar * clock.beats_per_bar as u64 + p.beat as u64;
         // One that was heard a moment ago, before the tempo was corrected, doesn't come again.
-        let last = if self.metronome { self.click.0 + (self.clock.samples_per_beat() / 2.0) as u64 } else { 0 };
-        while grid + self.clock.beat_at(beat) < self.now.max(last) {
+        let last = if self.metronome { self.click.0 + (clock.samples_per_beat() / 2.0) as u64 } else { 0 };
+        while grid + clock.beat_at(beat) < self.now.max(last) {
             beat += 1;
         }
         (self.metronome, self.joined) = (true, true);
-        (self.grid, self.click_beat, self.next_click) = (Some(grid), beat, grid + self.clock.beat_at(beat));
-        sink.event(LoopEvent::Tempo { bpm: self.clock.bpm, beats_per_bar: self.clock.beats_per_bar });
+        (self.grid, self.click_beat, self.next_click) = (Some(grid), beat, grid + clock.beat_at(beat));
+        if !parts {
+            sink.event(LoopEvent::Tempo { bpm: clock.bpm, beats_per_bar: clock.beats_per_bar });
+        }
     }
 
     fn click_clock(&self) -> BarClock {
@@ -560,14 +588,26 @@ impl Looper {
         self.next_click = (grid + clock.beat_at(self.click_beat)).max(self.now);
     }
 
-    /// How far a strike is off the eighth it was meant for, for whoever plays to the metronome.
+    /// What came out after `process`, with the effects: over a loudspeaker the microphone hears it, and only the
+    /// player is to be judged.
+    pub fn played(&mut self, left: &[f32], right: &[f32]) {
+        self.bleed.played(left, right);
+    }
+
+    /// How far a strike is off the eighth it was meant for, for whoever plays to the metronome or a loop.
     fn judge(&mut self, input: f32) {
-        let struck = self.struck.push_sure(input);
-        let loop_heard = self.headphones == Some(false) && (self.voice.is_some() || self.fading.is_some());
-        if !struck || !self.metronome || loop_heard {
+        if self.voice.is_some() || self.fading.is_some() {
+            self.sounds_until = self.now + self.offset + (ECHO_S * self.rate) as u64;
+        }
+        let bleeds = self.speaker() && self.now < self.sounds_until;
+        let alone = self.struck.push_sure(input);
+        let beside = self.bleed.heard(input, self.offset, bleeds);
+        let (struck, sure) =
+            if bleeds { (beside, self.bleed.sure_frames()) } else { (alone, self.struck.sure_frames()) };
+        if !struck {
             return;
         }
-        let late = self.offset + self.struck.sure_frames();
+        let late = self.offset + sure;
         let Some(at) = self.grid.and_then(|grid| self.now.checked_sub(late + grid)) else { return };
         let clock = self.click_clock();
         let p = clock.position(at);
@@ -593,8 +633,8 @@ impl Looper {
         }
         let Some(grid) = self.grid else { return 0.0 };
         if self.now == self.next_click {
-            if self.metronome && !self.hushed() {
-                let downbeat = self.click_beat.is_multiple_of(self.click_clock().beats_per_bar as u64);
+            if self.metronome && self.click_heard && !self.hushed() {
+                let downbeat = self.accent && self.click_beat.is_multiple_of(self.click_clock().beats_per_bar as u64);
                 self.click = (self.now, CLICK_HZ[usize::from(!downbeat)]);
             }
             self.click_beat += 1;
@@ -606,6 +646,6 @@ impl Looper {
             return 0.0;
         }
         let rise = (std::f32::consts::FRAC_PI_2 * (t / CLICK_RISE_S).min(1.0)).sin().powi(2);
-        CLICK_GAIN * rise * (1.0 - t / CLICK_S).powi(2) * (std::f32::consts::TAU * freq * t).sin()
+        CLICK_GAIN * self.click_volume * rise * (1.0 - t / CLICK_S).powi(2) * (std::f32::consts::TAU * freq * t).sin()
     }
 }

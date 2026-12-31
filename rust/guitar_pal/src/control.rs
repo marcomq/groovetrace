@@ -66,6 +66,10 @@ pub enum Command {
     Metronome {
         on: bool,
     },
+    /// Whether the metronome's clicks are heard; silent, it goes on.
+    Click {
+        on: bool,
+    },
     /// Listens until tempo and meter of what is played are clear, then the metronome joins in (`LoopStatus::Groove`);
     /// before the first part. Off: it stays as it is.
     AutoMetronome {
@@ -272,6 +276,7 @@ fn apply(
         Command::Set { .. } | Command::Headphones { .. } => Ok(()),
         Command::Loop { action, slot } => loops.act(action, slot.as_deref()),
         Command::Metronome { on } => loops.metronome(on),
+        Command::Click { on } => loops.send(LoopCommand::Click(on)),
         Command::AutoMetronome { on } => loops.job(Job::Follow(on)),
         Command::Tempo { bpm, beats_per_bar } => loops.tempo(bpm, beats_per_bar),
         Command::Retime { bpm, semitones } => loops.job(Job::Retime { bpm, semitones }),

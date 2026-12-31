@@ -1,8 +1,11 @@
 #!/bin/sh
-# Usage: ./build.sh test | test-all | test-ui | test-app | demo | demo-video | screenshots | godot | desktop | android | release | aab | install | log | version | pot | licenses
+# Usage: ./build.sh test | test-all | test-ui | test-app | guitarset | demo | demo-video | screenshots | godot | desktop | android | release | aab | install | log | version | pot | licenses
 # licenses: writes the license texts of the crates for the app, as desktop, android and release do; needs cargo-about.
 # pot: collects the texts of the app in godot/translations/groovetrace.pot, for translators.
-# test: the quick tests; test-all: also the slow ones and the whole app. ONLY=fine_cut,trim: parts of test-app.
+# test: the quick tests; test-all: also the slow ones and the whole app. ONLY=fine_cut,trim: parts of test-app,
+# which otherwise runs its groups of parts at the same time.
+# guitarset: length, tempo and key on 180 recordings of real guitarists, against what was found so far; loads them
+# the first time, 700 MB, into build/guitarset.
 # desktop: the app for this computer (macOS arm64, Linux x86_64, Windows x86_64 in Git Bash), packed in build/.
 # android: debug APK in build/; install: also installs it. demo: renders build/demo-*.wav to listen to.
 # demo-video: plays the loops in the folder STEMS on the app, in a window, and films it: build/demo-song.mp4 and
@@ -75,6 +78,8 @@ build_desktop() {
 
 # The screens, without a window or the audio engine. A script error doesn't fail Godot, hence the look at its output.
 test_ui() {
+    # Without any library Godot reports an error at each start.
+    ls godot/bin/*/*"${LIB#lib}".* > /dev/null 2>&1 || build_lib emulated > /dev/null
     (cd godot && "$GODOT" --headless --import > /dev/null 2>&1) || true
     godot_test ui_test "UI tests: ok" --quit-after 5000
 }
@@ -82,19 +87,46 @@ test_ui() {
 # The real app with the real engine on an emulated audio device: presses every control and measures the sound.
 test_app() {
     build_lib emulated > /dev/null
-    godot_test app_test "App tests: ok"
+    if [ -n "${ONLY:-}" ]; then
+        godot_test app_test "App tests: ok"
+        return
+    fi
+    logs=$(mktemp -d); groups=8; running=; failed=
+    for group in $(seq $groups); do
+        GROUP=$group/$groups RUN=_$group LOG=$logs/$group godot_test app_test "App tests: ok" > /dev/null &
+        running="$running $!"
+    done
+    for pid in $running; do wait "$pid" || failed=1; done
+    sed -n 's/^control pressed: //p' "$logs"/* | sort -u > "$logs/pressed"
+    never=$(sed -n 's/^control seen: //p' "$logs"/[0-9]* | sort -u | comm -23 - "$logs/pressed")
+    if [ -n "$failed" ] || [ -n "$never" ]; then
+        [ -z "$never" ] || echo "never pressed: $never" >&2
+        echo "the output of each group is in $logs" >&2
+        exit 1
+    fi
+    rm -r "$logs"
+    echo "App tests: ok"
 }
 
 # Runs godot/tests/$1.gd, which ends with the line $2; the rest goes to Godot.
 godot_test() {
     name=$1; ok=$2; status=0; shift 2
-    out=$("$GODOT" --headless --language en --path godot --script "res://tests/$name.gd" "$@" 2>&1) || status=$?
-    if [ "$status" -ne 0 ] || ! echo "$out" | grep -q "^$ok\$" || echo "$out" | grep -q 'SCRIPT ERROR'; then
-        echo "$out" >&2
+    # A log of its own: the app keeps only its last few, and these would push out those of real use.
+    mkdir -p build/test-logs
+    out=$("$GODOT" --headless --language en --path godot --log-file "$PWD/build/test-logs/$name${RUN:-}.log" \
+        --script "res://tests/$name.gd" "$@" 2>&1) || status=$?
+    [ -z "${LOG:-}" ] || echo "$out" > "$LOG"
+    if [ "$status" -ne 0 ] || ! echo "$out" | grep -q "^$ok\$" || echo "$out" | grep -Eq '^(SCRIPT )?ERROR:'; then
+        echo "$out" | grep -v '^control ' >&2
         echo "$name failed (exit status $status)" >&2
         exit 1
     fi
     echo "$ok"
+}
+
+guitarset() {
+    python3 rust/guitar_pal/examples/guitarset/prepare.py build/guitarset
+    (cd rust && cargo run -q --release -p guitar_pal --example guitarset -- ../build/guitarset)
 }
 
 demo() {
@@ -134,7 +166,7 @@ screenshots() {
     out=$(RUN=_shots OUT="$shots" "$GODOT" --language "${LOCALE:-en}" --path godot --script res://tests/screenshots.gd 2>&1) || status=$?
     # The app must not keep the emulated devices.
     build_lib
-    if [ "$status" -ne 0 ] || ! echo "$out" | grep -q '^Screenshots: ok$' || echo "$out" | grep -q 'SCRIPT ERROR'; then
+    if [ "$status" -ne 0 ] || ! echo "$out" | grep -q '^Screenshots: ok$' || echo "$out" | grep -Eq '^(SCRIPT )?ERROR:'; then
         echo "$out" >&2
         exit 1
     fi
@@ -247,6 +279,7 @@ case "${1:-}" in
     test-all) test_ui; test_app; (cd rust && cargo test --workspace -- --include-ignored --skip measure_) ;;
     test-ui) test_ui ;;
     test-app) test_app ;;
+    guitarset) guitarset ;;
     demo) demo ;;
     demo-video) demo_video ;;
     screenshots) screenshots ;;
@@ -261,5 +294,5 @@ case "${1:-}" in
     # A standalone call, so `set -e` stops on a failed build instead of installing an old APK.
     install) build_android && install_apk ;;
     log) adb logcat -s guitar_pal godot ;;
-    *) echo "usage: $0 test | test-all | test-ui | test-app | demo | demo-video | screenshots | godot | desktop | android | release | aab | install | log | version | pot | licenses" >&2; exit 1 ;;
+    *) echo "usage: $0 test | test-all | test-ui | test-app | guitarset | demo | demo-video | screenshots | godot | desktop | android | release | aab | install | log | version | pot | licenses" >&2; exit 1 ;;
 esac

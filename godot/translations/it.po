@@ -1,0 +1,1363 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: GrooveTrace\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: dial.gd
+msgid "Am"
+msgstr "Am"
+
+#: dial.gd
+msgid "Em"
+msgstr "Em"
+
+#: dial.gd
+msgid "Bm"
+msgstr "Bm"
+
+#: dial.gd
+msgid "F♯m"
+msgstr "F♯m"
+
+#: dial.gd
+msgid "C♯m"
+msgstr "C♯m"
+
+#: dial.gd
+msgid "G♯m"
+msgstr "G♯m"
+
+#: dial.gd
+msgid "D♯m"
+msgstr "D♯m"
+
+#: dial.gd
+msgid "B♭m"
+msgstr "B♭m"
+
+#: dial.gd
+msgid "Fm"
+msgstr "Fm"
+
+#: dial.gd
+msgid "Cm"
+msgstr "Cm"
+
+#: dial.gd
+msgid "Gm"
+msgstr "Gm"
+
+#: dial.gd
+msgid "Dm"
+msgstr "Dm"
+
+#: dial.gd metronome.gd part_menu.gd settings_menu.gd
+#, c-format
+msgid "%d BPM"
+msgstr "%d BPM"
+
+#: effects.gd
+msgid "Hall"
+msgstr "Riverbero"
+
+#: effects.gd
+msgid "Mix"
+msgstr "Mix"
+
+#: effects.gd
+msgid "Room"
+msgstr "Stanza"
+
+#: effects.gd
+msgid "Length"
+msgstr "Durata"
+
+#: effects.gd
+msgid "Tone"
+msgstr "Tono"
+
+#: effects.gd
+msgid "Wood"
+msgstr "Legno"
+
+#: effects.gd
+msgid "Echo"
+msgstr "Eco"
+
+#: effects.gd
+msgid "Time"
+msgstr "Tempo"
+
+#: effects.gd
+msgid "Repeat"
+msgstr "Ripeti"
+
+#: effects.gd
+msgid "Output"
+msgstr "Uscita"
+
+#: effects.gd
+msgid "Low"
+msgstr "Bassi"
+
+#: effects.gd
+msgid "High"
+msgstr "Alti"
+
+#: effects.gd part_menu.gd
+msgid "Volume"
+msgstr "Volume"
+
+#: effects.gd
+msgid "On"
+msgstr "Sì"
+
+#: effects.gd
+msgid "Off"
+msgstr "No"
+
+#: exporter.gd import_dialog.gd
+msgid "Song"
+msgstr "Brano"
+
+#: exporter.gd
+#, c-format
+msgid "%s layers"
+msgstr "%s livelli"
+
+#: exporter.gd
+msgid "Another file is still being written."
+msgstr "Un altro file è ancora in scrittura."
+
+#: exporter.gd
+msgid "Saving files is not possible on this device."
+msgstr "Su questo dispositivo non si possono salvare file."
+
+#: exporter.gd
+msgid "Export layers"
+msgstr "Esporta livelli"
+
+#: exporter.gd
+msgid "Export as WAV"
+msgstr "Esporta come WAV"
+
+#: exporter.gd
+#, c-format
+msgid "Not exported: %s"
+msgstr "Non esportato: %s"
+
+#: exporter.gd
+msgid "Writing the layers …"
+msgstr "Scrittura dei livelli …"
+
+#: exporter.gd
+msgid "Writing the WAV file …"
+msgstr "Scrittura del file WAV …"
+
+#: exporter.gd
+#, c-format
+msgid "Exported: %s"
+msgstr "Esportato: %s"
+
+#: exporter.gd
+msgid "the file was not written completely"
+msgstr "il file non è stato scritto per intero"
+
+#: exporter.gd
+msgid "the file can't be read to its end"
+msgstr "il file non si può leggere fino alla fine"
+
+#: fine_cut.gd
+#, c-format
+msgid "Fine cut: %s"
+msgstr "Taglio fine: %s"
+
+#: fine_cut.gd trim_dialog.gd
+msgid "Apply and play"
+msgstr "Applica e suona"
+
+#: fine_cut.gd
+msgid "Start"
+msgstr "Inizio"
+
+#: fine_cut.gd
+msgid "End"
+msgstr "Fine"
+
+#: fine_cut.gd
+msgid "Snap to strikes"
+msgstr "Aggancia agli attacchi"
+
+#: fine_cut.gd
+msgid "▶ Play seam"
+msgstr "▶ Ascolta la giunzione"
+
+#: fine_cut.gd
+msgid "Drag in the upper picture for the rough place, in the lower one for the exact one."
+msgstr "Trascina nell'immagine in alto per il punto approssimativo, in quella in basso per quello esatto."
+
+#: fine_cut.gd
+msgid "The end moves by whole bars, so that the loop fits the other parts."
+msgstr "La fine si sposta di battute intere, così il loop si adatta alle altre parti."
+
+#: fine_cut.gd
+msgid "The take is gone."
+msgstr "La registrazione non c'è più."
+
+#: fine_cut.gd main.gd parts.gd
+#, c-format
+msgid "%d bar"
+msgid_plural "%d bars"
+msgstr[0] "%d battuta"
+msgstr[1] "%d battute"
+
+#: fine_cut.gd
+#, c-format
+msgid "%.2f s to %.2f s: %s, %.1f BPM"
+msgstr "%.2f s – %.2f s: %s, %.1f BPM"
+
+#: fretboard.gd
+msgid "Key: auto"
+msgstr "Tonalità: auto"
+
+#: fretboard.gd
+msgid "Guitar"
+msgstr "Chitarra"
+
+#: fretboard.gd
+msgid "Bass"
+msgstr "Basso"
+
+#: fretboard.gd
+msgid "5-string bass"
+msgstr "Basso a 5 corde"
+
+#: fretboard.gd
+msgid "Ukulele"
+msgstr "Ukulele"
+
+#: fretboard.gd
+msgid "Instrument"
+msgstr "Strumento"
+
+#: fretboard.gd
+#, c-format
+msgid "%s major"
+msgstr "%s maggiore"
+
+#: fretboard.gd
+#, c-format
+msgid "%s minor"
+msgstr "%s minore"
+
+#: fretboard.gd
+msgid "The key is not sure yet: choose one above"
+msgstr "La tonalità non è ancora certa: scegline una in alto"
+
+#: fretboard.gd
+msgid "Root"
+msgstr "Tonica"
+
+#: fretboard.gd
+msgid "Third"
+msgstr "Terza"
+
+#: fretboard.gd
+msgid "Fifth"
+msgstr "Quinta"
+
+#: import_dialog.gd
+msgid "Intro"
+msgstr "Intro"
+
+#: import_dialog.gd
+msgid "Verse"
+msgstr "Verse"
+
+#: import_dialog.gd
+msgid "Chorus"
+msgstr "Chorus"
+
+#: import_dialog.gd
+msgid "Bridge"
+msgstr "Bridge"
+
+#: import_dialog.gd layers_dialog.gd
+msgid "Solo"
+msgstr "Solo"
+
+#: import_dialog.gd
+msgid "Outro"
+msgstr "Outro"
+
+#: import_dialog.gd importer.gd
+msgid "Import song"
+msgstr "Importa brano"
+
+#: import_dialog.gd
+msgid "As one song"
+msgstr "Come un brano"
+
+#: import_dialog.gd
+msgid "As parts"
+msgstr "Come parti"
+
+#: import_dialog.gd songs_menu.gd
+msgid "Song name"
+msgstr "Nome del brano"
+
+#: import_dialog.gd
+msgid "As one song: a single loop with everything in it. As parts: every different section becomes a loop."
+msgstr "Come un brano: un solo loop con tutto. Come parti: ogni sezione diversa diventa un loop."
+
+#: import_dialog.gd
+#, c-format
+msgid "%s, %d BPM. The names are guesses: tap a section to change it."
+msgstr "%s, %d BPM. I nomi sono ipotesi: tocca una sezione per cambiarla."
+
+#: import_dialog.gd
+#, c-format
+msgid "%s. No beat was found: it can only become a single loop."
+msgstr "%s. Nessun ritmo trovato: può diventare solo un unico loop."
+
+#: import_dialog.gd
+#, c-format
+msgid "%d bars"
+msgstr "%d battute"
+
+#: import_dialog.gd
+#, c-format
+msgid "Not as parts: %s"
+msgstr "Non come parti: %s"
+
+#: import_dialog.gd
+#, c-format
+msgid "Rename all %d that sound like it"
+msgstr "Rinomina le %d che suonano uguali"
+
+#: import_dialog.gd
+msgid "Join with the next section"
+msgstr "Unisci alla sezione successiva"
+
+#: importer.gd
+msgid "Opening files is not possible on this device."
+msgstr "Su questo dispositivo non si possono aprire file."
+
+#: importer.gd
+msgid "Looking for verse and chorus …"
+msgstr "Ricerca di strofa e ritornello …"
+
+#: importer.gd main.gd
+#, c-format
+msgid "Not saved: %s"
+msgstr "Non salvato: %s"
+
+#: importer.gd
+#, c-format
+msgid "Not imported: %s"
+msgstr "Non importato: %s"
+
+#: intro.gd
+msgid "Get started"
+msgstr "Inizia"
+
+#: intro.gd
+msgid "Welcome to GrooveTrace"
+msgstr "Ti diamo il benvenuto in GrooveTrace"
+
+#: intro.gd
+msgid "Use headphones."
+msgstr "Usa le cuffie."
+
+#: intro.gd
+msgid "Turn on the metronome and play your loop twice. That way its start and end are found correctly."
+msgstr "Accendi il metronomo e suona il tuo loop due volte. Così inizio e fine vengono trovati bene."
+
+#: intro.gd
+msgid "Set sound delay …"
+msgstr "Imposta il ritardo …"
+
+#: key_button.gd
+msgid "Press a key …"
+msgstr "Premi un tasto …"
+
+#: latency_dialog.gd
+msgid "Sound delay"
+msgstr "Ritardo del suono"
+
+#: latency_dialog.gd layers_dialog.gd part_menu.gd songs_menu.gd tuner_dialog.gd
+msgid "Close"
+msgstr "Chiudi"
+
+#: latency_dialog.gd
+msgid "The sound comes late, over Bluetooth headphones very late. The app measures by how much, to put in time what you record and to tell whether you play in time."
+msgstr "Il suono arriva in ritardo, con cuffie Bluetooth molto in ritardo. L'app misura di quanto, per mettere a tempo ciò che registri e capire se suoni a tempo."
+
+#: latency_dialog.gd
+msgid "Measure"
+msgstr "Misura"
+
+#: latency_dialog.gd
+msgid "Measuring: keep still …"
+msgstr "Misurazione: non muoverti …"
+
+#: latency_dialog.gd
+msgid "Take the headphones off and hold one earphone right at the microphone."
+msgstr "Togli le cuffie e tieni un auricolare vicino al microfono."
+
+#: latency_dialog.gd
+msgid "Turn the volume up and keep quiet."
+msgstr "Alza il volume e fai silenzio."
+
+#: latency_dialog.gd
+msgid "Then tap Measure: five short tones, 7 seconds."
+msgstr "Poi tocca Misura: cinque suoni brevi, 7 secondi."
+
+#: latency_dialog.gd
+#, c-format
+msgid "Not measured: %s"
+msgstr "Non misurato: %s"
+
+#: latency_dialog.gd
+msgid "The tones were not heard clearly. Turn the volume up, or hold the earphone closer to the microphone. Nothing was changed."
+msgstr "I suoni non si sono sentiti bene. Alza il volume o avvicina l'auricolare al microfono. Non è cambiato nulla."
+
+#: latency_dialog.gd
+#, c-format
+msgid "Delay: %d ms, saved for this output."
+msgstr "Ritardo: %d ms, salvato per questa uscita."
+
+#: latency_dialog.gd
+#, c-format
+msgid "Measured so far: %s ms"
+msgstr "Misurato finora: %s ms"
+
+#: layers_dialog.gd
+msgid "Export layers …"
+msgstr "Esporta livelli …"
+
+#: layers_dialog.gd
+#, c-format
+msgid "Layers of %s"
+msgstr "Livelli di %s"
+
+#: layers_dialog.gd
+msgid "Loop"
+msgstr "Loop"
+
+#: layers_dialog.gd
+#, c-format
+msgid "Layer %d"
+msgstr "Livello %d"
+
+#: layers_dialog.gd
+msgid "Mute"
+msgstr "Muto"
+
+#: library.gd
+msgid "Last session"
+msgstr "Ultima sessione"
+
+#: library.gd
+#, c-format
+msgid "the song was deleted, but its arrangement can't be removed: %s"
+msgstr "il brano è stato eliminato, ma la sua struttura no: %s"
+
+#: library.gd
+#, c-format
+msgid "the arrangement can't be written: %s"
+msgstr "la struttura non si può scrivere: %s"
+
+#: licenses_dialog.gd settings_menu.gd
+msgid "Licenses"
+msgstr "Licenze"
+
+#: licenses_dialog.gd settings_menu.gd song_menu.gd
+msgid "Done"
+msgstr "Fatto"
+
+#: licenses_dialog.gd
+msgid "Godot Engine"
+msgstr "Godot Engine"
+
+#: licenses_dialog.gd
+msgid "Godot Engine: third-party components"
+msgstr "Godot Engine: componenti di terzi"
+
+#: licenses_dialog.gd
+#, c-format
+msgid "Godot Engine: %s"
+msgstr "Godot Engine: %s"
+
+#: licenses_dialog.gd
+msgid "  License: "
+msgstr "  Licenza: "
+
+#: main.gd
+msgid "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
+msgstr "Il ritardo del suono è cambiato, come succede con il Bluetooth.\nMisuralo di nuovo per restare a tempo."
+
+#: main.gd
+msgid "Stopped. ● for a new part, ▶ for the song."
+msgstr "Fermo. ● per una nuova parte, ▶ per il brano."
+
+#: main.gd
+msgid "Changing the parts …"
+msgstr "Modifica delle parti …"
+
+#: main.gd
+msgid "built-in, back"
+msgstr "integrato, posteriore"
+
+#: main.gd
+msgid "USB"
+msgstr "USB"
+
+#: main.gd
+#, c-format
+msgid "Error: %s"
+msgstr "Errore: %s"
+
+#: main.gd
+msgid "The input clips: move the phone a bit away from the guitar."
+msgstr "L'ingresso distorce: allontana un po' il telefono dalla chitarra."
+
+#: main.gd
+msgid "Microphone off."
+msgstr "Microfono spento."
+
+#: main.gd
+msgid "system default"
+msgstr "predefinito di sistema"
+
+#: main.gd
+msgid "The microphone changes once the recording is done."
+msgstr "Il microfono cambia a registrazione finita."
+
+#: main.gd
+#, c-format
+msgid "The microphone \"%s\" can't be used."
+msgstr "Il microfono \"%s\" non si può usare."
+
+#: main.gd
+msgid "The microphone stays: the parts could not be saved."
+msgstr "Il microfono non cambia: non è stato possibile salvare le parti."
+
+#: main.gd
+msgid "The sound drops out: this device needs a larger buffer.\nClose the app and open it again, then measure the sound delay."
+msgstr "Il suono si interrompe: questo dispositivo ha bisogno di un buffer più grande.\nChiudi l'app, riaprila e misura il ritardo del suono."
+
+#: main.gd
+msgid "Finish the recording first."
+msgstr "Termina prima la registrazione."
+
+#: main.gd
+msgid "not measured"
+msgstr "non misurato"
+
+#: main.gd
+#, c-format
+msgid "%d ms, changed since"
+msgstr "%d ms, da allora è cambiato"
+
+#: effects.gd main.gd
+#, c-format
+msgid "%d ms"
+msgstr "%d ms"
+
+#: effects.gd
+#, c-format
+msgid "%.1f s"
+msgstr "%.1f s"
+
+#: effects.gd
+#, c-format
+msgid "%+d dB"
+msgstr "%+d dB"
+
+#: main.gd settings_menu.gd
+#, c-format
+msgid "Sound delay: %s"
+msgstr "Ritardo del suono: %s"
+
+#: main.gd
+msgid "Sound delay changed: measure again …"
+msgstr "Il ritardo è cambiato: misura di nuovo …"
+
+#: main.gd
+msgid "Measure the sound delay …"
+msgstr "Misura il ritardo del suono …"
+
+#: main.gd
+msgid "Delete all parts?"
+msgstr "Eliminare tutte le parti?"
+
+#: main.gd
+msgid "Delete all"
+msgstr "Elimina tutto"
+
+#: main.gd
+msgid "Restore all settings and effects to their defaults?\nThe parts stay."
+msgstr "Ripristinare tutte le impostazioni e gli effetti?\nLe parti restano."
+
+#: main.gd
+msgid "Restore"
+msgstr "Ripristina"
+
+#: main.gd
+#, c-format
+msgid "Delete \"%s\"?\nThis can't be undone."
+msgstr "Eliminare \"%s\"?\nNon si può annullare."
+
+#: main.gd songs_menu.gd
+msgid "Delete"
+msgstr "Elimina"
+
+#: main.gd
+msgid "GrooveTrace"
+msgstr "GrooveTrace"
+
+#: main.gd
+msgid "Starting audio…"
+msgstr "Avvio dell'audio…"
+
+#: main.gd tuner_dialog.gd
+msgid "Tuner"
+msgstr "Accordatore"
+
+#: main.gd
+msgid "Metronome"
+msgstr "Metronomo"
+
+#: main.gd settings_menu.gd
+msgid "Settings"
+msgstr "Impostazioni"
+
+#: effects.gd main.gd
+msgid "Effects"
+msgstr "Effetti"
+
+#: main.gd
+msgid "Hall and echo on or off"
+msgstr "Riverbero ed eco accesi o spenti"
+
+#: main.gd
+msgid "Click on or off"
+msgstr "Clic acceso o spento"
+
+#: main.gd
+msgid "Fretboard"
+msgstr "Tastiera"
+
+#: main.gd
+msgid "No room for the fretboard: close the metronome."
+msgstr "Non c'è spazio per la tastiera: chiudi il metronomo."
+
+#: main.gd
+msgid "Tap ● and just play."
+msgstr "Tocca ● e suona."
+
+#: looper_panel.gd
+msgid "Edit"
+msgstr "Modifica"
+
+#: looper_panel.gd part_menu.gd
+msgid "↻ Retake"
+msgstr "↻ Rifai"
+
+#: looper_panel.gd part_menu.gd
+msgid "✕ Delete"
+msgstr "✕ Elimina"
+
+#: looper_panel.gd
+msgid "↶ Undo"
+msgstr "↶ Annulla"
+
+#: looper_panel.gd
+msgid "Redo"
+msgstr "Ripeti"
+
+#: looper_panel.gd
+msgid "● Record"
+msgstr "● Registra"
+
+#: looper_panel.gd
+msgid "+ Layer"
+msgstr "+ Livello"
+
+#: looper_panel.gd
+msgid "▶ Play song"
+msgstr "▶ Suona"
+
+#: main.gd songs_menu.gd
+msgid "Library"
+msgstr "Brani"
+
+#: main.gd song_menu.gd
+msgid "Arrange"
+msgstr "Struttura"
+
+#: main.gd
+msgid "Sure?"
+msgstr "Confermi?"
+
+#: main.gd
+msgid "No"
+msgstr "No"
+
+#: main.gd
+#, c-format
+msgid "\"%s\" already exists. Replace it?"
+msgstr "\"%s\" esiste già. Sostituirlo?"
+
+#: main.gd
+msgid "Replace"
+msgstr "Sostituisci"
+
+#: main.gd
+#, c-format
+msgid "Saved: \"%s\""
+msgstr "Salvato: \"%s\""
+
+#: main.gd
+#, c-format
+msgid "Deleted: \"%s\""
+msgstr "Eliminato: \"%s\""
+
+#: main.gd
+#, c-format
+msgid "Not deleted: %s"
+msgstr "Non eliminato: %s"
+
+#: main.gd
+#, c-format
+msgid "Open \"%s\"?\nThe parts in the looper are replaced."
+msgstr "Aprire \"%s\"?\nLe parti nel looper vengono sostituite."
+
+#: main.gd
+msgid "Open"
+msgstr "Apri"
+
+#: main.gd
+#, c-format
+msgid "Not opened: %s"
+msgstr "Non aperto: %s"
+
+#: main.gd
+#, c-format
+msgid "Opened: %s. ▶ plays the song."
+msgstr "Aperto: %s. ▶ suona il brano."
+
+#: main.gd
+msgid "Carry on where you left off."
+msgstr "Riprendi da dove avevi lasciato."
+
+#: main.gd
+#, c-format
+msgid "Song: %s"
+msgstr "Brano: %s"
+
+#: main.gd
+msgid "Song: no parts yet"
+msgstr "Brano: ancora nessuna parte"
+
+#: main.gd
+#, c-format
+msgid "Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like."
+msgstr "Suona sopra %s: ogni giro si aggiunge al livello.\nTocca ■ Fatto quando vuoi."
+
+#: main.gd
+msgid "Record a part first: tap ●."
+msgstr "Registra prima una parte: tocca ●."
+
+#: main.gd
+msgid "Finish the layer first: tap ■ Done."
+msgstr "Termina prima il livello: tocca ■ Fatto."
+
+#: main.gd part_menu.gd
+#, c-format
+msgid "The parts can play from %d to %d BPM"
+msgstr "Le parti possono suonare da %d a %d BPM"
+
+#: looper_panel.gd
+msgid "■ Done"
+msgstr "■ Fatto"
+
+#: looper_panel.gd
+msgid "… cutting"
+msgstr "… taglio"
+
+#: looper_panel.gd part_menu.gd
+#, c-format
+msgid "Edit %s"
+msgstr "Modifica %s"
+
+#: looper_panel.gd
+msgid "■ Stop"
+msgstr "■ Stop"
+
+#: main.gd
+msgid "Listening: just play.\nTap ■ Done whenever you like."
+msgstr "In ascolto: suona.\nTocca ■ Fatto quando vuoi."
+
+#: main.gd
+#, c-format
+msgid ", played %d×"
+msgstr ", suonato %d×"
+
+#: main.gd
+#, c-format
+msgid "Hearing … %d bars%s, %d BPM"
+msgstr "Sento … %d battute%s, %d BPM"
+
+#: main.gd
+msgid "Cutting the loop …"
+msgstr "Taglio del loop …"
+
+#: main.gd
+#, c-format
+msgid "%s: %d bars, %d BPM%s"
+msgstr "%s: %d battute, %d BPM%s"
+
+#: main.gd
+msgid "Heard nothing. Tap ● and play again."
+msgstr "Non si è sentito nulla. Tocca ● e suona di nuovo."
+
+#: main.gd
+#, c-format
+msgid "All %d parts are full: hold a part and delete it."
+msgstr "Tutte le %d parti sono piene: tienine premuta una ed eliminala."
+
+#: main.gd
+msgid "Busy right now: please tap again."
+msgstr "Occupato in questo momento: tocca di nuovo."
+
+#: main.gd
+msgid "The parts were replaced meanwhile: tap ● again."
+msgstr "Nel frattempo le parti sono state sostituite: tocca di nuovo ●."
+
+#: main.gd
+msgid "Length:"
+msgstr "Lunghezza:"
+
+#: main.gd
+#, c-format
+msgid "Cutting to %s …"
+msgstr "Taglio a %s …"
+
+#: main.gd
+msgid "Playing. Tap ■ to stop."
+msgstr "In riproduzione. Tocca ■ per fermare."
+
+#: main.gd
+#, c-format
+msgid "%s comes at the loop end"
+msgstr "%s arriva alla fine del loop"
+
+#: main.gd
+#, c-format
+msgid "%s deleted"
+msgstr "%s eliminata"
+
+#: main.gd
+#, c-format
+msgid "%s is back: %d bars"
+msgstr "%s è tornata: %d battute"
+
+#: main.gd
+msgid "no layer"
+msgstr "nessun livello"
+
+#: main.gd
+#, c-format
+msgid "%d layer"
+msgid_plural "%d layers"
+msgstr[0] "%d livello"
+msgstr[1] "%d livelli"
+
+#: main.gd
+#, c-format
+msgid "The parts play at %d BPM now"
+msgstr "Ora le parti suonano a %d BPM"
+
+#: main.gd
+#, c-format
+msgid "The parts play at %d BPM now, %+d semitones"
+msgstr "Ora le parti suonano a %d BPM, %+d semitoni"
+
+#: main.gd
+#, c-format
+msgid "%s is empty"
+msgstr "%s è vuota"
+
+#: main.gd
+#, c-format
+msgid "%s is playing: ■ Stop first"
+msgstr "%s sta suonando: prima ■ Stop"
+
+#: main.gd
+msgid "Busy right now"
+msgstr "Occupato in questo momento"
+
+#: main.gd
+msgid "The tempo is fixed while there are parts"
+msgstr "Il tempo è fisso finché ci sono parti"
+
+#: main.gd
+msgid "Parts can play between half and double the tempo they were recorded at"
+msgstr "Le parti possono suonare tra metà e il doppio del tempo con cui sono state registrate"
+
+#: main.gd
+msgid "The original recording can't be read"
+msgstr "La registrazione originale non si può leggere"
+
+#: main.gd
+msgid "There is no such part"
+msgstr "Questa parte non esiste"
+
+#: main.gd
+#, c-format
+msgid "%s can't be cut right now: please try again"
+msgstr "%s non si può tagliare in questo momento: riprova"
+
+#: main.gd
+msgid "That take is gone: use Edit, Trim bars …"
+msgstr "Quella registrazione non c'è più: usa Modifica, Accorcia …"
+
+#: main.gd
+msgid "The part was recorded again meanwhile: open Fine cut anew."
+msgstr "Nel frattempo la parte è stata registrata di nuovo: riapri Taglio fine."
+
+#: main.gd
+msgid "Layers need headphones: the microphone would record the loop again."
+msgstr "I livelli richiedono le cuffie: il microfono registrerebbe di nuovo il loop."
+
+#: main.gd
+msgid "Bluetooth audio"
+msgstr "Audio Bluetooth"
+
+#: main.gd
+msgid "Loop playback works over Bluetooth. Live monitoring has a delay."
+msgstr "I loop funzionano via Bluetooth. L'ascolto dal vivo arriva in ritardo."
+
+#: metronome.gd
+msgid "Tap"
+msgstr "Batti"
+
+#: metronome.gd
+msgid "Auto"
+msgstr "Auto"
+
+#: metronome.gd settings_menu.gd
+msgid "Time signature"
+msgstr "Indicazione di tempo"
+
+#: metronome.gd
+#, c-format
+msgid "Sounds like %d BPM, %d/4: keep playing"
+msgstr "Sembrano %d BPM, %d/4: continua a suonare"
+
+#: metronome.gd
+#, c-format
+msgid "Heard %d BPM, %d/4? Tap %d/4 to change it"
+msgstr "Sentiti %d BPM, %d/4? Tocca %d/4 per cambiare"
+
+#: metronome.gd
+#, c-format
+msgid "Play the parts at %d BPM"
+msgstr "Suona le parti a %d BPM"
+
+#: metronome.gd
+#, c-format
+msgid "Parts: %d to %d BPM"
+msgstr "Parti: da %d a %d BPM"
+
+#: metronome.gd
+msgid "… BPM"
+msgstr "… BPM"
+
+#: metronome.gd
+msgid "Auto: just play, the click joins in"
+msgstr "Auto: suona, il clic si unisce"
+
+#: metronome.gd
+msgid "Auto: just play, it finds the beat"
+msgstr "Auto: suona, trova lui il tempo"
+
+#: metronome.gd
+msgid "Only shown until the recording ends"
+msgstr "Solo vista fino alla fine della registrazione"
+
+#: metronome.gd
+msgid "To see your hits, measure the sound delay"
+msgstr "Per vedere i colpi, misura il ritardo"
+
+#: metronome.gd
+msgid "To change the tempo: ■ Stop"
+msgstr "Cambia tempo: ■ Stop"
+
+#: metronome.gd
+msgid "To change the tempo: ■ Done"
+msgstr "Cambia tempo: ■ Fatto"
+
+#: part_menu.gd
+msgid "Part"
+msgstr "Parte"
+
+#: part_menu.gd
+msgid "Own name"
+msgstr "Nome a scelta"
+
+#: part_menu.gd
+msgid "Rename"
+msgstr "Rinomina"
+
+#: part_menu.gd
+msgid "Layers: mute, solo, export …"
+msgstr "Livelli: muto, solo, esporta …"
+
+#: part_menu.gd
+msgid "Trim bars …"
+msgstr "Accorcia …"
+
+#: part_menu.gd
+msgid "Fine cut …"
+msgstr "Taglio fine …"
+
+#: part_menu.gd
+msgid "A part with layers can't be cut."
+msgstr "Una parte con livelli non si può tagliare."
+
+#: part_menu.gd
+msgid "Export as WAV …"
+msgstr "Esporta come WAV …"
+
+#: part_menu.gd
+#, c-format
+msgid "%d %%"
+msgstr "%d %%"
+
+#: part_menu.gd
+#, c-format
+msgid "%+d semitones"
+msgstr "%+d semitoni"
+
+#: part_menu.gd
+#, c-format
+msgid "Play all parts at %d BPM"
+msgstr "Suona tutte le parti a %d BPM"
+
+#: part_menu.gd
+#, c-format
+msgid "Play all parts at %d BPM, %+d semitones"
+msgstr "Suona tutte le parti a %d BPM, %+d semitoni"
+
+#: parts.gd
+#, c-format
+msgid "%s\n%d / %d"
+msgstr "%s\n%d / %d"
+
+#: pedal.gd
+msgid "Record / Done"
+msgstr "Registra / Fatto"
+
+#: pedal.gd
+msgid "Play song / Stop"
+msgstr "Suona brano / Stop"
+
+#: pedal.gd
+msgid "Next part"
+msgstr "Parte successiva"
+
+#: pedal.gd
+msgid "Layer / Done"
+msgstr "Livello / Fatto"
+
+#: settings_menu.gd
+msgid "Microphone & headphones"
+msgstr "Microfono e cuffie"
+
+#: settings_menu.gd
+msgid "Measure …"
+msgstr "Misura …"
+
+#: settings_menu.gd
+msgid "Hear the guitar live (headphones)"
+msgstr "Ascolta la chitarra dal vivo (cuffie)"
+
+#: settings_menu.gd
+msgid "Recording"
+msgstr "Registrazione"
+
+#: settings_menu.gd
+msgid "Longest recording"
+msgstr "Durata massima"
+
+#: settings_menu.gd
+#, c-format
+msgid "%d min"
+msgstr "%d min"
+
+#: settings_menu.gd
+msgid "Uses 23 MB of memory per minute. Of a longer take, only the end is kept."
+msgstr "Usa 23 MB di memoria al minuto. Di una registrazione più lunga resta solo la fine."
+
+#: settings_menu.gd
+msgid "Playback"
+msgstr "Riproduzione"
+
+#: settings_menu.gd
+msgid "Accent on the first beat of a bar"
+msgstr "Accento sul primo tempo della battuta"
+
+#: settings_menu.gd
+msgid "Fade out on Stop (tap again to cut it short)"
+msgstr "Dissolvenza allo stop (tocca ancora per troncarla)"
+
+#: settings_menu.gd
+msgid "Delete all parts"
+msgstr "Elimina tutte le parti"
+
+#: settings_menu.gd
+msgid "Show the welcome tips"
+msgstr "Mostra i consigli iniziali"
+
+#: settings_menu.gd
+msgid "Privacy policy"
+msgstr "Informativa sulla privacy"
+
+#: settings_menu.gd
+msgid "Advanced  ▸"
+msgstr "Avanzate  ▸"
+
+#: settings_menu.gd
+msgid "Advanced  ▾"
+msgstr "Avanzate  ▾"
+
+#: settings_menu.gd
+msgid "Round to whole bars (auto-quantize)"
+msgstr "Arrotonda a battute intere (auto-quantizzazione)"
+
+#: settings_menu.gd
+msgid "Detect repeats"
+msgstr "Riconosci le ripetizioni"
+
+#: settings_menu.gd
+msgid "Slowest tempo"
+msgstr "Tempo minimo"
+
+#: settings_menu.gd
+msgid "Fastest tempo"
+msgstr "Tempo massimo"
+
+#: settings_menu.gd
+msgid "Restore defaults"
+msgstr "Ripristina impostazioni"
+
+#: settings_menu.gd
+msgid "Microphone"
+msgstr "Microfono"
+
+#: settings_menu.gd
+msgid "Bluetooth pedal or keyboard: tap a key below to change it."
+msgstr "Pedale o tastiera Bluetooth: tocca un tasto qui sotto per cambiarlo."
+
+#: song_menu.gd
+msgid "Tap: more often (×1 … ×4).  Hold: remove."
+msgstr "Tocca: più volte (×1 … ×4).  Tieni premuto: togli."
+
+#: song_menu.gd
+msgid "Add:"
+msgstr "Aggiungi:"
+
+#: song_menu.gd
+msgid "As recorded"
+msgstr "Come registrato"
+
+#: song_menu.gd
+msgid "Endless (intro only the first time)"
+msgstr "Senza fine (intro solo la prima volta)"
+
+#: songs_menu.gd
+msgid "Save"
+msgstr "Salva"
+
+#: songs_menu.gd
+msgid "Export song as WAV …"
+msgstr "Esporta brano come WAV …"
+
+#: songs_menu.gd
+msgid "Import a song (WAV, MP3) …"
+msgstr "Importa un brano (WAV, MP3) …"
+
+#: songs_menu.gd
+msgid "Open:"
+msgstr "Apri:"
+
+#: songs_menu.gd
+msgid "No songs saved yet."
+msgstr "Ancora nessun brano salvato."
+
+#: timing_lane.gd
+msgid "Play along: left is early, right is late"
+msgstr "Suona: a sinistra presto, a destra tardi"
+
+#: timing_lane.gd
+msgid "Slowing down against the click"
+msgstr "Rallenti rispetto al clic"
+
+#: timing_lane.gd
+msgid "Speeding up against the click"
+msgstr "Acceleri rispetto al clic"
+
+#: timing_lane.gd
+msgid "Steady"
+msgstr "Regolare"
+
+#: timing_lane.gd
+msgid "Uneven"
+msgstr "Irregolare"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, on the beat"
+msgstr "%s, sul battere"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, on the offbeat"
+msgstr "%s, sul levare"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, laid back: %d ms behind the beat"
+msgstr "%s, rilassato: %d ms dopo il battere"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, laid back: %d ms behind the offbeat"
+msgstr "%s, rilassato: %d ms dopo il levare"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, pushing: %d ms ahead of the beat"
+msgstr "%s, in anticipo: %d ms prima del battere"
+
+#: timing_lane.gd
+#, c-format
+msgid "%s, pushing: %d ms ahead of the offbeat"
+msgstr "%s, in anticipo: %d ms prima del levare"
+
+#: timing_lane.gd
+msgid "◀ early"
+msgstr "◀ presto"
+
+#: timing_lane.gd
+msgid "late ▶"
+msgstr "tardi ▶"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Trim %s"
+msgstr "Accorcia %s"
+
+#: trim_dialog.gd
+#, c-format
+msgid "First bar: %d"
+msgstr "Prima battuta: %d"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Last bar: %d"
+msgstr "Ultima battuta: %d"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Use suggested %d bars"
+msgstr "Usa le %d battute suggerite"
+
+#: trim_dialog.gd
+#, c-format
+msgid "Use all %d bars"
+msgstr "Usa tutte le %d battute"
+
+#: tuner_dialog.gd
+msgid "Play one string"
+msgstr "Suona una corda"
+
+#: tuner_dialog.gd
+msgid "In tune"
+msgstr "Accordata"
+
+#: tuner_dialog.gd
+msgid "Too low: tighten ↑"
+msgstr "Troppo bassa: tendi ↑"
+
+#: tuner_dialog.gd
+msgid "Too high: loosen ↓"
+msgstr "Troppo alta: allenta ↓"
+
+#: tuner_dialog.gd
+#, c-format
+msgid "%s string, heard %s, %.1f Hz, %+d cents"
+msgstr "Corda %s, sentito %s, %.1f Hz, %+d cent"
+
+#: main.gd
+msgid "built-in"
+msgstr "integrato"
+
+#: main.gd
+msgid "headset"
+msgstr "cuffie"
+
+#: main.gd
+msgid "OK"
+msgstr "OK"
+
+#: main.gd
+msgid "Cancel"
+msgstr "Annulla"
+
+#: key_button.gd
+msgid "none"
+msgstr "nessuno"
+
+#: main.gd
+msgid "+ Layer records over a part: play one first."
+msgstr "+ Livello registra sopra una parte: prima riproducine una."
+
+#: main.gd
+msgid "%s has %d layers, that is the most."
+msgstr "%s ha %d livelli, è il massimo."
+
+#: latency_dialog.gd
+msgid "With headphones: hold one earphone right at the microphone. With loudspeakers: turn the volume up and keep quiet."
+msgstr "Con le cuffie: tieni un auricolare vicino al microfono. Con gli altoparlanti: alza il volume e fai silenzio."
+
+#: metronome.gd
+msgid "Over the speaker the click is silent while recording"
+msgstr "Dall'altoparlante il clic tace mentre registri"
+
+#: main.gd
+msgid "Over Bluetooth this layer may come late: measure the sound delay in the settings first."
+msgstr "Via Bluetooth questo livello può arrivare in ritardo: misura prima il ritardo del suono nelle impostazioni."
+
+#: main.gd
+msgid "Retake records the part that plays anew: play one first, or hold a part."
+msgstr "Rifai registra di nuovo la parte in riproduzione: prima riproducine una, o tieni premuta una parte."
+
+#: main.gd
+msgid "Delete removes the part that plays: play one first, or hold a part."
+msgstr "Elimina rimuove la parte in riproduzione: prima riproducine una, o tieni premuta una parte."
+
+#: main.gd
+msgid "There is nothing to undo."
+msgstr "Non c'è nulla da annullare."
+
+#: main.gd
+msgid "There is nothing to redo."
+msgstr "Non c'è nulla da ripristinare."

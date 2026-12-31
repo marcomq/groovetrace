@@ -169,20 +169,20 @@ func _perform() -> void:
 		for from in [0.0, CHORUS]:
 			_cuts.append([_zero + from + 1.5 * BAR, _zero + from + 1.5 * BAR + PART])
 
-	await _tap(-1.2, app._rec, "● Record", _listening)
+	await _tap(-1.2, app._controls.record, "● Record", _listening)
 	await _verse()
-	await _tap(VERSE_END - 0.2, app._song_button, "■ Stop", _playing(-1))
-	await _tap(CHORUS - 1.0, app._rec, "● Record", _listening)
-	await _tap(CHORUS + 2 * PART + 0.15, app._rec, "■ Done", _part_of(1))
-	await _tap(CHORUS_LAYER - 1.0, app._layer_button, "+ Layer", app._is_layering)
-	await _tap(CHORUS_LAYER + PART + 0.2, app._layer_button, "■ Done", _layer_on(1))
-	await _tap(CHORUS_LAYER + 2 * PART - 0.2, app._song_button, "■ Stop", _playing(-1))
-	await _tap(SONG, app._song_button, "▶ Play song", _playing(0))
-	await _tap(SONG + BAR, button(app, "Effects  ▸"), "Effects", func() -> bool: return app._effects.visible)
+	await _tap(VERSE_END - 0.2, app._controls.play, "■ Stop", _playing(-1))
+	await _tap(CHORUS - 1.0, app._controls.record, "● Record", _listening)
+	await _tap(CHORUS + 2 * PART + 0.15, app._controls.record, "■ Done", _part_of(1))
+	await _tap(CHORUS_LAYER - 1.0, app._controls.layer, "+ Layer", app._is_layering)
+	await _tap(CHORUS_LAYER + PART + 0.2, app._controls.layer, "■ Done", _layer_on(1))
+	await _tap(CHORUS_LAYER + 2 * PART - 0.2, app._controls.play, "■ Stop", _playing(-1))
+	await _tap(SONG, app._controls.play, "▶ Play song", _playing(0))
+	await _tap(SONG + BAR, button(app, "Effects"), "Effects", func() -> bool: return app._effects.visible)
 	await _pull(SONG + 1.75 * BAR, "reverb_mix", 0.55)
 	await _pull(SONG + 3 * BAR, "decay_s", 4.0)
-	await _tap(SONG + 5 * BAR, button(app, "Effects  ▾"), "Effects", func() -> bool: return not app._effects.visible)
-	await _tap(SONG + 2 * PART - 0.1, app._song_button, "■ Stop", _playing(-1))
+	await _tap(SONG + 5 * BAR, app._effects.get_ok_button(), "Effects", func() -> bool: return not app._effects.visible)
+	await _tap(SONG + 2 * PART - 0.1, app._controls.play, "■ Stop", _playing(-1))
 	await _until_s(_zero + SONG + 2 * PART + 3.5)
 
 
@@ -199,10 +199,10 @@ func _perform_to_the_click() -> void:
 	_put_verse(input, 0.0)
 	await _play_at(input, _zero)
 
-	await _tap(-1.4, app._rec, "● Record", _listening)
+	await _tap(-1.4, app._controls.record, "● Record", _listening)
 	await _verse()
 	await _tap(LAYER + 2 * PART + 0.9 * BAR, app._metronome_button, "Metronome off", func() -> bool: return not app._metronome.visible)
-	await _tap(VERSE_END + PART - 0.2, app._song_button, "■ Stop", _playing(-1))
+	await _tap(VERSE_END + PART - 0.2, app._controls.play, "■ Stop", _playing(-1))
 	await _until_s(_zero + VERSE_END + PART + 2.5)
 
 
@@ -214,9 +214,9 @@ func _put_verse(input: PackedFloat32Array, at_s: float) -> void:
 
 ## From the first note to the finished layer.
 func _verse() -> void:
-	await _tap(2 * PART + 0.15, app._rec, "■ Done", _part_of(0))
-	await _tap(LAYER - 1.0, app._layer_button, "+ Layer", app._is_layering)
-	await _tap(LAYER + 2 * PART + 0.2, app._layer_button, "■ Done", _layer_on(0))
+	await _tap(2 * PART + 0.15, app._controls.record, "■ Done", _part_of(0))
+	await _tap(LAYER - 1.0, app._controls.layer, "+ Layer", app._is_layering)
+	await _tap(LAYER + 2 * PART + 0.2, app._controls.layer, "■ Done", _layer_on(0))
 
 
 func _hold_minus() -> void:

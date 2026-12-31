@@ -14,6 +14,8 @@ const SMOOTH: f32 = 0.02;
 /// Figures of a running `Duplex`.
 #[derive(Default)]
 pub struct Stats {
+    /// Frames the microphone delivered since the start.
+    pub input_frames: AtomicUsize,
     /// Largest input callback, in frames.
     pub input_burst: AtomicUsize,
     /// Set once a stream can't go on: the device is gone or the stream must be rebuilt.

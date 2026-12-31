@@ -6,7 +6,26 @@
 //! out    ├──1──┼──2──┼──3──┤ + seam            each joint a crossfade of `JOIN_S`
 //! ```
 
+pub mod section;
+
 use std::f64::consts::PI;
+
+/// Interleaved stereo from one sample rate to another, by linear interpolation.
+pub fn linear(stereo: &[f32], from: u32, to: u32) -> Vec<f32> {
+    let frames = stereo.len() / 2;
+    let out = (frames as u64 * to as u64 / from.max(1) as u64) as usize;
+    let step = from as f64 / to.max(1) as f64;
+    let at = |f: usize, ch: usize| stereo.get(2 * f.min(frames.saturating_sub(1)) + ch).copied().unwrap_or(0.0);
+    let mut v = Vec::with_capacity(2 * out);
+    for i in 0..out {
+        let x = i as f64 * step;
+        let (f, t) = (x as usize, (x.fract()) as f32);
+        for ch in 0..2 {
+            v.push(at(f, ch) * (1.0 - t) + at(f + 1, ch) * t);
+        }
+    }
+    v
+}
 
 const GRAIN_S: f64 = 0.05;
 /// Longer than a cycle of the low E, so that the joint is found by the lowest string too.

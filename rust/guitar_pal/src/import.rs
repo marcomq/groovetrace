@@ -2,7 +2,6 @@
 //! loops for the looper: the whole song as one, or every different section.
 
 mod parts;
-mod stretch;
 #[cfg(test)]
 mod tests;
 

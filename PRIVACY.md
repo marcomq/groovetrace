@@ -1,6 +1,6 @@
 # GrooveTrace privacy policy
 
-Last changed: 29 December 2026
+Last changed: 31 December 2026
 
 This policy covers the app GrooveTrace (`io.github.marcomq.groovetrace`) by Marco Mengelkoch, on Android and on computers.
 
@@ -25,15 +25,17 @@ after you leave it.
 - **Recordings:** your parts, layers and saved songs. The parts you are working on are saved too, so that they are there
   at the next start.
 - **Songs you import:** the app reads only the file you choose. Its working copy is deleted after the import; the loops
-  made from it are kept.
+  made from it are kept. If you import a song as parts, the whole song is also kept in the folder of the saved song, so
+  that you can still move where a part begins and ends. Deleting the saved song in **Library** deletes it too. While you
+  work on these parts, a second copy is kept with them.
 - **Settings:** including the names of connected headphones, loudspeakers and microphones, to remember the sound delay
   measured for each.
 
 On Android this lies in the app's private storage, which other apps can't read, and is left out of Android's cloud
 backup. On a computer it lies in your user folder, protected like your other files.
 
-The app also writes technical messages, such as audio errors and device names, to the system log of your device. It
-does not send them anywhere.
+The app also writes technical messages, such as audio errors and device names, to the system log of your device and to
+log files next to its settings, of which it keeps the last few. It does not send them anywhere.
 
 ## Sharing
 

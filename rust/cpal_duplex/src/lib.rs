@@ -9,6 +9,7 @@
 //! - `Duplex` opens both streams and hands every block to one closure,
 //! - `MicBuffer` bridges the two callbacks with the smallest reserve that holds, and fades where it doesn't,
 //! - `devices` picks the microphone and tells headphones from the loudspeaker on Android,
+//! - `Headphones` reports changes to that status on a background thread,
 //! - `init` fetches the Android context, without which cpal panics,
 //! - `Stats` counts dropouts and tells the latency the devices report, also while it changes (Bluetooth).
 //!
@@ -41,13 +42,16 @@
 mod android;
 pub mod devices;
 mod duplex;
+mod headphones;
 mod mic_buffer;
+mod mic_watch;
 mod stats;
 mod unwrap;
 
 pub use cpal;
 pub use devices::{ANDROID_MICS, BUILTIN, headphones_connected, mic_sources};
 pub use duplex::{Duplex, MAX_FRAMES, Mic, Options};
+pub use headphones::Headphones;
 pub use mic_buffer::{Breaks, MicBuffer};
 pub use stats::{CLIPPED, Stats};
 

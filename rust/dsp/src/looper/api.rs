@@ -98,6 +98,8 @@ pub enum LoopCommand {
     },
     /// Clicks on every beat: of the loops, or without one, of the tempo set.
     Metronome(bool),
+    /// Whether the clicks are heard. Silent, the metronome goes on: its beats, and how the strikes sit on them.
+    Click(bool),
     /// The metronome joins who is playing already, before the first part: its beat 0 is what the microphone heard at
     /// frame `heard`.
     Join {

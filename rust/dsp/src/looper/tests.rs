@@ -845,6 +845,22 @@ fn clicks(out: &[f32]) -> Vec<usize> {
 }
 
 #[test]
+fn the_click_has_its_volume_and_may_do_without_the_accent() {
+    let bar = |volume, accent| {
+        let (mut l, mut c) = looper();
+        l.set_click(volume, accent);
+        l.command(LoopCommand::Metronome(true), &mut c);
+        run_in(&mut l, &mut c, BAR, 256, |_| 0.0)
+    };
+    let (usual, loud, even) = (bar(1.0, true), bar(3.0, true), bar(1.0, false));
+    assert!(usual.iter().zip(&loud).all(|(u, l)| (3.0 * u - l).abs() < 1e-6));
+    let beat = BAR / 4;
+    assert_ne!(usual[..beat], usual[beat..2 * beat], "the first beat stands out");
+    assert_eq!(even[..beat], even[beat..2 * beat], "or none does");
+    assert_eq!(clicks(&even), clicks(&usual));
+}
+
+#[test]
 fn the_metronome_clicks_without_a_loop_and_follows_the_tempo() {
     let (mut l, mut c) = looper();
     let beat = BAR / 4;
@@ -889,6 +905,98 @@ fn the_metronome_joins_the_player_and_keeps_the_first_beat() {
     assert!(clicks(&run_in(&mut l, &mut c, BAR, 256, |_| 0.0)).is_empty(), "over a loudspeaker not in the take");
     l.command(LoopCommand::Listening(false), &mut c);
     assert!(!clicks(&run_in(&mut l, &mut c, BAR, 256, |_| 0.0)).is_empty(), "without a take it sounds");
+}
+
+#[test]
+fn beside_a_part_the_metronome_joins_the_player_and_the_part_keeps_its_tempo() {
+    let (mut l, mut c) = looper();
+    l.command(LoopCommand::Load { slot: 0, audio: vec![0.0; 2 * (BAR + 40)].into(), bars: 1 }, &mut c);
+    let of_part = l.state().snapshot().bpm;
+    run_in(&mut l, &mut c, 2 * BAR, 256, |_| 0.0);
+    let join = |heard| LoopCommand::Join { bpm: 90.0, beats_per_bar: 3, heard };
+    l.command(join(100), &mut c);
+    let beat = BAR / 3;
+    let heard = clicks(&run_in(&mut l, &mut c, 2 * BAR, 256, |_| 0.0));
+    assert!(heard.len() >= 5 && heard.iter().all(|at| (at + 2 * BAR - 100) % beat < 8), "{heard:?}");
+    let st = l.state().snapshot();
+    assert_eq!((st.click_bpm, st.bpm, st.beats_per_bar), (90.0, of_part, 4));
+
+    l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
+    run_in(&mut l, &mut c, 256, 256, |_| 0.0);
+    assert_eq!(l.state().snapshot().click_bpm, of_part, "it goes back to the part that plays");
+    l.command(join(100), &mut c);
+    assert_eq!(c.events.last().unwrap().1, LoopEvent::Refused { slot: None, why: Refusal::Tempo });
+    l.command(LoopCommand::Stop, &mut c);
+    run_in(&mut l, &mut c, 256, 256, |_| 0.0);
+    l.command(LoopCommand::Listening(true), &mut c);
+    l.command(join(100), &mut c);
+    assert_eq!(
+        c.events.last().unwrap().1,
+        LoopEvent::Refused { slot: None, why: Refusal::Tempo },
+        "a take is of the part's tempo"
+    );
+}
+
+/// A part of eighths over a loudspeaker, late and in a room; the player strikes the beats, 20 ms late. The part may
+/// be `wide`, another one on each side, and the microphone nearer to the left. It may hear nothing at first (`deaf`).
+#[test]
+fn over_a_loudspeaker_only_the_player_is_judged() {
+    const RATE: usize = 48_000;
+    const BLOCK: usize = 192;
+    let bar = 2 * RATE;
+    let pick = |at: usize, seed: usize| {
+        let noise = ((at * 7919 + seed * 104_729) as f32 * 12.9898).sin() * 43_758.547;
+        (noise - noise.floor() - 0.5) * (-(at as f32) / 1500.0).exp()
+    };
+    for (headphones, ms, wide, deaf) in [
+        (None, 50, false, false),
+        (Some(false), 50, false, false),
+        (None, 10, false, false),
+        (None, 50, true, false),
+        (None, 10, true, false),
+        (None, 50, false, true),
+        (Some(false), 10, true, true),
+    ] {
+        let case = format!("{headphones:?}, {ms} ms, wide: {wide}, deaf: {deaf}");
+        let delay = ms * RATE / 1000;
+        let eighth = |i: usize, seed: usize| 0.5 * pick(i % (bar / 8), seed + i / (bar / 8));
+        let part: Vec<f32> = (0..bar).flat_map(|i| [eighth(i, 1), eighth(i, if wide { 50 } else { 1 })]).collect();
+        let (mut l, mut c) = (Looper::new(RATE as f32), Collect::default());
+        l.set_headphones(headphones);
+        l.set_monitor(false);
+        l.set_offset_ms(ms as f32);
+        l.command(LoopCommand::Tempo { bpm: 120.0, beats_per_bar: 4 }, &mut c);
+        l.command(LoopCommand::Load { slot: 0, audio: part.into(), bars: 1 }, &mut c);
+        l.command(LoopCommand::Metronome(true), &mut c);
+        l.command(LoopCommand::Play { slot: 0, switch: Switch::NextBar }, &mut c);
+        let mut out = Vec::new();
+        let mut strikes = |bars: usize, plays: bool, deaf: bool| {
+            let before = l.state().snapshot().strikes;
+            for _ in 0..bars * bar / BLOCK {
+                let at = out.len();
+                let heard = |i: usize, late: usize| i.checked_sub(late).map_or(0.0, |i: usize| out[i]);
+                let player = |i: usize| match i.checked_sub(delay + RATE / 50) {
+                    Some(i) if plays => 0.5 * pick(i % (bar / 4), 100 + i / (bar / 4)),
+                    _ => 0.0,
+                };
+                let mic = |i| 0.4 * heard(i, delay) + 0.15 * heard(i, delay + 500) + player(i);
+                let mut left: Vec<f32> = (at..at + BLOCK).map(|i| if deaf { 0.0 } else { mic(i) }).collect();
+                let mut right = left.clone();
+                l.process(&mut left, &mut right, &mut [0.0; BLOCK], &mut c);
+                l.played(&left, &right);
+                out.extend(left.iter().zip(&right).map(|(l, r)| 0.67 * l + 0.33 * r));
+            }
+            let now = l.state().snapshot();
+            (now.strikes - before, now.strike_ms)
+        };
+        if deaf {
+            strikes(3, false, true);
+        }
+        assert!(strikes(6, false, false).0 <= 1, "{case}: the part strikes nothing");
+        let (count, ms) = strikes(4, true, false);
+        assert!((14..=17).contains(&count), "{case}: {count} of 16");
+        assert!((ms - 20.0).abs() < 3.0, "{case}: {ms} ms");
+    }
 }
 
 #[test]
@@ -957,6 +1065,22 @@ fn over_a_loudspeaker_the_metronome_is_silent_for_a_take_but_keeps_counting() {
         assert_eq!(clicks(&out).len(), 4, "afterwards, {headphones:?}");
         run_in(&mut l, &mut c, BAR - 1000, 256, |_| 0.0);
     }
+}
+
+#[test]
+fn without_its_sound_the_metronome_keeps_its_beats_and_hears_the_strikes() {
+    let (mut l, mut c) = looper();
+    l.command(LoopCommand::Metronome(true), &mut c);
+    l.command(LoopCommand::Click(false), &mut c);
+    let beat = BAR / 4;
+    let strike = |i: u64| if i % (beat as u64) < 40 { 0.4 * (i as f32 * 2.0).sin() } else { 0.0 };
+    run_in(&mut l, &mut c, BAR, 256, strike);
+    assert!(l.state().snapshot().strikes >= 2, "{} strikes", l.state().snapshot().strikes);
+    assert_eq!(clicks(&run_in(&mut l, &mut c, BAR, 256, |_| 0.0)), [], "silent");
+    l.command(LoopCommand::Click(true), &mut c);
+    run_in(&mut l, &mut c, 1000, 256, |_| 0.0);
+    let out = run_in(&mut l, &mut c, BAR, 256, |_| 0.0);
+    assert_eq!(clicks(&out), [beat - 1000, 2 * beat - 1000, 3 * beat - 1000, BAR - 1000], "at the beats it kept");
 }
 
 /// At every tempo each click lies within a sample of its beat, a hundred beats on too: no drift.

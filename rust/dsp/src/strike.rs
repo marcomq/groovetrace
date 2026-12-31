@@ -11,7 +11,7 @@ const FLOOR: f32 = 3e-6;
 /// A strum's strings, and the ringing after it, are one strike.
 const GAP_S: f32 = 0.1;
 /// The pick is heard up here, the strings that still ring hardly.
-const PICK_HZ: f32 = 1500.0;
+pub(crate) const PICK_HZ: f32 = 1500.0;
 const DEAF_Q: f32 = 1.0;
 /// `push_sure` waits so long, and listens for the second span of it.
 const SURE_S: f32 = 0.014;
@@ -62,7 +62,12 @@ impl Strikes {
 
     /// Whether a strike begins with `x`.
     pub fn push(&mut self, x: f32) -> bool {
-        let all = self.pick.highpass(x);
+        let pick = self.pick.highpass(x);
+        self.push_pick(pick)
+    }
+
+    /// The same for the noise of the pick alone.
+    fn push_pick(&mut self, all: f32) -> bool {
         let y = self.deaf.iter_mut().fold(all, |y, f| f.process(y));
         self.power = [y * y, all * all];
         let now = self.now.lowpass(y * y);
@@ -72,9 +77,16 @@ impl Strikes {
         self.wait = if struck { self.gap } else { self.wait.saturating_sub(1) };
         struck
     }
+
     /// Whether a strike began `sure_frames` before `x` that is not the metronome's own click.
     pub fn push_sure(&mut self, x: f32) -> bool {
-        if self.push(x) {
+        let pick = self.pick.highpass(x);
+        self.push_sure_pick(pick)
+    }
+
+    /// The same for the noise of the pick alone.
+    pub(crate) fn push_sure_pick(&mut self, pick: f32) -> bool {
+        if self.push_pick(pick) {
             (self.unsure, self.heard) = (self.sure, [0.0; 2]);
             return false;
         }

@@ -1,19 +1,26 @@
 extends Control
 ## A flower that moves with the sound (flower.gdshader) above a pedal with the looper: two big buttons
 ## (● record; ▶ song, ■ stop while a loop plays), one button per recorded part (tap: play it next; hold:
-## edit it) and the effect faders folded away. Everything else is under ⚙, saved in settings.cfg, with
+## edit it) and a row of tools: tuner, metronome, fretboard, effects. Everything else is under ⚙, saved in settings.cfg, with
 ## "back to default".
 ## The record button listens: tap, play, tap again whenever; the app finds the loop and plays it on in time.
 ## + Layer adds what is played to the part that plays, pass after pass, until it is tapped again.
 
 const RECORD_AUDIO := "android.permission.RECORD_AUDIO"
-const HEADER_BUTTON_SIZE := Vector2(96, 68)
-const HEADER_COLOR := Color(0.15, 0.2, 0.2)
+const HEADER_HEIGHT := 68
+## Narrow enough for both switches beside the longest names.
+const HEADER_FONT := 18
+const HEADER_GAP := 5
+const SWITCH_WIDTH := 50
+const CLIPS := "The input clips: move the phone a bit away from the guitar."
+## So long after the last time the input clipped, the hint goes.
+const CLIPS_S := 5.0
+const HEADER_COLOR := Color(0.01, 0.17, 0.18)
 ## Between the pedal and the edge of the screen, and between the pedal's edge and its controls.
 const PEDAL_MARGIN := 16
 const PEDAL_PAD := 20
 ## The flower's colour: idle and while recording.
-const IDLE := Color(0.1, 0.55, 0.45)
+const IDLE := Color(0.03, 0.4, 0.41)
 const RECORDING := Color(0.9, 0.15, 0.1)
 const Ui = preload("res://ui.gd")
 const DelayWatch = preload("res://delay_watch.gd")
@@ -29,8 +36,6 @@ const FADE_OUT_S := 4.0
 const DELAY_CHANGED := "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
 const STOPPED := "Stopped. ● for a new part, ▶ for the song."
 const CHANGING := "Changing the parts …"
-## Layers on one part, as in the looper.
-const MAX_LAYERS := 8
 const MICS := {"builtin": "built-in", "back": "built-in, back", "usb": "USB", "headset": "headset"}
 @onready var guitar: Node = $Guitar
 @onready var visual: ColorRect = $Visual
@@ -41,6 +46,8 @@ var _latency := {}
 var _route := ""
 ## The route the first + Layer asked to measure for: it asks once, then it does without.
 var _asked_route := ""
+## The one it was only hinted for, as nobody can tell whether these are headphones.
+var _hinted_route := ""
 var _mic_sources := PackedStringArray()
 var _mic_check := 0.0
 var _dirty := false
@@ -58,10 +65,11 @@ var _loop := {}
 var _slot_names := PackedStringArray()
 var _names_in := 0.0
 var _parts := Parts.new()
-var _rec: Button
-var _song_button: Button
+var _controls := preload("res://looper_panel.gd").new()
 var _take := ""
 var _blink := 0.0
+enum Notice { OTHER, STOPPED, QUEUED, DELAY_CHANGED, DELETED }
+var _notice := Notice.OTHER
 var _msg: Label
 var _choices: HBoxContainer
 ## The part `_choices` are for.
@@ -75,7 +83,7 @@ var _resume := Callable()
 var _song := Song.new()
 var _library: Library
 var _song_label: Label
-var _part_menu := preload("res://part_menu.gd").new()
+@onready var _part_menu := preload("res://part_menu.gd").new()
 var _layers_dialog := preload("res://layers_dialog.gd").new()
 var _song_menu := preload("res://song_menu.gd").new()
 var _songs_menu := preload("res://songs_menu.gd").new()
@@ -83,42 +91,43 @@ var _settings_menu := preload("res://settings_menu.gd").new()
 var _intro := preload("res://intro.gd").new()
 var _licenses := preload("res://licenses_dialog.gd").new()
 var _latency_dialog := preload("res://latency_dialog.gd").new()
-var _tuner := preload("res://tuner_dialog.gd").new()
-var _metronome := preload("res://metronome.gd").new()
+@onready var _tuner := preload("res://tuner_dialog.gd").new()
+@onready var _metronome := preload("res://metronome.gd").new()
 var _metronome_button: Button
 var _exporter := preload("res://exporter.gd").new()
 var _importer := preload("res://importer.gd").new()
 var _pedal := preload("res://pedal.gd").new()
 var _effects := preload("res://effects.gd").new()
-var _fretboard := preload("res://fretboard.gd").new()
+@onready var _fretboard := preload("res://fretboard.gd").new()
 var _fretboard_button: Button
+var _song_key := preload("res://song_key.gd").new()
+var _effects_switch: Button
+var _click_switch: Button
 var _fretboard_open := false
 var _top: Control
-var _edit_button: Button
-var _undo_button: Button
-var _redo_button: Button
-var _layer_button: Button
-var _retake_button: Button
-var _delete_button: Button
 var _confirm: ConfirmationDialog
 var _confirmed := Callable()
 ## What to say while the loops of an opened song come in; empty once something new is recorded.
 var _opened := ""
 var _clipped := 0
 var _clip_check := 0.0
+var _clips_for := 0.0
+## What the hint about clipping stands in place of.
+var _info_before := ""
 var _mic_breaks := Vector2i.ZERO
 var _dropouts := Dropouts.new()
+## Dropouts since the audio started: each new one goes to the log.
+var _breaks := 0
 var _delay_watch := DelayWatch.new()
-## The pedal scrolls once its content is taller than the screen (all parts, effects open).
+## The pedal scrolls once its content is taller than the screen (all parts, metronome open).
 var _pedal_scroll: ScrollContainer
 var _pedal_body: VBoxContainer
 ## Height of the camera at the top of the screen, which nothing may lie under.
 var _camera := 0.0
-## The open effects stay in view at the end of the page, until the player scrolls away.
-var _at_end := false
 
 
 func _ready() -> void:
+	_find_kanji()
 	_fit_window()
 	var first_start := not FileAccess.file_exists(Settings.SETTINGS_PATH)
 	Settings.restore(_settings, _knobs, _latency, _delay_watch.reported)
@@ -126,6 +135,7 @@ func _ready() -> void:
 	guitar.set_mic_source(_settings.mic_source)
 	guitar.set_buffer_frames(_settings.buffer_frames)
 	_library = Library.new(guitar, _song)
+	visual.material.set_shader_parameter("dots", _random_dots())
 	_build_ui()
 	if first_start:
 		_intro.open()
@@ -145,6 +155,26 @@ func _ready() -> void:
 			guitar.start()
 	else:
 		guitar.start()
+
+
+## By itself Godot takes a font on macOS that lacks them.
+func _find_kanji() -> void:
+	if OS.get_name() == "macOS" and TranslationServer.get_locale().begins_with("ja"):
+		var japanese := SystemFont.new()
+		japanese.font_names = ["Hiragino Sans"]
+		ThemeDB.fallback_font.fallbacks = [japanese]
+
+
+## What the flower's shader makes its noise of.
+func _random_dots() -> ImageTexture:
+	const SIZE := 64
+	var random := RandomNumberGenerator.new()
+	random.seed = 1
+	var image := Image.create(SIZE, SIZE, false, Image.FORMAT_RH)
+	for y in SIZE:
+		for x in SIZE:
+			image.set_pixel(x, y, Color(random.randf(), 0.0, 0.0))
+	return ImageTexture.create_from_image(image)
 
 
 ## Draws the flower at half the screen's resolution: at the full one a phone takes 80 ms for each picture of it.
@@ -172,26 +202,34 @@ func _process(delta: float) -> void:
 	if lamp.bg_color != on:
 		lamp.bg_color = on
 	_loop = guitar.loop_state()
+	_song_key.apply(_loop)
 	_add_heard_beat()
 	_retime_when_quiet()
 	if _layers_dialog.visible:
 		_layers_dialog.refresh(_loop)
 	_show_fine_cut()
 	_metronome.refresh(_loop, _settings, _tuner.visible or _latency_dialog.visible, _is_busy() or _sounds(),
-		_route in _latency, delta)
+		_route in _latency, _take != "" or _is_layering(), delta)
 	_show_dial(mat, delta)
 	_show_fretboard()
 	_blink = fmod(_blink + delta * 2.0, 1.0)
 	_names_in -= delta
 	if _names_in <= 0.0:
 		_names_in = 0.25
-		_slot_names = guitar.slot_names()
+		var names: PackedStringArray = guitar.slot_names()
+		if names != _slot_names:
+			_slot_names = names
+			_show_song()
 	var breaks: Vector2i = guitar.mic_breaks()
 	if breaks != _mic_breaks:
 		_mic_breaks = breaks
 		print("guitar_pal: microphone interrupted: %d gaps, %d skips" % [breaks.x, breaks.y])
 	_check_dropouts(delta)
 	_check_delay(delta)
+	if _clips_for > 0.0:
+		_clips_for -= delta
+		if _clips_for <= 0.0:
+			_show_info(_info_before)
 	_clip_check -= delta
 	if _latency_dialog.is_measuring():
 		_clipped = guitar.input_clipped() # its own tones, not the guitar
@@ -199,7 +237,10 @@ func _process(delta: float) -> void:
 		_clip_check = 1.0
 		var clipped: int = guitar.input_clipped()
 		if clipped > _clipped:
-			_show_info("The input clips: move the phone a bit away from the guitar.")
+			if _clips_for <= 0.0:
+				_info_before = _info.text
+			_show_info(CLIPS)
+			_clips_for = CLIPS_S
 		_clipped = clipped
 	_mic_check -= delta
 	if _mic_check <= 0.0:
@@ -281,6 +322,10 @@ func _apply_settings() -> void:
 		take[key] = _settings[key]
 	guitar.take_settings(take)
 	guitar.set_knob("monitor", 1.0 if _settings.monitor else 0.0)
+	guitar.click(_settings.click)
+	guitar.set_knob("click_volume", _settings.click_volume)
+	guitar.set_knob("click_accent", 1.0 if _settings.click_accent else 0.0)
+	_click_switch.queue_redraw()
 	guitar.stop_fade(FADE_OUT_S if _settings.fade_out else 0.0)
 
 
@@ -288,7 +333,8 @@ func _restore_defaults() -> void:
 	_settings.merge(Settings.DEFAULTS, true)
 	guitar.set_buffer_frames(_settings.buffer_frames)
 	_effects.restore_defaults()
-	_fretboard.show_bass(_settings.bass)
+	_fretboard.show_instrument(_settings.instrument)
+	_tuner.show_instrument(_settings.instrument)
 	_settings_menu.refresh()
 	_apply_settings()
 	_save_settings()
@@ -316,13 +362,13 @@ func _mic_name(source: String) -> String:
 func _choose_mic(source: String) -> void:
 	_put("mic_source", source)
 	if _is_busy():
-		_msg.text = "The microphone changes once the recording is done."
+		_message("The microphone changes once the recording is done.")
 	_use_mic()
 
 
 ## The microphone chosen can't be used: back to the default, and not tried again.
 func _give_up_mic() -> void:
-	_msg.text = tr("The microphone \"%s\" can't be used.") % _mic_name(_settings.mic_source)
+	_message(tr("The microphone \"%s\" can't be used.") % _mic_name(_settings.mic_source))
 	_settings.mic_source = Settings.DEFAULTS.mic_source
 	guitar.set_mic_source(_settings.mic_source)
 	_settings_menu.refresh()
@@ -335,7 +381,7 @@ func _use_mic() -> void:
 			or not _settings.mic_source in _mic_sources:
 		return
 	if not _library.save_session():
-		_msg.text = "The microphone stays: the parts could not be saved."
+		_message("The microphone stays: the parts could not be saved.")
 		_put("mic_source", guitar.mic_source())
 		return
 	guitar.set_mic_source(_settings.mic_source)
@@ -346,6 +392,10 @@ func _use_mic() -> void:
 ## interrupt the player. 0 frames: the platform chooses, and looks after it.
 func _check_dropouts(delta: float) -> void:
 	var count: int = guitar.output_breaks()
+	if count > _breaks:
+		print("guitar_pal: %s dropout, %d since the audio started, playing: %s" \
+			% [Time.get_time_string_from_system(), count, _sounds()])
+	_breaks = count
 	var too_many := _dropouts.update(count, delta)
 	var frames: int = guitar.buffer_frames()
 	var larger := Dropouts.larger(frames, _settings.buffer_frames)
@@ -355,7 +405,7 @@ func _check_dropouts(delta: float) -> void:
 	_changed()
 	guitar.set_buffer_frames(_settings.buffer_frames)
 	print("guitar_pal: %d dropouts, %d frames from the next start on" % [count, _settings.buffer_frames])
-	_msg.text = "The sound drops out: this device needs a larger buffer.\nClose the app and open it again, then measure the sound delay."
+	_message("The sound drops out: this device needs a larger buffer.\nClose the app and open it again, then measure the sound delay.")
 
 
 func _check_delay(delta: float) -> void:
@@ -365,19 +415,19 @@ func _check_delay(delta: float) -> void:
 		"changed" if _delay_watch.moved else "is back", roundi(guitar.output_latency()), roundi(_delay_watch.reported[_route])])
 	_use_latency()
 	if _delay_watch.moved:
-		_msg.text = DELAY_CHANGED
+		_message(DELAY_CHANGED, Notice.DELAY_CHANGED)
 
 
 func _open_latency() -> void:
 	if _is_busy():
-		_msg.text = "Finish the recording first."
+		_message("Finish the recording first.")
 	else:
-		_latency_dialog.open(guitar.headphones())
+		_latency_dialog.open(guitar.headphones(), guitar.loudspeaker())
 
 
 func _open_tuner() -> void:
 	if _is_busy():
-		_msg.text = "Finish the recording first."
+		_message("Finish the recording first.")
 	else:
 		_stop_loops()
 		guitar.backing_stop()
@@ -385,8 +435,11 @@ func _open_tuner() -> void:
 
 
 func _toggle_metronome() -> void:
-	_metronome.visible = not _metronome.visible
-	Ui.paint(_metronome_button, Ui.GOLD.darkened(0.5) if _metronome.visible else HEADER_COLOR)
+	if _metronome.visible:
+		_metronome.hide()
+	else:
+		_metronome.open(_take != "" or _is_layering())
+	_paint_tool(_metronome_button, _metronome.visible)
 
 
 func _set_tempo(bpm: float) -> void:
@@ -416,8 +469,8 @@ func _use_latency() -> void:
 	if _route in _latency:
 		delay = (tr("%d ms, changed since") if changed else tr("%d ms")) % roundi(_latency[_route])
 	_settings_menu.show_delay(delay)
-	if _msg.text == DELAY_CHANGED and not changed:
-		_msg.text = tr("Sound delay: %s") % delay
+	if _notice == Notice.DELAY_CHANGED and not changed:
+		_message(tr("Sound delay: %s") % delay)
 	_measure_button.text = "Sound delay changed: measure again …" if changed else "Measure the sound delay …"
 
 
@@ -438,7 +491,6 @@ func _build_ui() -> void:
 	var body := _build_pedal()
 	_build_header(body)
 	_build_looper(body)
-	_build_effects(body)
 	_build_menus()
 	_build_confirm()
 
@@ -499,7 +551,7 @@ func _build_menus() -> void:
 	_songs_menu.import_requested.connect(_importer.choose)
 
 	_importer.setup(guitar, _library, _settings)
-	_importer.message.connect(func(text: String) -> void: _msg.text = text)
+	_importer.message.connect(_message)
 	_importer.saved.connect(_open)
 	_importer.listening.connect(_stop_loops)
 	add_child(_importer)
@@ -519,11 +571,14 @@ func _build_menus() -> void:
 		if not _intro.visible:
 			_save_settings()) # the file tells that it was shown
 	add_child(_intro)
-	_tuner.setup(guitar)
+	_tuner.setup(guitar, _settings.instrument)
+	_tuner.instrument_chosen.connect(func(instrument: String) -> void:
+		_put("instrument", instrument)
+		_fretboard.show_instrument(instrument))
 	add_child(_tuner)
 
 	_exporter.setup(guitar)
-	_exporter.message.connect(func(text: String) -> void: _msg.text = text)
+	_exporter.message.connect(_message)
 	add_child(_exporter)
 
 
@@ -553,8 +608,12 @@ func _build_top() -> void:
 	_dial.top = top
 	add_child(_dial)
 	move_child(_dial, top.get_index())
-	_fretboard.setup(_settings.bass)
-	_fretboard.bass_chosen.connect(func(on: bool) -> void: _put("bass", on))
+	_fretboard.setup(_settings.instrument)
+	_fretboard.instrument_chosen.connect(func(instrument: String) -> void:
+		_put("instrument", instrument)
+		_tuner.show_instrument(instrument))
+	_fretboard.key_chosen.connect(func(fifth: int) -> void: _song_key.choose(fifth * 7 % 12 if fifth >= 0 else -1, _loop))
+	_fretboard.minor_chosen.connect(func(minor: bool) -> void: _song_key.choose_minor(minor, _loop))
 	add_child(_fretboard)
 	var brand := Ui.row(top)
 	brand.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -577,6 +636,7 @@ func _build_top() -> void:
 
 ## Below the title, only while there is something to say about the audio.
 func _show_info(text: String) -> void:
+	_clips_for = 0.0
 	_info.text = text
 	_info.visible = text != ""
 
@@ -592,27 +652,25 @@ func _build_pedal() -> VBoxContainer:
 	_pedal_scroll = ScrollContainer.new()
 	_pedal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pedal.add_child(_pedal_scroll)
-	var bar := _pedal_scroll.get_v_scroll_bar()
-	bar.value_changed.connect(func(at: float) -> void: _at_end = at >= bar.max_value - bar.page - 1.0)
-	bar.changed.connect(func() -> void:
-		if _at_end and _effects.visible:
-			bar.value = bar.max_value)
 	_pedal_body = Ui.column(_pedal_scroll, 10)
 	_pedal_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return _pedal_body
 
 
-## The buttons for tuner, metronome and settings; below them the metronome.
+## The row of tools; below it the metronome.
 func _build_header(parent: Node) -> void:
-	var head := Ui.row(parent)
-	var tuner := Ui.big(head, "Tuner", HEADER_COLOR, _open_tuner)
-	_metronome_button = Ui.big(head, "Metronome", HEADER_COLOR, _toggle_metronome)
-	for b in [tuner, _metronome_button]:
-		b.custom_minimum_size.y = HEADER_BUTTON_SIZE.y
+	var head := Ui.row(parent, HEADER_GAP)
+	_build_tool(head, "Tuner", _open_tuner)
+	var metronome := _build_switched(head, "Metronome", _toggle_metronome, "Click on or off",
+		func() -> bool: return _settings.click, func() -> void: _put("click", not _settings.click))
+	_metronome_button = metronome[0]
+	_click_switch = metronome[1]
+	_fretboard_button = _build_tool(head, "Fretboard", _toggle_fretboard)
+	_build_effects(head)
 	var settings := Ui.big(head, "⚙", HEADER_COLOR, _settings_menu.open)
-	settings.custom_minimum_size = HEADER_BUTTON_SIZE
+	settings.custom_minimum_size = Vector2(SWITCH_WIDTH, HEADER_HEIGHT)
 	settings.size_flags_horizontal = Control.SIZE_SHRINK_END
-	settings.add_theme_font_size_override("font_size", 32)
+	settings.add_theme_font_size_override("font_size", 28)
 	settings.tooltip_text = "Settings"
 	_metronome.setup(guitar, _settings.bpm)
 	_metronome.tempo_chosen.connect(_set_tempo)
@@ -624,46 +682,74 @@ func _build_header(parent: Node) -> void:
 	_measure_button.hide()
 
 
-## The faders, folded away under "Effects", with their switch beside it, and the switch of the fretboard.
-func _build_effects(parent: Node) -> void:
-	var header := Ui.row(parent)
-	var fold := _build_fold(header, "Effects")
-	fold.size_flags_horizontal = Control.SIZE_FILL
+## As wide as its text asks for beside the others.
+func _build_tool(head: Node, text: String, on_press: Callable) -> Button:
+	var b := Ui.big(head, text, HEADER_COLOR, on_press)
+	b.add_theme_font_size_override("font_size", HEADER_FONT)
+	b.custom_minimum_size.y = HEADER_HEIGHT
+	_paint_tool(b, false)
+	b.size_flags_stretch_ratio = b.get_combined_minimum_size().x
+	return b
+
+
+## The faders have a dialog; hall and echo go on and off right beside its button.
+func _build_effects(head: Node) -> void:
 	_effects.setup(guitar, _knobs)
-	header.add_child(_effects.on_switch)
-	_fretboard_button = _build_fold(header, "Fretboard")
-	_fretboard_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_fretboard_button.pressed.connect(_toggle_fretboard)
 	_effects.changed.connect(_changed)
-	_effects.hide()
-	parent.add_child(_effects)
-	fold.pressed.connect(func() -> void:
-		_effects.visible = not _effects.visible
-		_at_end = _effects.visible
-		fold.text = "Effects  ▾" if _effects.visible else "Effects  ▸")
+	add_child(_effects)
+	var on: CheckButton = _effects.on_switch
+	_effects_switch = _build_switched(head, "Effects", _effects.open, "Hall and echo on or off",
+		func() -> bool: return on.button_pressed, func() -> void: on.button_pressed = not on.button_pressed)[1]
+	on.toggled.connect(func(_on: bool) -> void: _effects_switch.queue_redraw())
 
 
-func _build_fold(parent: Node, title: String) -> Button:
-	var fold := Button.new()
-	fold.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	parent.add_child(fold)
-	fold.flat = true
-	fold.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	fold.text = title + "  ▸"
-	fold.custom_minimum_size.y = 56
-	for state in ["normal", "hover", "pressed"]:
-		fold.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		fold.add_theme_color_override(state, Ui.GOLD)
-	return fold
+## A tool and, as its right half, a switch that shows `is_on`: [the tool, the switch].
+func _build_switched(head: Node, text: String, on_press: Callable, tooltip: String, is_on: Callable,
+		on_switch: Callable) -> Array[Button]:
+	var pair := Ui.row(head, 2)
+	pair.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tool := _build_tool(pair, text, on_press)
+	var switch := Ui.big(pair, "", HEADER_COLOR, on_switch)
+	switch.custom_minimum_size = Vector2(SWITCH_WIDTH, HEADER_HEIGHT)
+	switch.size_flags_horizontal = Control.SIZE_SHRINK_END
+	switch.tooltip_text = tooltip
+	switch.draw.connect(func() -> void:
+		var picture := _effects.on_switch.get_theme_icon("checked" if is_on.call() else "unchecked")
+		var shown := picture.get_size() * 38.0 / picture.get_width()
+		switch.draw_texture_rect(picture, Rect2((switch.size - shown) / 2.0, shown), false))
+	pair.size_flags_stretch_ratio = pair.get_combined_minimum_size().x
+	tool.set_meta("switched", true)
+	_round_right(tool, 4)
+	var right := switch.get_theme_stylebox("normal") as StyleBoxFlat
+	right.corner_radius_top_left = 4
+	right.corner_radius_bottom_left = 4
+	return [tool, switch]
+
+
+## Gold while its view is open. Does nothing when `b` looks like that already.
+func _paint_tool(b: Button, open: bool) -> void:
+	if b.has_meta("open") and b.get_meta("open") == open:
+		return
+	b.set_meta("open", open)
+	Ui.paint(b, Ui.GOLD.darkened(0.5) if open else HEADER_COLOR)
+	var style := b.get_theme_stylebox("normal") as StyleBoxFlat
+	style.content_margin_left = HEADER_GAP
+	style.content_margin_right = HEADER_GAP
+	if b.has_meta("switched"):
+		_round_right(b, 4)
+
+
+func _round_right(b: Button, radius: int) -> void:
+	var style := b.get_theme_stylebox("normal") as StyleBoxFlat
+	style.corner_radius_top_right = radius
+	style.corner_radius_bottom_right = radius
 
 
 func _toggle_fretboard() -> void:
 	_fretboard_open = not _fretboard_open
-	_fretboard_button.text = "Fretboard  ▾" if _fretboard_open else "Fretboard  ▸"
 	_show_fretboard()
 	if _fretboard_open and not _fretboard.visible:
-		_msg.text = "No room for the fretboard: close the metronome or the effects."
+		_message("No room for the fretboard: close the metronome.")
 
 
 ## Before the flower, below the device info; the dial keeps its place below. Too little room above the pedal: it
@@ -673,8 +759,16 @@ func _show_fretboard() -> void:
 	_fretboard.size = Vector2(size.x - 2 * PEDAL_MARGIN, 0.0)
 	var bottom := _fretboard.position.y + _fretboard.get_combined_minimum_size().y
 	_fretboard.visible = _fretboard_open and bottom <= _dial.pedal.get_global_rect().position.y
+	_paint_tool(_fretboard_button, _fretboard.visible)
 	_dial.top = _fretboard if _fretboard.visible else _top
 	_fretboard.refresh(_loop)
+
+
+func _message(text: String, notice := Notice.OTHER) -> void:
+	if notice == Notice.DELETED or _notice == Notice.DELETED:
+		_controls.mark_undo(notice == Notice.DELETED)
+	_notice = notice
+	_msg.text = text
 
 
 func _build_looper(parent: Node) -> void:
@@ -691,35 +785,31 @@ func _build_looper(parent: Node) -> void:
 
 	box.add_child(_parts)
 	_parts.selected.connect(_on_part_released)
-	var edit_row := Ui.row(box)
-	_edit_button = Ui.big(edit_row, "Edit", Ui.PEDAL.darkened(0.35), func() -> void:
-		if _edit_slot() >= 0:
-			_open_part_menu(_edit_slot()))
-	_edit_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_edit_button.size_flags_stretch_ratio = 1.4
-	_retake_button = Ui.big(edit_row, "↻ Retake", Ui.PEDAL.darkened(0.35), func() -> void: _retake(_loop.get("playing", -1)))
-	_delete_button = Ui.big(edit_row, "✕ Delete", Ui.PEDAL.darkened(0.35), func() -> void: _delete(_loop.get("playing", -1)))
-	_undo_button = Ui.big(edit_row, "↶ Undo", Ui.PEDAL.darkened(0.35), func() -> void: guitar.undo())
-	_redo_button = Ui.big(edit_row, "↷", Ui.PEDAL.darkened(0.35), func() -> void: guitar.redo())
-	_redo_button.tooltip_text = "Redo"
-	_redo_button.size_flags_stretch_ratio = 0.5
-	for b in [_edit_button, _retake_button, _delete_button, _undo_button, _redo_button]:
-		b.custom_minimum_size.y = 68
-
-	Ui.gap(box)
-	var main := Ui.row(box)
-	_rec = Ui.big(main, "● Record", Ui.ALARM.darkened(0.2), _record)
-	_rec.add_theme_font_size_override("font_size", 30)
-	_rec.size_flags_stretch_ratio = 1.6
-	_layer_button = Ui.big(main, "+ Layer", Ui.PEDAL.darkened(0.35), _layer)
-	_layer_button.add_theme_font_size_override("font_size", 30)
-	_song_button = Ui.big(main, "▶ Play song", Ui.PEDAL.lightened(0.25), _play_or_stop)
-	_song_button.add_theme_font_size_override("font_size", 30)
+	box.add_child(_controls)
+	_controls.setup(guitar)
+	_controls.edit.pressed.connect(func() -> void: _open_part_menu(_edit_slot()))
+	for b: Array in [
+		[_controls.retake, "playing", _retake, "Retake records the part that plays anew: play one first, or hold a part."],
+		[_controls.delete_part, "playing", _delete, "Delete removes the part that plays: play one first, or hold a part."],
+		[_controls.undo, "undo", func(_slot: int) -> void: guitar.undo(), "There is nothing to undo."],
+		[_controls.redo, "redo", func(_slot: int) -> void: guitar.redo(), "There is nothing to redo."],
+	]:
+		b[0].pressed.connect(func() -> void:
+			var slot: int = _loop.get(b[1], -1)
+			if slot >= 0:
+				b[2].call(slot)
+			else:
+				_message(b[3]))
+	_controls.record.pressed.connect(_record)
+	_controls.layer.pressed.connect(_layer)
+	_controls.play.pressed.connect(_play_or_stop)
 
 	Ui.gap(box)
 	var song_row := Ui.row(box)
 	_song_label = Ui.label(song_row, "", 20)
 	_song_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_song_label.max_lines_visible = 1
+	_song_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	Ui.button(song_row, "Library", func() -> void: _songs_menu.open(_song.name, _song.order.is_empty(), _library.names())) \
 		.custom_minimum_size.y = 60
 	Ui.button(song_row, "Arrange", func() -> void: _song_menu.open(_settings.endless)).custom_minimum_size.y = 60
@@ -737,7 +827,7 @@ func _fit_pedal() -> void:
 func _name_part(slot: int, name: String) -> void:
 	var error: String = guitar.name_part(slot, name)
 	if error != "":
-		_msg.text = error
+		_message(error)
 		return
 	_slot_names = guitar.slot_names()
 	_show_song()
@@ -762,7 +852,9 @@ func _build_confirm() -> void:
 
 
 func _retake(slot: int) -> void:
-	if _bars(slot) > 0:
+	if _is_busy():
+		_message("Finish the recording first.")
+	elif _bars(slot) > 0:
 		_choices.hide()
 		guitar.retake(slot)
 
@@ -791,15 +883,16 @@ func _save_as(name: String) -> void:
 
 func _save_song(name: String) -> void:
 	var error := _library.save_song(name)
-	_msg.text = tr("Saved: \"%s\"") % name if error == "" else tr("Not saved: %s") % error
+	_show_song()
+	_message(tr("Saved: \"%s\"") % name if error == "" else tr("Not saved: %s") % error)
 
 
 func _delete_song(name: String) -> void:
 	var error := _library.delete_song(name)
 	if error == "":
-		_msg.text = tr("Deleted: \"%s\"") % name
+		_message(tr("Deleted: \"%s\"") % name)
 	else:
-		_msg.text = tr("Not deleted: %s") % error if name in _library.names() else error
+		_message(tr("Not deleted: %s") % error if name in _library.names() else error)
 	_session_changed()
 	_show_song()
 
@@ -815,8 +908,9 @@ func _open(name: String) -> void:
 func _open_song(name: String) -> void:
 	var error := _library.open_song(name)
 	if error != "":
-		_msg.text = tr("Not opened: %s") % error
+		_message(tr("Not opened: %s") % error)
 	else:
+		_song_key.clear()
 		_on_song_loading()
 
 
@@ -866,9 +960,13 @@ func _layers(slot: int) -> int:
 
 func _show_song() -> void:
 	var parts: PackedStringArray = []
+	_dial.song.clear()
 	for e in _song.entries():
-		parts.append(_name(e[0]) + ("" if e[1] == 1 else " ×%d" % e[1]))
-	_song_label.text = tr("Song: %s") % " → ".join(parts) if not parts.is_empty() else tr("Song: no parts yet")
+		var title := _name(e[0]) + ("" if e[1] == 1 else " ×%d" % e[1])
+		parts.append(title)
+		_dial.song.append([title, SLOT_COLORS[e[0] % SLOT_COLORS.size()]])
+	var summary := _song.name if not _song.name.is_empty() else " → ".join(parts)
+	_song_label.text = tr("Song: %s") % summary if not summary.is_empty() else tr("Song: no parts yet")
 
 
 func _record() -> void:
@@ -878,18 +976,30 @@ func _record() -> void:
 
 ## Starts or ends a layer over the part that plays.
 func _layer() -> void:
-	if not _is_layering() and guitar.headphones() and not _route in _latency and _asked_route != _route:
+	if not _is_layering() and _loop.get("playing", -1) < 0:
+		_message("+ Layer records over a part: play one first.")
+		return
+	if not _is_layering() and _layers(_loop.playing) >= guitar.max_layers():
+		_message(tr("%s has %d layers, that is the most.") % [_name(_loop.playing), guitar.max_layers()])
+		return
+	var unknown: bool = not _is_layering() and not _route in _latency
+	if unknown and guitar.headphones() and _asked_route != _route:
 		_asked_route = _route
 		_open_latency()
 		return
-	if not _is_layering():
-		_msg.text = tr("Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like.") \
-			% _name(_loop.get("playing", -1))
+	if unknown and not guitar.headphones() and not guitar.loudspeaker() and _hinted_route != _route:
+		_hinted_route = _route
+		_message("Over Bluetooth this layer may come late: measure the sound delay in the settings first.")
+	elif not _is_layering():
+		_message(tr("Play over %s: each pass adds to the layer.\nTap ■ Done whenever you like.") \
+			% _name(_loop.get("playing", -1)))
 	guitar.layer()
 
 
+## At once, for whoever needs the microphone: the first Stop may only begin to fade out.
 func _stop_loops() -> void:
-	if _loop.get("playing", -1) >= 0:
+	if _sounds():
+		guitar.loop_command("stop", "")
 		guitar.loop_command("stop", "")
 
 
@@ -908,14 +1018,14 @@ func _play_or_stop() -> void:
 func _on_pedal(action: String) -> void:
 	match action:
 		"pedal_record":
-			if not _rec.disabled:
+			if not _controls.record.disabled:
 				_record()
 		"pedal_play":
 			_play_or_stop()
 		"pedal_next":
 			_play_next()
 		"pedal_layer":
-			if _layer_button.visible and not _layer_button.disabled:
+			if not _controls.layer.disabled:
 				_layer()
 
 
@@ -931,7 +1041,7 @@ func _play_next() -> void:
 func _play_song() -> void:
 	var flat := _song.to_flat()
 	if flat.is_empty():
-		_msg.text = "Record a part first: tap ●."
+		_message("Record a part first: tap ●.")
 		return
 	guitar.song(flat, _settings.endless)
 
@@ -951,7 +1061,7 @@ func _edit_slot() -> int:
 
 func _open_part_menu(slot: int) -> void:
 	if _is_layering():
-		_msg.text = "Finish the layer first: tap ■ Done."
+		_message("Finish the layer first: tap ■ Done.")
 		return
 	_part_menu.open(slot, _name(slot), _gain(slot), _loop.bpm, _loop.semitones,
 		guitar.trim_range(slot).y, _layers(slot))
@@ -960,11 +1070,11 @@ func _open_part_menu(slot: int) -> void:
 ## Another tempo or pitch for all parts. The engine wants it quiet for that: what plays stops, and goes on afterwards.
 func _retime(bpm: int, semitones: int) -> void:
 	if _is_busy():
-		_msg.text = "Finish the recording first."
+		_message("Finish the recording first.")
 		return
 	var can: Vector2i = guitar.tempo_range()
 	if bpm < can.x or bpm > can.y:
-		_msg.text = tr("The parts can play from %d to %d BPM") % [can.x, can.y]
+		_message(tr("The parts can play from %d to %d BPM") % [can.x, can.y])
 		return
 	_new_bpm = bpm
 	_new_semitones = semitones
@@ -974,7 +1084,7 @@ func _retime(bpm: int, semitones: int) -> void:
 		_resume = _play_song if _loop.get("song_part", -1) >= 0 \
 			else func() -> void: guitar.loop_command("play", _name(playing))
 	_stop_loops()
-	_msg.text = CHANGING
+	_message(CHANGING)
 
 
 func _retime_when_quiet() -> void:
@@ -994,7 +1104,7 @@ func _resume_after_retime() -> void:
 ## Cuts the part anew: out of the whole take while that is there, else out of what the part holds.
 func _trim_part(slot: int) -> void:
 	if _is_busy():
-		_msg.text = "Finish the recording first."
+		_message("Finish the recording first.")
 		return
 	var bars: Vector3i = guitar.trim_range(slot)
 	var dialog := preload("res://trim_dialog.gd").new()
@@ -1012,39 +1122,10 @@ func _show_audio_buttons() -> void:
 
 
 func _show_buttons() -> void:
-	var layering := _is_layering()
-	_rec.disabled = _take == "cutting" or layering
-	if layering:
+	if _is_layering():
 		_choices.hide() # another cut of the part would not fit the layer
-	match _take:
-		"listening":
-			_rec.text = "■ Done"
-			Ui.paint(_rec, Ui.ALARM if _blink < 0.5 else Ui.ALARM.darkened(0.4))
-		"cutting":
-			_rec.text = "… cutting"
-			Ui.paint(_rec, Ui.ALARM.darkened(0.5))
-		_:
-			_rec.text = "● Record"
-			Ui.paint(_rec, Ui.ALARM.darkened(0.2))
-	var playing: bool = _loop.get("playing", -1) >= 0
-	var idle := _take == "" and not layering
-	_edit_button.visible = _edit_slot() >= 0 and idle
-	_edit_button.text = tr("Edit %s") % _name(_edit_slot())
-	_undo_button.visible = _loop.get("undo", -1) >= 0 and idle
-	_redo_button.visible = _loop.get("redo", -1) >= 0 and idle
-	for b in [_retake_button, _delete_button]:
-		b.visible = playing and idle
-	_layer_button.visible = layering or (playing and _take == "")
-	_layer_button.disabled = not layering and _layers(_loop.get("playing", -1)) >= MAX_LAYERS
-	_layer_button.text = "■ Done" if layering else "+ Layer"
-	if layering:
-		Ui.paint(_layer_button, Ui.ALARM if _blink < 0.5 else Ui.ALARM.darkened(0.2))
-	else:
-		Ui.paint(_layer_button, Ui.PEDAL.darkened(0.35), Ui.ALARM)
-	var sounds := _sounds()
-	_song_button.disabled = not sounds and _song.entries().is_empty()
-	_song_button.text = "■ Stop" if sounds else "▶ Play song"
-	Ui.paint(_song_button, Color(0.2, 0.22, 0.22) if sounds else Ui.PEDAL.lightened(0.25))
+	var slot := _edit_slot()
+	_controls.refresh(_loop, _take, _blink, _name(slot), _layers(slot), _sounds(), not _song.entries().is_empty())
 
 
 func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int, choices: PackedInt32Array,
@@ -1059,30 +1140,30 @@ func _on_take_event(kind: String, slot: int, bars: int, bpm: float, passes: int,
 			_opened = ""
 			_choices.visible = false
 			_cut_slot = -1
-			_msg.text = "Listening: just play.\nTap ■ Done whenever you like."
+			_message("Listening: just play.\nTap ■ Done whenever you like.")
 		"hearing":
 			var again := tr(", played %d×") % passes if passes > 1 else ""
-			_msg.text = tr("Hearing … %d bars%s, %d BPM") % [bars, again, roundi(bpm)]
+			_message(tr("Hearing … %d bars%s, %d BPM") % [bars, again, roundi(bpm)])
 		"cutting":
-			_msg.text = "Cutting the loop …"
+			_message("Cutting the loop …")
 		"took":
 			_song.add(slot)
 			_names_in = 0.0
 			_slot_names = guitar.slot_names()
 			_session_changed()
 			var again := tr(", played %d×") % passes if passes > 1 else ""
-			_msg.text = tr("%s: %d bars, %d BPM%s") % [_name(slot), bars, roundi(bpm), again]
+			_message(tr("%s: %d bars, %d BPM%s") % [_name(slot), bars, roundi(bpm), again])
 			_choices_slot = slot
 			_show_choices(choices, bars)
 			_show_song()
 		"missed":
 			var reasons := {
 				"silence": "Heard nothing. Tap ● and play again.",
-				"full": "All 16 parts are full: hold a part and delete it.",
+				"full": tr("All %d parts are full: hold a part and delete it.") % _slot_names.size(),
 				"busy": "Busy right now: please tap again.",
 				"reset": "The parts were replaced meanwhile: tap ● again.",
 			}
-			_msg.text = reasons.get(why, why)
+			_message(reasons.get(why, why))
 
 
 ## The lengths the take may have, if it lies between two; it has `bars` now.
@@ -1098,14 +1179,14 @@ func _show_choices(choices: PackedInt32Array, bars: int) -> void:
 			var now := suggestion == bars
 			Ui.big(_choices, "✓ " + length if now else length, Ui.PEDAL.lightened(0.25) if now else Ui.GOLD.darkened(0.6),
 				func() -> void:
-					_msg.text = tr("Cutting to %s …") % length
+					_message(tr("Cutting to %s …") % length)
 					guitar.take_length(suggestion))
 
 
 ## Asks for the fine cut of the part; its dialog comes once the engine has the sound for it.
 func _open_fine_cut(slot: int) -> void:
 	if _is_busy():
-		_msg.text = "Finish the recording first."
+		_message("Finish the recording first.")
 		return
 	if not guitar.is_running():
 		return
@@ -1131,26 +1212,26 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 		"loaded":
 			_song.loaded(slot)
 			if _opened != "":
-				_msg.text = _opened
+				_message(_opened)
 			_show_song()
 		"playing":
 			guitar.backing_stop()
 			# The player started something else meanwhile.
 			_new_bpm = 0
 			_resume = Callable()
-			if _msg.text == STOPPED:
-				_msg.text = "Playing. Tap ■ to stop."
+			if _notice in [Notice.STOPPED, Notice.QUEUED]:
+				_message("Playing. Tap ■ to stop.")
 		"queued":
-			_msg.text = tr("%s comes at the loop end") % _name(slot)
+			_message(tr("%s comes at the loop end") % _name(slot), Notice.QUEUED)
 		"stopped":
 			if _take == "" and _new_bpm == 0:
-				_msg.text = STOPPED
+				_message(STOPPED, Notice.STOPPED)
 		"cleared":
 			if slot == _choices_slot:
 				_choices.hide()
 			_song.remove(slot)
 			_session_changed()
-			_msg.text = tr("%s deleted") % _name(slot)
+			_message(tr("%s deleted") % _name(slot), Notice.DELETED)
 			_show_song()
 		"restored":
 			_choices.hide()
@@ -1158,18 +1239,18 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 			_names_in = 0.0
 			_slot_names = guitar.slot_names()
 			_session_changed()
-			_msg.text = tr("%s is back: %d bars") % [_name(slot), bars]
+			_message(tr("%s is back: %d bars") % [_name(slot), bars])
 			_show_song()
 		"layers":
 			_session_changed()
-			_msg.text = "%s: %s" % [_name(slot), tr("no layer") if bars == 0 else tr_n("%d layer", "%d layers", bars) % bars]
+			_message("%s: %s" % [_name(slot), tr("no layer") if bars == 0 else tr_n("%d layer", "%d layers", bars) % bars])
 		"retiming":
-			_msg.text = CHANGING
+			_message(CHANGING)
 		"retimed":
 			_choices.hide()
 			_session_changed()
-			_msg.text = tr("The parts play at %d BPM now") % bars if _new_semitones == 0 \
-				else tr("The parts play at %d BPM now, %+d semitones") % [bars, _new_semitones]
+			_message(tr("The parts play at %d BPM now") % bars if _new_semitones == 0 \
+				else tr("The parts play at %d BPM now, %+d semitones") % [bars, _new_semitones])
 			_new_semitones = 0
 			_resume_after_retime()
 		"refused":
@@ -1188,7 +1269,7 @@ func _on_loop_event(kind: String, slot: int, bars: int, why: String) -> void:
 				"take": "The part was recorded again meanwhile: open Fine cut anew.",
 				"speaker": "Layers need headphones: the microphone would record the loop again.",
 			}
-			_msg.text = reasons.get(why, why)
+			_message(reasons.get(why, why))
 			if slot < 0 and _new_bpm == 0:
 				_resume_after_retime()
 
@@ -1228,6 +1309,7 @@ func _on_started(mic: String, sample_rate: int, bluetooth: bool, output: String)
 	_song.clear()
 	_show_song()
 	if _library.restore_session():
+		_song_key.keep()
 		_on_song_loading()
 	_importer.on_audio_restarted()
 
@@ -1239,19 +1321,15 @@ func _show_dial(mat: ShaderMaterial, delta: float) -> void:
 	var want := IDLE
 	if recording:
 		want = RECORDING
-	elif playing >= 0 and playing < SLOT_COLORS.size():
-		want = SLOT_COLORS[playing].darkened(0.2)
+	elif playing >= 0:
+		want = SLOT_COLORS[playing % SLOT_COLORS.size()].darkened(0.2)
 	_tint = _tint.lerp(want, 1.0 - exp(-delta * 3.0))
 	mat.set_shader_parameter("tint", _tint)
 	var beat := _dial.pulse
-	if _loop.get("running", false) or _metronome.visible:
+	if _loop.get("running", false) or _loop.get("metronome", false):
 		beat = pow(1.0 - float(_loop.get("heard_phase", 0.0)), 3.0)
 	mat.set_shader_parameter("rim_glow", 1.0 + (2.5 * beat if recording else 0.0))
 
-	var song := []
-	for e in _song.entries():
-		song.append([_name(e[0]) + ("" if e[1] == 1 else " ×%d" % e[1]), SLOT_COLORS[e[0] % SLOT_COLORS.size()]])
-	_dial.song = song
 	_dial.song_at = _loop.get("song_part", -1)
 	_dial.loop = _loop
 	_dial.tint = _tint

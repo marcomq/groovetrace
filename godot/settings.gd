@@ -29,6 +29,7 @@ const DEFAULTS := {
 	"pedal_next": KEY_RIGHT,
 	"pedal_layer": KEY_LEFT,
 	"buffer_frames": Dropouts.SMALLEST,
+	"mic_relaxed": false,
 }
 
 ## `latency`: ms for each pair of output and microphone; `reported`: see `delay_watch.gd`.

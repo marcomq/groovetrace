@@ -22,6 +22,8 @@ const BUFFER_FRAMES: Option<u32> = if cfg!(any(target_os = "android", target_os 
 
 /// The microphone's reserve to begin with: on a Pixel 6a it grew to this anyway, by a gap for every ms.
 const MIC_RESERVE_S: f32 = if cfg!(target_os = "android") { 0.005 } else { 0.0 };
+/// The same outside the low latency mode, where a Mi 9 SE delivers 20 ms at once: it held for 10 minutes.
+const RELAXED_RESERVE_S: f32 = 0.04;
 
 /// Where the microphone's frames go. Shared only to outlive a stream: one at a time uses it, so it is never waited for.
 type Sink<const CH: usize> = Arc<Mutex<(rtrb::Producer<[f32; CH]>, Box<dyn FnMut(&[f32]) + Send>)>>;
@@ -39,6 +41,8 @@ pub struct Options {
     pub mic_required: bool,
     /// The microphone as `render` gets it: mixed down to mono, or interleaved stereo.
     pub stereo_mic: bool,
+    /// Android: the microphone is opened outside the low latency mode, for a phone where `Stats::mic_relaxed` was seen.
+    pub mic_relaxed: bool,
 }
 
 impl Default for Options {
@@ -49,6 +53,7 @@ impl Default for Options {
             mic: Some(devices::BUILTIN.into()),
             mic_required: true,
             stereo_mic: false,
+            mic_relaxed: false,
         }
     }
 }
@@ -181,6 +186,7 @@ impl Duplex {
         let rate = devices::output_rate(&out_dev, opts.sample_rate);
         let bluetooth = devices::bluetooth_output(&host);
         let mic = opts.mic.as_ref().and_then(|source| devices::input_device(&host, source, rate));
+        let mic = mic.map(|(dev, source)| (if opts.mic_relaxed { devices::relaxed(dev) } else { dev }, source));
         let mic_config = mic.as_ref().and_then(|(dev, _)| dev.default_input_config().ok());
         // Bluetooth takes its data in large bursts, which would call a small fixed size several times back to back.
         let buffer_frames = opts
@@ -191,14 +197,19 @@ impl Duplex {
         let mic_frames = buffer_frames.filter(|_| !cfg!(target_os = "android"));
 
         let stats = Arc::new(Stats::default());
+        stats.mic_relaxed.store(opts.mic_relaxed, Relaxed);
         let (mic_tx, mic_rx) = rtrb::RingBuffer::<[f32; CH]>::new(MAX_FRAMES * 4);
         let sink: Sink<CH> = Arc::new(Mutex::new((mic_tx, Box::new(tap))));
         let opened = match (mic, &opts.mic) {
             (Some((dev, source)), _) => open_mic(&dev, rate, mic_frames, sink.clone(), &stats).map(|stream| {
                 let name = dev.description().map_or_else(|_| "?".into(), |d| d.name().to_string());
                 let input = if cfg!(target_os = "android") {
-                    let measured = stats.clone();
-                    let open = move || open_mic(&dev, rate, mic_frames, sink.clone(), &measured);
+                    let (dev, measured) = (devices::relaxed(dev), stats.clone());
+                    let open = move || {
+                        let stream = open_mic(&dev, rate, mic_frames, sink.clone(), &measured)?;
+                        measured.mic_relaxed.store(true, Relaxed);
+                        Ok(stream)
+                    };
                     Input::Watched { _watch: MicWatch::start(stream, rate, stats.clone(), open) }
                 } else {
                     Input::Plain { _stream: stream }
@@ -227,6 +238,9 @@ impl Duplex {
                 move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
                     measured.output_latency.report(info.timestamp().playback.duration_since(info.timestamp().callback));
                     if let Some(buffer) = &mut buffer {
+                        if measured.mic_relaxed.load(Relaxed) {
+                            buffer.keep((RELAXED_RESERVE_S * rate as f32) as usize);
+                        }
                         buffer.begin(data.len() / 2, measured.input_burst.load(Relaxed), &measured.mic_breaks);
                         measured.mic_reserve.store(buffer.reserve(), Relaxed);
                     }

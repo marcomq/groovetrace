@@ -34,6 +34,8 @@ const SLOT_COLORS = Parts.SLOT_COLORS
 ## How long a loop fades out with "Fade out on Stop".
 const FADE_OUT_S := 4.0
 const DELAY_CHANGED := "The sound delay has changed, as it happens over Bluetooth.\nMeasure it again to stay in time."
+## Marks a route whose microphone runs in the later mode.
+const RELAXED := " | relaxed"
 const STOPPED := "Stopped. ● for a new part, ▶ for the song."
 const CHANGING := "Changing the parts …"
 const MICS := {"builtin": "built-in", "back": "built-in, back", "usb": "USB", "headset": "headset"}
@@ -43,7 +45,9 @@ var _settings := Settings.DEFAULTS.duplicate()
 var _knobs := {}
 ## The measured latency in ms for each `_route`: what plays, and which microphone hears it.
 var _latency := {}
+## The devices in use, and `RELAXED` while the microphone runs in the later mode.
 var _route := ""
+var _devices := ""
 ## The route the first + Layer asked to measure for: it asks once, then it does without.
 var _asked_route := ""
 ## The one it was only hinted for, as nobody can tell whether these are headphones.
@@ -134,6 +138,7 @@ func _ready() -> void:
 	_settings.buffer_frames = maxi(_settings.buffer_frames, Dropouts.SMALLEST)
 	guitar.set_mic_source(_settings.mic_source)
 	guitar.set_buffer_frames(_settings.buffer_frames)
+	guitar.set_mic_relaxed(_settings.mic_relaxed)
 	_library = Library.new(guitar, _song)
 	visual.material.set_shader_parameter("dots", _random_dots())
 	_build_ui()
@@ -225,6 +230,7 @@ func _process(delta: float) -> void:
 		_mic_breaks = breaks
 		print("guitar_pal: microphone interrupted: %d gaps, %d skips" % [breaks.x, breaks.y])
 	_check_dropouts(delta)
+	_check_mic_mode()
 	_check_delay(delta)
 	if _clips_for > 0.0:
 		_clips_for -= delta
@@ -332,6 +338,7 @@ func _apply_settings() -> void:
 func _restore_defaults() -> void:
 	_settings.merge(Settings.DEFAULTS, true)
 	guitar.set_buffer_frames(_settings.buffer_frames)
+	guitar.set_mic_relaxed(_settings.mic_relaxed)
 	_effects.restore_defaults()
 	_fretboard.show_instrument(_settings.instrument)
 	_tuner.show_instrument(_settings.instrument)
@@ -408,6 +415,27 @@ func _check_dropouts(delta: float) -> void:
 	_message("The sound drops out: this device needs a larger buffer.\nClose the app and open it again, then measure the sound delay.")
 
 
+## A microphone that lost samples goes on in a mode that is later, which has a delay of its own. This phone starts in it
+## from now on, until the defaults are restored: losing samples comes back.
+func _check_mic_mode() -> void:
+	var route: String = _devices + (RELAXED if guitar.mic_relaxed() else "")
+	if route == _route or _is_busy():
+		return
+	print("guitar_pal: another sound delay from now on: %s" % route)
+	_route = route
+	if guitar.mic_relaxed() and not _settings.mic_relaxed:
+		_settings.mic_relaxed = true
+		guitar.set_mic_relaxed(true)
+		_changed()
+	_delay_watch.on_started()
+	_use_latency()
+
+
+## What was measured for the devices in use; in the later mode, until it is measured, that of the other: closer than none.
+func _known_latency(unknown: float) -> float:
+	return _latency.get(_route, _latency.get(_devices, unknown))
+
+
 func _check_delay(delta: float) -> void:
 	if not _delay_watch.update(_route, guitar.output_latency(), delta):
 		return
@@ -463,7 +491,7 @@ func _on_latency(ms: float) -> void:
 
 ## Hands the engine what was measured for the devices in use.
 func _use_latency() -> void:
-	guitar.set_knob("latency_ms", _latency.get(_route, 0.0))
+	guitar.set_knob("latency_ms", _known_latency(0.0))
 	var changed: bool = _delay_watch.moved
 	var delay := tr("not measured")
 	if _route in _latency:
@@ -477,7 +505,7 @@ func _use_latency() -> void:
 ## `heard_beat` and `heard_phase`: the beat that reaches the ear now. The engine is ahead of it by the sound delay: the
 ## measured one, else what the output reports.
 func _add_heard_beat() -> void:
-	var late_ms: float = _latency.get(_route, guitar.output_latency())
+	var late_ms: float = _known_latency(guitar.output_latency())
 	var at: float = _loop.beat + _loop.beat_phase - late_ms * _loop.click_bpm / 60_000.0
 	at = fposmod(at, maxf(_loop.beats_per_bar, 1.0))
 	_loop.heard_beat = int(at)
@@ -1288,10 +1316,11 @@ func _fit_window() -> void:
 
 func _on_started(mic: String, sample_rate: int, bluetooth: bool, output: String) -> void:
 	print("guitar_pal: started, Microphone: %s, Output: %s, %d Hz" % [mic, output, sample_rate])
-	_route = output + " | " + mic
+	_devices = output + " | " + mic
 	var frames: int = guitar.buffer_frames()
 	if frames > 0:
-		_route += " | %d" % frames # another buffer, another delay
+		_devices += " | %d" % frames # another buffer, another delay
+	_route = _devices
 	_dropouts.on_started()
 	_delay_watch.on_started()
 	_show_info("Bluetooth audio" if bluetooth else "")

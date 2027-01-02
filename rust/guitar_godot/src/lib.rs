@@ -372,6 +372,12 @@ impl GuitarNode {
         })
     }
 
+    /// The microphone lost samples and runs in a mode that is later.
+    #[func]
+    fn mic_relaxed(&self) -> bool {
+        self.guitar.as_ref().is_some_and(|g| g.mic_relaxed())
+    }
+
     /// How often the output ran dry since the start.
     #[func]
     fn output_breaks(&self) -> i64 {
@@ -389,6 +395,12 @@ impl GuitarNode {
     #[func]
     fn buffer_frames(&self) -> i64 {
         self.guitar.as_ref().and_then(|g| g.info().buffer_frames).unwrap_or(0).into()
+    }
+
+    /// For a phone where `mic_relaxed` was seen: starts in that mode, from the next `start` on.
+    #[func]
+    fn set_mic_relaxed(&mut self, relaxed: bool) {
+        self.options.mic_relaxed = relaxed;
     }
 
     /// Frames per audio callback where the app chooses them, from the next `start` on.

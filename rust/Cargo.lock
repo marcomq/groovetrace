@@ -10,9 +10,9 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "alsa"
-version = "0.11.0"
+version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "812947049edcd670a82cd5c73c3661d2e58468577ba8489de58e1a73c04cbd5d"
+checksum = "a9ac1191fb06551d826553d32e4eed845bf1a1f94868925580256217364ce001"
 dependencies = [
  "alsa-sys",
  "bitflags",
@@ -22,10 +22,11 @@ dependencies = [
 
 [[package]]
 name = "alsa-sys"
-version = "0.4.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad7569085a265dd3f607ebecce7458eaab2132a84393534c95b18dcbc3f31e04"
+checksum = "f0320138053ef93099f168102c37b46ac0b9c53affc56ef7696633ad5477e2be"
 dependencies = [
+ "cc",
  "libc",
  "pkg-config",
 ]
@@ -132,9 +133,9 @@ checksum = "1254ebf6529f3763c491acfb5ab6e960809e3c75a38584cc664f8c5667fb7107"
 
 [[package]]
 name = "audio_thread_priority"
-version = "0.35.1"
+version = "0.36.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b1b4a0adbf971420cca66a75361a1190f34a6762d66361e5cde03dda35d1ed3"
+checksum = "6cfcb6d811cb0f94a538f1eb7c85a32aa5e8d64e7e234eac510a3d2ccc4e9f63"
 dependencies = [
  "cfg-if",
  "libc",
@@ -225,6 +226,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "cc"
+version = "1.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
+dependencies = [
+ "find-msvc-tools",
+ "shlex",
 ]
 
 [[package]]
@@ -321,12 +332,10 @@ dependencies = [
 
 [[package]]
 name = "cpal"
-version = "0.18.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f02e8d0327b42d3e2e4ab2119af397344eb9fc54a34bf0ddeaa1277af8681f1"
+version = "0.18.3"
+source = "git+https://github.com/marcomq/cpal?rev=d347145ec5a6d36dcb6b94739d6526698f0415b6#d347145ec5a6d36dcb6b94739d6526698f0415b6"
 dependencies = [
  "alsa",
- "alsa-sys",
  "audio_thread_priority",
  "block2",
  "coreaudio-rs",
@@ -436,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "dsp"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "assert_no_alloc",
  "hound",
@@ -494,6 +503,12 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "find-msvc-tools"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flate2"
@@ -697,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "guitar_godot"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "godot",
  "guitar_pal",
@@ -706,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "guitar_pal"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "async-trait",
  "cpal_duplex",
@@ -1514,6 +1529,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "shlex"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1568,7 +1589,7 @@ dependencies = [
 
 [[package]]
 name = "song_parts"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "clap",
  "flate2",

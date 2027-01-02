@@ -28,6 +28,8 @@ pub struct AudioOptions {
     pub buffer_frames: Option<u32>,
     /// The preferred microphone, one of `mic_sources`, used when it is connected.
     pub mic_source: String,
+    /// See `cpal_duplex::Options`.
+    pub mic_relaxed: bool,
     /// No devices: the microphone comes from the memory topic `audio::IN`, the output goes to `audio::OUT`.
     pub emulated: bool,
     /// Where long recordings are put away while the app runs.
@@ -41,6 +43,7 @@ impl Default for AudioOptions {
             sample_rate,
             buffer_frames,
             mic_source: cpal_duplex::BUILTIN.into(),
+            mic_relaxed: false,
             emulated: false,
             temp_dir: std::env::temp_dir(),
         }
@@ -100,6 +103,7 @@ impl Audio {
         let device_opts = Options {
             sample_rate: opts.sample_rate,
             buffer_frames: opts.buffer_frames,
+            mic_relaxed: opts.mic_relaxed,
             mic: Some(opts.mic_source),
             ..Options::default()
         };

@@ -11,7 +11,7 @@
 //! originals        the parts as recorded, for another tempo or pitch; on disk when they are long
 //! fine_cut         start and end of the last take, to the millisecond
 //! latency_control  measures how late the microphone hears the output
-//! song             songs on disk: a folder with song.json and one WAV per loop
+//! song             songs on disk: a folder with song.json and one WAV per loop, saved and loaded by engine::songs
 //! song_key         the key of the song, for the circle of fifths
 //! export           a part or the whole song as a WAV file, rendered faster than it plays
 //! import           a finished song from a WAV or MP3 file: its sections, kept whole or turned into parts

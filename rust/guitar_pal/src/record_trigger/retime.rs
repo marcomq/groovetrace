@@ -49,7 +49,7 @@ impl Worker {
         let mut layers: [Layers; SLOTS] = Default::default();
         for slot in (0..SLOTS).filter(|&s| st.slot_bars[s] > 0) {
             if originals[slot].iter().any(Option::is_none) {
-                let copy = Guitar::export(&self.loops, slot, false).map_err(|_| "busy")?;
+                let copy = wait_for_export(&self.loops, slot, false).map_err(|_| "busy")?;
                 let round = |layer: &[f32]| [layer, &layer[..2 * seam]].concat().into_boxed_slice();
                 let tracks = std::iter::once(copy.audio().into()).chain(copy.layers().map(round));
                 for (original, track) in originals[slot].iter_mut().zip(tracks) {

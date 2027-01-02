@@ -1,6 +1,6 @@
 //! Opens the microphone again when it keeps losing samples. On a Mi 9 SE about one start in seven gets a stream that
-//! delivers 4 to 17 % too little until it is closed; the system reports no error. A new stream is as bad in two of
-//! three cases, so it takes a few tries, and a microphone that is well must be left alone.
+//! delivers 4 to 20 % too little until it is closed; the system reports no error. Only Android's low latency mode does
+//! that, so the new stream goes without it and is later; a microphone that is well must be left alone.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -19,7 +19,7 @@ const SETTLE: Duration = Duration::from_millis(300);
 const ENOUGH: f32 = 0.97;
 /// Windows in a row with a loss before a stream that was well is given up: a single stall passes by itself.
 const LASTING: usize = 2;
-/// The most tries in a row; on the Mi 9 SE seven were always enough.
+/// The most tries in a row; the first should do, outside the low latency mode none of 58 streams lost samples.
 const MOST_TRIES: usize = 10;
 
 /// Decides from what arrives when to open the microphone again.

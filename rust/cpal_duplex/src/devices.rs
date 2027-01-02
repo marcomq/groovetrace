@@ -96,6 +96,19 @@ pub fn input_device(host: &cpal::Host, source: &str, _rate: u32) -> Option<(cpal
         .or_else(|| host.default_input_device().map(|d| (d, BUILTIN.into())))
 }
 
+/// The same microphone outside the low latency mode: later, but on phones where that mode loses samples it does not.
+#[cfg(target_os = "android")]
+pub(crate) fn relaxed(device: cpal::Device) -> cpal::Device {
+    let cpal::platform::DeviceInner::AAudio(device) = device.into_inner();
+    device.low_latency_input(false).into()
+}
+
+/// Only Android has the two modes.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn relaxed(device: cpal::Device) -> cpal::Device {
+    device
+}
+
 /// The preferred `source` when it is connected, else the default input; unless they cannot record at `rate` (e.g.
 /// a Bluetooth headset mic at 16 kHz on macOS), then the first input that can. With the source it is.
 #[cfg(not(target_os = "android"))]

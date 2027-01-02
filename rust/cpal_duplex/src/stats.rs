@@ -22,6 +22,8 @@ pub struct Stats {
     pub failed: AtomicBool,
     /// Microphone samples at full scale or above, since the start: the input clips before the app.
     pub input_clipped: AtomicUsize,
+    /// The microphone lost samples and goes on outside Android's low latency mode: it is later now.
+    pub mic_relaxed: AtomicBool,
     /// How often the microphone's reserve ran dry or was cut.
     pub mic_breaks: Breaks,
     /// How often the output ran dry since the start.

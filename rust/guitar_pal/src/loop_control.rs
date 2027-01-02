@@ -15,9 +15,9 @@ mod status;
 mod tests;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use dsp::clock::BarClock;
 use dsp::looper::{
@@ -25,6 +25,7 @@ use dsp::looper::{
     history_buffer, layer_buffer,
 };
 
+use crate::Error;
 use crate::fine_cut::FineCut;
 use crate::originals::{Original, Tape};
 use crate::record_trigger::{Job, alone};
@@ -40,6 +41,10 @@ pub use status::{LoopAction, LoopStatus};
 const COMMANDS: usize = 4 * SLOTS;
 /// Events and returned buffers: room for more than the commands can cause between two looks.
 const EVENTS: usize = 512;
+/// An export may take twice as long as the looper needs to copy it, and this much more.
+const EXPORT_WAIT: Duration = Duration::from_secs(10);
+// There is one export ring per running engine. Saving and exporting use the same ring.
+static EXPORT: Mutex<()> = Mutex::new(());
 
 /// What `Command::TrimTake` can choose from in a slot: the loop starts at bar `start` of the `available` ones.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -533,4 +538,36 @@ impl LoopControl {
         }
         Ok(())
     }
+}
+
+/// A copy of the loop with its layers, or with `whole` of all bars the slot holds.
+pub(crate) fn wait_for_export(loop_control: &Mutex<LoopControl>, slot: usize, whole: bool) -> crate::Result<Exported> {
+    let _guard = EXPORT.lock().unwrap_or_else(|e| e.into_inner());
+    let lock = || loop_control.lock().unwrap_or_else(|e| e.into_inner());
+    let (generation, copying) = {
+        let mut loop_control = lock();
+        // The answer to one that was given up may still be there.
+        while loop_control.take_export().is_some() {}
+        let copying = loop_control.export(slot, whole).map_err(Error::Song)?;
+        (loop_control.generation(), copying)
+    };
+    let start = Instant::now();
+    while start.elapsed() < EXPORT_WAIT + 2 * copying {
+        if let Some(copy) = lock().take_export()
+            && copy.slot == slot
+        {
+            if copy.frames == 0 {
+                return Err(Error::Song(format!("slot {} is empty or in use", slot + 1)));
+            }
+            return Ok(copy);
+        }
+        if lock().generation() != generation {
+            return Err(Error::Song("the parts were deleted meanwhile".into()));
+        }
+        if lock().is_silent() {
+            return Err(Error::Song("the audio stopped meanwhile".into()));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Err(Error::Song(format!("the looper did not hand over slot {}", slot + 1)))
 }

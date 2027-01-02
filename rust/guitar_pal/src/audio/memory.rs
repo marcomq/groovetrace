@@ -25,6 +25,8 @@ pub const IN: &str = "audio.in";
 pub const OUT: &str = "audio.out";
 /// Metadata on `IN`: the output latency this device reports from now on, in ms; 0: none.
 pub const LATENCY: &str = "output_latency_ms";
+/// Metadata on `IN`: `true` when this device's microphone runs in the later mode, see `Stats::mic_relaxed`.
+pub const RELAXED: &str = "mic_relaxed";
 /// Blocks a topic holds: at 512 frames a block, 40 s at 48 kHz.
 pub const CAPACITY: usize = 4096;
 
@@ -66,6 +68,9 @@ impl Emulated {
                                 0 => stats.output_latency.clear(),
                                 _ => stats.output_latency.report(Duration::from_millis(ms)),
                             }
+                        }
+                        if let Some(relaxed) = message.metadata.get(RELAXED).and_then(|r| r.parse().ok()) {
+                            stats.mic_relaxed.store(relaxed, Ordering::Relaxed);
                         }
                         for block in samples(&message).chunks(MAX_FRAMES) {
                             let clipped = block.iter().filter(|s| s.abs() >= CLIPPED).count();

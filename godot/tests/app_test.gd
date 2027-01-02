@@ -1797,11 +1797,40 @@ func _latency() -> void:
 	await _settings_open()
 	check(app._settings_menu._delay.text.contains("200 ms"), app._settings_menu._delay.text)
 	await _settings_close()
+	await _later_mode()
 	await _changed_delay()
 	await _settings_open()
 	await press(button(app._settings_menu, "Measure …"), "Measure again", _shown(app._latency_dialog))
 	await _measured_before_a_restart()
 	await _close_latency()
+
+
+## A microphone that lost samples goes on in a later mode: that has its own delay, and the other one is kept.
+func _later_mode() -> void:
+	var asks := func() -> bool: return app._measure_button.visible
+	var knob := func(ms: float) -> bool: return absf(guitar.get_knob("latency_ms") - ms) < 1.0
+	guitar.player_relaxed(true)
+	check(await until(asks), "in the later mode it asks to measure")
+	check(app._settings.mic_relaxed, "the phone is remembered")
+	check(knob.call(200.0), "until then the other delay counts: %s" % guitar.get_knob("latency_ms"))
+	guitar.player_echo(3.0, 230.0)
+	await press(app._measure_button, "Measure the later mode", _shown(app._latency_dialog))
+	await _measure("Measure, 230 ms", "Delay: 230 ms")
+	guitar.player_echo(0.0, 0.0)
+	await _close_latency()
+	check(await until(knob.bind(230.0)), "its own delay: %s" % guitar.get_knob("latency_ms"))
+	guitar.player_relaxed(false)
+	check(await until(knob.bind(200.0)), "the other one is kept: %s" % guitar.get_knob("latency_ms"))
+	guitar.player_relaxed(true)
+	check(await until(knob.bind(230.0)) and not asks.call(), "once measured it doesn't ask again")
+	guitar.player_relaxed(false)
+	check(await until(knob.bind(200.0)), "back again: %s" % guitar.get_knob("latency_ms"))
+	var saved := {}
+	check(await until(func() -> bool:
+		Settings.restore(saved, {}, {}, {})
+		return saved.get("mic_relaxed", false)), "it is saved for the next start")
+	app._settings.mic_relaxed = false
+	guitar.set_mic_relaxed(false)
 
 
 ## A headset that says it is later than when it was measured is to be measured again, until it is back.

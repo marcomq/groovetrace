@@ -36,9 +36,8 @@ use dsp::stretch::{replay, section};
 use mq_bridge::Publisher;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::Guitar;
 use crate::fine_cut::{Cut, FineCut, TakeAudio};
-use crate::loop_control::{LoopControl, LoopStatus, TrimRange};
+use crate::loop_control::{LoopControl, LoopStatus, TrimRange, wait_for_export};
 use crate::originals::Original;
 
 /// A length within this many bars of a whole bar count is that bar count.
@@ -577,7 +576,7 @@ impl Worker {
             }
             (loops.generation(), loops.slot_edits(slot))
         };
-        let copy = Guitar::export(&self.loops, slot, true).map_err(|_| "cut")?;
+        let copy = wait_for_export(&self.loops, slot, true).map_err(|_| "cut")?;
         let (rate, st) = self.state().ok_or("cut")?;
         let (bpm, beats_per_bar) = (st.bpm, st.beats_per_bar);
         let bar = BarClock::new(rate, bpm, beats_per_bar).samples_per_bar() as usize;

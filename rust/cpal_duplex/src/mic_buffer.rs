@@ -57,6 +57,11 @@ impl<const CH: usize> MicBuffer<CH> {
         }
     }
 
+    /// From the next gap on, or from the start, at least `frames` are kept in reserve.
+    pub fn keep(&mut self, frames: usize) {
+        self.reserve = self.reserve.max(frames);
+    }
+
     /// Before an output callback of `frames`; `input_block` is the microphone's largest one so far.
     pub fn begin(&mut self, frames: usize, input_block: usize, breaks: &Breaks) {
         let block = frames.max(input_block);
@@ -242,6 +247,33 @@ mod tests {
         };
         assert!(gaps(0.0) > 0);
         assert_eq!(gaps(0.005), 0);
+    }
+
+    /// As on a Mi 9 SE: 192 frames out, first 192 in, then another stream with 960 at once, some only with the next.
+    #[test]
+    fn a_microphone_that_goes_on_in_large_blocks_is_interrupted_only_by_the_change() {
+        let gaps = |keep| {
+            let (mut tx, rx) = rtrb::RingBuffer::new(16_384);
+            let (mut mic, breaks) = (MicBuffer::new(rx, RATE, 0.005), Breaks::default());
+            for k in 0..5000 {
+                let (input, blocks) = match (k, k % 50) {
+                    (0..1000, _) => (192, 1),
+                    (1000..1050, _) => (192, 0),
+                    (_, 35) => (960, 0),
+                    (_, 40) => (960, 2),
+                    (_, at) => (960, usize::from(at % 5 == 0)),
+                };
+                (0..input * blocks).for_each(|_| tx.push([0.5]).unwrap());
+                if k >= 1000 {
+                    mic.keep(keep);
+                }
+                mic.begin(192, input, &breaks);
+                mic.fill(&mut [[0.0]; 192]);
+            }
+            breaks.gaps.into_inner()
+        };
+        assert!(gaps(0) > 1, "without it: {}", gaps(0));
+        assert_eq!(gaps(1920), 1);
     }
 
     #[test]

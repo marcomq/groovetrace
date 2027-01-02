@@ -31,6 +31,7 @@ What it takes care of:
 | Android context | Fetched even in a library loaded with dlopen (Godot, plain JNI); cpal panics without it. `init()` does it for an app that opens cpal streams of its own. |
 | Devices | Built-in, back, USB and headset microphone on Android, where the default would follow a plugged-in headset; names elsewhere. Headphones or loudspeaker. |
 | Overflow | A knock on some phones makes samples wrap from +1 to -1; that is undone. |
+| Lost samples | Android's low latency microphone silently loses 4 to 20 % on some phones (seen on a Mi 9 SE). That is noticed within seconds, and the microphone goes on in the normal mode, which is later. Needs [this change to cpal](https://github.com/RustAudio/cpal/pull/1491), see `[patch.crates-io]` in `rust/Cargo.toml`. |
 | Figures | Dropouts, clipped samples and the latency the devices report, also while it changes. |
 
 `Options::mic: None` plays only, `mic_required: false` goes on when the microphone can't be opened, and `stereo_mic`

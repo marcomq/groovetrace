@@ -198,6 +198,9 @@ Bluetooth changes its delay now and then. The app can't hear that, but the outpu
 moved by more than 15 ms since the measuring, the app says so and offers to measure again. It doesn't correct
 the value by itself, and headphones that report nothing, or something wrong, go unnoticed.
 
+On some phones (seen on a Mi 9 SE) the fast microphone mode loses samples. The app notices within seconds and goes on in the
+normal mode, which was 31 ms later there. From then on it starts in that mode, until **Restore defaults**. That mode has a value of its own; until it is measured, the other one is used.
+
 ### Tuner and metronome
 
 **Tuner** finds the string you play (standard tuning: guitar E A D G B E, bass E A D G, with five strings B E A D G, or ukulele

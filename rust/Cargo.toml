@@ -3,7 +3,7 @@ resolver = "2"
 members = ["cpal_duplex", "dsp", "song_parts", "guitar_pal", "guitar_godot"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/marcomq/groovetrace"
@@ -13,6 +13,10 @@ cpal_duplex = { path = "cpal_duplex" }
 dsp = { path = "dsp" }
 guitar_pal = { path = "guitar_pal" }
 song_parts = { path = "song_parts", default-features = false }
+
+# cpal 0.18.3 and `low_latency_input`, until a release has it: https://github.com/RustAudio/cpal/pull/1491
+[patch.crates-io]
+cpal = { git = "https://github.com/marcomq/cpal", rev = "d347145ec5a6d36dcb6b94739d6526698f0415b6" }
 
 # Dependencies optimized, own code light: the DSP must run in real time also in dev builds and tests.
 [profile.dev]

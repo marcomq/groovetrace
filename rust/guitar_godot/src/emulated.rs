@@ -38,6 +38,8 @@ struct Room {
     recent: VecDeque<f32>,
     /// The output latency the device reports.
     latency_ms: u32,
+    /// The microphone runs in the later mode.
+    relaxed: bool,
     /// The peak of the output, dying away within half a second.
     loudness: f32,
 }
@@ -115,6 +117,7 @@ impl Room {
     fn message(&self, block: &[f32]) -> CanonicalMessage {
         let mut message = memory::pcm(block);
         message.metadata.insert(memory::LATENCY, self.latency_ms.to_string());
+        message.metadata.insert(memory::RELAXED, self.relaxed.to_string());
         message
     }
 
@@ -191,6 +194,12 @@ impl GuitarNode {
     #[func]
     fn player_latency(&self, ms: i64) {
         self.with_room(|room| room.latency_ms = ms.max(0) as u32);
+    }
+
+    /// From now on the microphone runs in the later mode, or not.
+    #[func]
+    fn player_relaxed(&self, relaxed: bool) {
+        self.with_room(|room| room.relaxed = relaxed);
     }
 
     /// The audio started again: what was underway is lost.
